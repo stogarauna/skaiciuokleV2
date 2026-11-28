@@ -39,6 +39,16 @@ export function visibleVwxScene(scene:VwxScene, settings:VwxViewSettings):VwxSce
  return {...scene,panels:scene.panels.filter(p=>shown(p,'panel')),objects:scene.objects.filter(o=>shown(o,o.kind))};
 }
 
+export function initialVwxView(scene:VwxScene):VwxViewSettings {
+ const defaults=defaultVwxView();
+ const native=nativeVwxVisibility(scene,defaults);
+ const visible=visibleVwxScene(scene,native).panels.length;
+ // Show the saved alternative when the drawing includes visible and hidden
+ // screens. A project with only hidden LED layers should still open on its screens.
+ if(visible>0 && visible<scene.panels.length)return {...native,hiddenKinds:defaults.hiddenKinds};
+ return defaults;
+}
+
 export function vwxBounds(scene:VwxScene){
  const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
  function add(p:VwxVec3){for(let i=0;i<3;i++){min[i]=Math.min(min[i],p[i]);max[i]=Math.max(max[i],p[i]);}}

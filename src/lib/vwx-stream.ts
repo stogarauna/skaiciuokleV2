@@ -4,13 +4,13 @@ const headerLimit = 1024 * 1024;
 const maxBlockBytes = 128 * 1024 * 1024;
 const maxCompressedBytes = maxBlockBytes + Math.ceil(maxBlockBytes / 6) + 32;
 const damaged = () => new Error('VWX failas nepilnas arba jo duomenys sugadinti.');
-const unsupported = () => new Error('Neatpažintas VWX formatas. Palaikomi „Vectorworks 2027“ VWX failai su milimetrų vienetais.');
+const unsupported = () => new Error('Neatpažintas VWX formatas. Palaikomi VWX failai su VW31 arba VW32 formato žyma.');
 
 async function dataStart(file: Blob) {
 	const prefix = new Uint8Array(await file.slice(0, 148).arrayBuffer());
 	if (prefix.length < 64) throw unsupported();
 	const version = new TextDecoder('ascii').decode(prefix.subarray(14, 64));
-	if (!/^VW\d+\.\d+\.\d+ VW32\.\d+\.\d+\x00/.test(version)) throw unsupported();
+	if (!/^VW\d+\.\d+\.\d+ VW(?:31|32)\.\d+\.\d+\x00/.test(version)) throw unsupported();
 	const view = new DataView(prefix.buffer);
 	const size = view.getUint32(0);
 	const offset = view.getUint32(8);
@@ -19,7 +19,7 @@ async function dataStart(file: Blob) {
 	if (new DataView(header.buffer).getUint32(0, true) !== size) throw unsupported();
 	// The primary length-unit abbreviation precedes the area, volume and secondary unit fields.
 	const unit = new TextDecoder('utf-16le').decode(header.subarray(348, 356)).split('\0')[0].trim();
-	if (unit.toLowerCase() !== 'mm') throw unsupported();
+	if (unit.toLowerCase() !== 'mm') throw new Error('VWX importui reikalingi milimetrų vienetai.');
 	return offset + size;
 }
 

@@ -4,14 +4,13 @@
  import {createVwxRigPlot,vwxDistance} from './vwx-rig-plot';
  import {findVwxEndpoint,vwxAnchorId} from './vwx-endpoints';
  import type {VwxEndpoint} from './vwx-endpoints';
- import {defaultVwxView,drawVwxScene,formatVwxMetres,nativeVwxVisibility,nearestVwxAnchors,pickVwxItem,panelStyles,presetCamera,visibleVwxScene,vwxBounds,vwxClasses} from './vwx-view';
+ import {initialVwxView,drawVwxScene,formatVwxMetres,nativeVwxVisibility,nearestVwxAnchors,pickVwxItem,panelStyles,presetCamera,visibleVwxScene,vwxBounds,vwxClasses} from './vwx-view';
  import type {VwxKind,VwxViewMode,VwxViewSettings,VwxHits} from './vwx-view';
  import ZoomControls from './ZoomControls.svelte';
 
  export let scene:VwxScene;
  export let settings:VwxViewSettings|undefined=undefined;
  export let onsettings:(value:VwxViewSettings)=>void=()=>{};
- const defaults=defaultVwxView();
  const kinds:{id:VwxKind;name:string}[]=[{id:'panel',name:'Ekranai'},{id:'hoist',name:'Keltuvai'},{id:'truss',name:'Santvaros'},{id:'context',name:'Arena ir kiti objektai'}];
  const modes:{id:VwxViewMode;name:string}[]=[{id:'orbit',name:'3D'},{id:'front',name:'Iš priekio'},{id:'top',name:'Iš viršaus'}];
  type FilterName='hiddenLayers'|'hiddenClasses';
@@ -23,7 +22,7 @@
  let modelMeasure=false,candidates:VwxEndpoint[]=[],lookup=false,lookupQuery='',lookupOwner='',lookupPoint='';
  let drag:{id:number;x:number;y:number;lastX:number;lastY:number;moved:boolean;pan:boolean}|null=null;
  let animation=0;
- $: state=settings??defaults;
+ $: state=settings??initialVwxView(scene);
  $: visible=visibleVwxScene(scene,state);
  $: bounds=vwxBounds(visible);
  $: styles=panelStyles(scene.panels);

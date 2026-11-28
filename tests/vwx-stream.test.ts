@@ -2,14 +2,14 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readVwxBlocks} from '../src/lib/vwx-stream.ts';
 
-function framed(blocks: number[][], unit = 'mm') {
+function framed(blocks: number[][], unit = 'mm', version = 'VW23.0.0 VW32.1.0') {
 	const offset = 132, size = 512;
 	const header = new Uint8Array(offset + size);
 	const view = new DataView(header.buffer);
 	view.setUint32(0, size);
 	view.setUint32(8, offset);
 	view.setUint32(offset, size, true);
-	header.set(new TextEncoder().encode('VW23.0.0 VW32.1.0'), 14);
+	header.set(new TextEncoder().encode(version), 14);
 	for (let i = 0; i < unit.length; i++) view.setUint16(offset + 348 + 2 * i, unit.charCodeAt(i), true);
 	const frames = blocks.map((block) => {
 		const bytes = new Uint8Array(4 + block.length);
@@ -30,6 +30,13 @@ test('VWX streams variable-size blocks and expands all three copy encodings, inc
 	const literals = Array.from({length: 80}, (_, i) => i);
 	const file = framed([[16, 4, 65, 66, 1, 2, 14, 2, 0, 23, 2, 0, 0, 0], [80, 240, 79, ...literals]]);
 	assert.deepEqual(await decode(file), Buffer.concat([Buffer.from('AB'.repeat(8)), Buffer.from(literals)]));
+});
+
+test('reads the VW31 document version independently of the first version tag', async () => {
+	const blocks = [[1, 0, 42], [1, 0, 43]];
+	assert.deepEqual(await decode(framed(blocks, 'mm', 'VW24.0.0 VW31.6.0')), Buffer.from([42, 43]));
+	await assert.rejects(decode(framed(blocks, 'mm', 'VW31.6.0 VW30.1.0')), /formatas/);
+	await assert.rejects(decode(framed(blocks, 'cm', 'VW24.0.0 VW31.6.0')), /milimetrų/);
 });
 
 test('VWX rejects incomplete framing, impossible copy offsets and misplaced length units', async () => {

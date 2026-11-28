@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {alreadyImported,createVwxScreen,detectVwxScreens,suggestedVwxModel} from '../src/lib/vwx-screens.ts';
+import {alreadyImported,createVwxScreen,detectVwxScreens,initialVwxScreenSelection,suggestedVwxModel,vwxScreenLayers} from '../src/lib/vwx-screens.ts';
 import {parseProject,stats,type Panel} from '../src/lib/project.ts';
 import type {VwxPanel,VwxScene,VwxVec3} from '../src/lib/vwx-types.ts';
 
@@ -48,6 +48,23 @@ test('corner contact, detached surfaces and distinct native layers do not merge'
  const panels=[panel('a',0,0,0,500),panel('b',500,0,500,500),panel('c',2000,0,0,500),
   panel('d',0,0,0,500,0,'balcony')];
  assert.equal(detectVwxScreens(scene(panels)).length,4);
+});
+
+test('screen import starts with visible layer versions and leaves hidden classes for manual selection',()=>{
+ const drawing=scene([panel('main',0,0,0,500),panel('v1',0,0,0,500,0,'v1'),panel('v2',0,0,0,500,0,'v2'),
+  {...panel('owner-hidden',2000,0,0,500),classId:'optional'},
+  {...panel('source-hidden',4000,0,0,500),sourceClassId:'optional'}]);
+ drawing.layers.push({id:'v1',name:'Video v1',nativeVisibility:'grey'},{id:'v2',name:'Video v2',nativeVisibility:'hidden'});
+ drawing.classes=[{id:'optional',name:'Alternatyva',nativeVisibility:'hidden'}];
+ const groups=detectVwxScreens(drawing),layers=vwxScreenLayers(drawing,groups);
+ assert.deepEqual(layers.map(l=>[l.id,l.groups.length]),[['stage',3],['v1',1],['v2',1]]);
+ const selected=initialVwxScreenSelection(layers);
+ assert.deepEqual(groups.filter(g=>selected[g.id]).flatMap(g=>g.wallIds).sort(),['main','v1']);
+ assert.equal(groups.find(g=>g.wallIds.includes('source-hidden'))?.hiddenByClass,true);
+ assert.equal(groups.find(g=>g.wallIds.includes('owner-hidden'))?.hiddenByClass,true);
+ const onlyHidden=layers.filter(l=>l.id==='v2');
+ assert.equal(initialVwxScreenSelection(onlyHidden)[onlyHidden[0].groups[0].id],true);
+ assert.ok(Object.values(initialVwxScreenSelection(layers.map(l=>({...l,nativeVisibility:'hidden'})))).every(v=>!v));
 });
 
 test('an unknown or ambiguous catalogue mapping stays unselected; loops and intersecting cabinets stay in 3D',()=>{

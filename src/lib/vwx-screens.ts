@@ -6,7 +6,7 @@ type CadPanel=VwxScene['panels'][number];
 export type VwxModel={key:string;name:string;width:number;height:number;unidentified?:boolean};
 type Cell={c:number;r:number;span:number;model:string};
 export type VwxScreenGroup={
- id:string;layerId:string;wallIds:string[];name:string;models:VwxModel[];count:number;
+ id:string;layerId:string;wallIds:string[];name:string;models:VwxModel[];count:number;hiddenByClass:boolean;
  x:number;y:number;centre:VwxVec3;cols:number;rows:number;cells:Cell[];folded:boolean;issue:string;
 };
 type Measured={cad:CadPanel;model:VwxModel;low:number;high:number};
@@ -126,6 +126,7 @@ function footprint(panels:Measured[],width:number,height:number,tolerance:number
 
 export function detectVwxScreens(scene:VwxScene):VwxScreenGroup[]{
  const layers=new Map<string,Measured[]>(),groups:VwxScreenGroup[]=[];
+ const hiddenClasses=new Set(scene.classes?.filter(c=>c.nativeVisibility==='hidden').map(c=>c.id));
  let minSceneX=Infinity,maxSceneZ=-Infinity;
  for(const cad of scene.panels){
   const width=Math.round(distance(cad.front[0],cad.front[1])),height=Math.round(distance(cad.front[0],cad.front[3]));
@@ -162,11 +163,30 @@ export function detectVwxScreens(scene:VwxScene):VwxScreenGroup[]{
    const centre=mix(lo,hi,.5);
    const x=(centre[0]-minSceneX-shape.cols*models[0].width/2)/1000,y=(maxSceneZ-hi[2])/1000;
    if(Math.abs(x)>1000||Math.abs(y)>1000)shape.issue='Ekrano padėtis viršija projekto koordinačių ribas.';
-   groups.push({id:JSON.stringify([layerId,wallIds]),layerId,wallIds,name:'',models,count:block.length,x,y,centre,...shape});
+   const hiddenByClass=block.some(({cad})=>hiddenClasses.has(cad.classId??'')||hiddenClasses.has(cad.sourceClassId??''));
+   groups.push({id:JSON.stringify([layerId,wallIds]),layerId,wallIds,name:'',models,count:block.length,hiddenByClass,x,y,centre,...shape});
   }
  }
  groups.sort((a,b)=>a.x-b.x||a.y-b.y||a.id.localeCompare(b.id));
  return groups.map((g,i)=>({...g,name:`Ekranas ${i+1}`}));
+}
+
+export function vwxScreenLayers(scene:VwxScene,groups:VwxScreenGroup[]){
+ const byLayer=new Map<string,VwxScreenGroup[]>();
+ for(const group of groups){
+  const members=byLayer.get(group.layerId)??[];
+  members.push(group);
+  byLayer.set(group.layerId,members);
+ }
+ return scene.layers.filter(layer=>byLayer.has(layer.id)).map(layer=>({...layer,groups:byLayer.get(layer.id)!}));
+}
+
+export function initialVwxScreenSelection(layers:ReturnType<typeof vwxScreenLayers>):Record<string,boolean>{
+ // A sole LED layer can be hidden while the drafter works on a different
+ // discipline. With multiple LED layers, respect the saved layer alternatives.
+ return Object.fromEntries(layers.flatMap(layer=>layer.groups.map(g=>[g.id,
+  !g.issue&&!g.hiddenByClass&&(layer.nativeVisibility!=='hidden'||layers.length===1)
+ ])));
 }
 
 export const matchingVwxModels=(model:VwxModel,catalog:Panel[])=>catalog.filter(

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {defaultVwxView,nativeVwxVisibility,validVwxViewSettings,visibleVwxScene,vwxClasses} from '../src/lib/vwx-view.ts';
+import {defaultVwxView,initialVwxView,nativeVwxVisibility,validVwxViewSettings,visibleVwxScene,vwxClasses} from '../src/lib/vwx-view.ts';
 import type {VwxScene} from '../src/lib/vwx-types.ts';
 
 const sample:VwxScene={
@@ -14,6 +14,15 @@ const sample:VwxScene={
  ]
 };
 const ids=(scene:VwxScene)=>[...scene.panels,...scene.objects].map(o=>o.id);
+test('initial 3D view shows the visible version and still reveals a drawing with only hidden screens',()=>{
+ const alternatives:VwxScene={...sample,layers:sample.layers.map(l=>({...l,nativeVisibility:l.id==='l2'?'hidden':'visible'})),
+  panels:[...sample.panels,{...sample.panels[0],id:'variant',layerId:'l2'}]};
+ const initial=initialVwxView(alternatives);
+ assert.deepEqual(initial.hiddenKinds,['context']);
+ assert.deepEqual(visibleVwxScene(alternatives,initial).panels.map(p=>p.id),['screen']);
+ const hiddenOnly={...alternatives,panels:alternatives.panels.slice(1)};
+ assert.deepEqual(visibleVwxScene(hiddenOnly,initialVwxView(hiddenOnly)).panels.map(p=>p.id),['variant']);
+});
 test('class, layer, object type and item filters apply in combination to drawing and export',()=>{
  const state=defaultVwxView();
  assert.deepEqual(ids(visibleVwxScene(sample,{...state,hiddenLayers:['l2'],hiddenClasses:['video'],hiddenKinds:['truss']})),['h1']);
