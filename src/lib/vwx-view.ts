@@ -4,8 +4,10 @@ import {vwxRigPointRoles,type VwxRigPointRole} from './vwx-screen-rig.ts';
 import {rigMarkerStyle,rigPointLabel} from './vwx-rig-marker.ts';
 
 import {validRigPlanMeasurements,type RigPlanMeasurement} from './vwx-rig-plan.ts';
+import {validVwxRigAxes,type VwxRigAxis} from './vwx-rig-datum.ts';
 
 export type VwxKind = 'panel'|'hoist'|'truss'|'context';
+export type RigManualPoint = {id:string; x:number; y:number};
 export type VwxViewSettings = {
  hiddenLayers:string[];
  hiddenClasses?:string[];
@@ -13,6 +15,9 @@ export type VwxViewSettings = {
  hiddenObjects:string[];
  excludedRigPoints?:string[];
  rigPlanMeasurements?:RigPlanMeasurement[];
+ rigPlanManualPoints?:RigManualPoint[];
+ rigPlanScreenAssignments?:Record<string,string>;
+ rigPlanAxes?:VwxRigAxis[];
  rigPlanRoof?:boolean;
  measurements:{from:string;to:string}[];
 };
@@ -232,11 +237,33 @@ export function drawVwxScene(
  return hits;
 }
 
+function validPointId(id:unknown):id is string {
+ return typeof id==='string' && id.trim().length>0 && !Object.hasOwn(Object.prototype,id);
+}
+
+function validManualPoints(value:unknown):value is RigManualPoint[] {
+ if(!Array.isArray(value))return false;
+ const ids=new Set<string>();
+ for(const point of value){
+  if(!point||!validPointId(point.id)||ids.has(point.id)||!Number.isFinite(point.x)||!Number.isFinite(point.y))return false;
+  ids.add(point.id);
+ }
+ return true;
+}
+
+function validScreenAssignments(value:unknown):value is Record<string,string> {
+ return !!value && typeof value==='object' && !Array.isArray(value)
+  && Object.entries(value).every(([pointId,screenId])=>validPointId(pointId)&&typeof screenId==='string'&&screenId.trim().length>0);
+}
+
 export function validVwxViewSettings(value:unknown):value is VwxViewSettings {
  if(!value||typeof value!=='object')return false;
  const v=value as Partial<VwxViewSettings>;
  const strings=(a:unknown):a is string[]=>Array.isArray(a)&&a.every(x=>typeof x==='string');
  return (v.rigPlanMeasurements===undefined||validRigPlanMeasurements(v.rigPlanMeasurements))&&
+  (v.rigPlanManualPoints===undefined||validManualPoints(v.rigPlanManualPoints))&&
+  (v.rigPlanScreenAssignments===undefined||validScreenAssignments(v.rigPlanScreenAssignments))&&
+  (v.rigPlanAxes===undefined||validVwxRigAxes(v.rigPlanAxes))&&
   (v.rigPlanRoof===undefined||typeof v.rigPlanRoof==='boolean')&&
   (v.excludedRigPoints===undefined||strings(v.excludedRigPoints))&&strings(v.hiddenLayers)&&(v.hiddenClasses===undefined||strings(v.hiddenClasses))&&strings(v.hiddenObjects)&&strings(v.hiddenKinds)&&
   v.hiddenKinds.every(x=>['panel','hoist','truss','context'].includes(x))&&Array.isArray(v.measurements)&&

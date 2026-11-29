@@ -1,7 +1,7 @@
 <script lang="ts">
  import {onDestroy,onMount} from 'svelte';
  import {readVwxScene} from './drawing-files';
- import type {VwxDrawing} from './drawing-project';
+ import type {DrawingField,VwxDrawing} from './drawing-project';
  import type {VwxScene} from './vwx-types';
  import type {VwxViewSettings} from './vwx-view';
  import type {Panel,Screen} from './project';
@@ -9,8 +9,14 @@
  import VwxScreenImport from './VwxScreenImport.svelte';
 
  export let source:VwxDrawing;
+ export let onscene:(hash:string,scene:VwxScene)=>void=()=>{};
+ let viewport:VwxViewport;
+ let screenImport:VwxScreenImport;
+ export function getRigPlanSvg(){return viewport.getRigPlanSvg();}
+ export function getExportScreens(panels:VwxScene['panels'],fields:DrawingField[]){return screenImport.getExportScreens(panels,fields);}
  export let screens:Screen[],catalog:Panel[];
  export let oncreate:(items:Screen[])=>void;
+ export let onmounting:(items:Screen[])=>void;
  export let onsettings:(settings:VwxViewSettings)=>void;
 
  let scene:VwxScene|undefined,error='',revision=0;
@@ -19,7 +25,7 @@
   scene=undefined;error='';
   try{
    const value=await readVwxScene({hash,name:source.name});
-   if(request===revision)scene=value;
+   if(request===revision){scene=value;onscene(hash,value);}
   }catch(e){if(request===revision)error=e instanceof Error?e.message:'Nepavyko atidaryti 3D modelio.';}
  }
  onMount(()=>{void restore(source.hash);});
@@ -31,8 +37,8 @@
  {:else if !scene.panels.length}
   <p class="legacy-model">Šiame modelyje LED ekranų neatpažinta. Jei brėžinį įkėlėte ankstesnėje „LED Studijos“ versijoje, dar kartą įkelkite originalų VWX failą.</p>
  {/if}
- <VwxViewport {scene} settings={source.settings} {onsettings}/>
- <VwxScreenImport {scene} {catalog} {screens} {oncreate}/>
+ <VwxViewport bind:this={viewport} {scene} settings={source.settings} {screens} {onmounting} {onsettings}/>
+ <VwxScreenImport bind:this={screenImport} {scene} {catalog} {screens} {oncreate}/>
 {:else if error}
  <p role="alert">{error} Galite dar kartą įkelti pradinį VWX failą.</p>
 {:else}

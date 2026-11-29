@@ -25,18 +25,33 @@ const normalized=(value:unknown):value is number=>typeof value==='number'&&Numbe
 type MeasuredPoint = {u:number; v:number; index:number; mm:number};
 type Row = {min:number; max:number; points:MeasuredPoint[]};
 
-// All calculations use the original image pixels. u measures across the roof
-// axis and v runs along it; the conversion to drawing X/Y happens only at the end.
 export function rigDimensionLayout(width:number,height:number,metresPerPixel:number,marks:readonly Point[],axis:RoofAxis):RigDimensionLayout{
+ const valid=axis&&['vertical','horizontal'].includes(axis.orientation)&&normalized(axis.position);
+ const vertical=axis?.orientation==='vertical';
+ const across=vertical?width:height, along=vertical?height:width;
+ const datum=valid?axis.position*across:NaN;
+ const points:MeasuredPoint[]=[];
+ if(Number.isFinite(metresPerPixel)&&metresPerPixel>0){
+  for(const [index,p] of marks.entries()){
+   if(!normalized(p.x)||!normalized(p.y))continue;
+   const u=vertical?p.x*width:p.y*height,v=vertical?p.y*height:p.x*width;
+   const mm=Math.round(Math.abs(u-datum)*metresPerPixel*1000);
+   if(Number.isSafeInteger(mm))points.push({u,v,index,mm});
+  }
+ }
+ return layoutMeasuredRigPoints(width,height,vertical,datum,normalized(axis?.lane)?axis.lane*along:undefined,points);
+}
+
+// u is the screen coordinate across the datum; v runs along it. The caller
+// supplies each real length, measured either on a calibrated image or in CAD.
+export function layoutMeasuredRigPoints(width:number,height:number,vertical:boolean,datum:number,manual:number|undefined,marks:readonly MeasuredPoint[]):RigDimensionLayout{
  const validSize=Number.isFinite(width)&&width>0&&Number.isFinite(height)&&height>0;
  const short=validSize?Math.min(width,height):0;
  const font=Math.min(Math.max(8,short/108),short/12);
  const pen=font*.083;
  const layout:RigDimensionLayout={axis:null,dimensions:[],fontSize:font,lineWidth:pen};
- if(!validSize||!axis||!['vertical','horizontal'].includes(axis.orientation)||!normalized(axis.position))return layout;
- const vertical=axis.orientation==='vertical';
+ if(!validSize||!Number.isFinite(datum))return layout;
  const across=vertical?width:height,along=vertical?height:width;
- const datum=axis.position*across;
  function point(u:number,v:number):Point{
   const a=clamp(u,0,across),b=clamp(v,0,along);
   return vertical?{x:a,y:b}:{x:b,y:a};
@@ -45,16 +60,10 @@ export function rigDimensionLayout(width:number,height:number,metresPerPixel:num
   const a=point(u1,v1),b=point(u2,v2);
   return {x1:a.x,y1:a.y,x2:b.x,y2:b.y};
  }
- layout.axis=line(datum,0,datum,along);
- if(!Number.isFinite(metresPerPixel)||metresPerPixel<=0)return layout;
-
- const points:MeasuredPoint[]=[];
- for(const [index,p] of marks.entries()){
-  if(!normalized(p.x)||!normalized(p.y))continue;
-  const u=vertical?p.x*width:p.y*height,v=vertical?p.y*height:p.x*width;
-  const mm=Math.round(Math.abs(u-datum)*metresPerPixel*1000);
-  if(Number.isSafeInteger(mm))points.push({u,v,index,mm});
- }
+ // An axis outside a zoomed CAD viewport still supplies the original distance.
+ // Clip its extension lines to the sheet without drawing a false axis at its edge.
+ if(datum>=0&&datum<=across)layout.axis=line(datum,0,datum,along);
+ const points=[...marks];
  const rows:Row[]=[];
  for(const p of points.sort((a,b)=>a.v-b.v||a.index-b.index)){
   const row=rows[rows.length-1];
@@ -77,7 +86,6 @@ export function rigDimensionLayout(width:number,height:number,metresPerPixel:num
  for(const lane of lanes)lane.nearby=points.filter(p=>Math.abs(p.v-lane.v)<font*1.45).map(p=>p.u);
  for(const row of rows){
   const mid=(row.min+row.max)/2;
-  const manual=normalized(axis.lane)?axis.lane*along:undefined;
   const left=row.points.filter(p=>p.u<datum).length;
   const room=(Math.max(left,row.points.length-left)+1)*step;
   const side=manual!==undefined?(manual>=mid?1:-1):(along-row.max>=room||along-row.max>=row.min?1:-1);
@@ -110,7 +118,7 @@ export function rigDimensionLayout(width:number,height:number,metresPerPixel:num
    if(Math.abs(p.u-datum)>pen){
     lines.push(line(datum,rail,p.u,rail),line(p.u-tick,rail+tick,p.u+tick,rail-tick));
    }
-   lines.push(line(datum-tick,rail+tick,datum+tick,rail-tick));
+   if(layout.axis)lines.push(line(datum-tick,rail+tick,datum+tick,rail-tick));
    const center=point(labelU,rail-font*.73);
    layout.dimensions.push({index:p.index,mm:p.mm,lines,label:{...center,text:label,angle:vertical?0:-90}});
   }

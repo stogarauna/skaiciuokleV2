@@ -7,13 +7,13 @@
  const labels = {blue: 'Mėlyni', red: 'Raudoni'};
 
  export let marksCount: number;
- export let counts: Record<Colour, number>;
- export let colors: Record<Colour, boolean>;
- export let axes: RigAxis[];
+ export let counts: Record<Colour, number> | undefined = undefined;
+ export let colors: Record<Colour, boolean> | undefined = undefined;
+ export let axes: Pick<RigAxis,'id'|'orientation'>[];
  export let activeId: string;
  export let tool: Tool;
  export let scale: number;
- export let toggleColor: (colour: Colour) => void;
+ export let toggleColor: ((colour: Colour) => void) | undefined = undefined;
  export let createAxis: (orientation: 'vertical' | 'horizontal') => void;
  export let selectAxis: (id: string) => void;
  export let setTool: (tool: Tool) => void;
@@ -24,13 +24,13 @@
 </script>
 
 <div data-rig-controls class="rig-controls">
- {#if counts.blue || counts.red}
+ {#if counts && colors && (counts.blue || counts.red)}
   <div class="row" role="group" aria-label="Atpažintų taškų spalvos">
    <span class="field-name">Atpažinti simboliai</span>
    {#each colours as colour}
     {#if counts[colour]}
      <label class="toggle">
-      <input type="checkbox" data-rig-color={colour} checked={colors[colour]} on:change={() => toggleColor(colour)} />
+      <input type="checkbox" data-rig-color={colour} checked={colors[colour]} on:change={() => toggleColor?.(colour)} />
       <span class="symbol" class:red={colour === 'red'} aria-hidden="true"></span>
       {labels[colour]} ({counts[colour]})
      </label>

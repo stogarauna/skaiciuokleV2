@@ -3,7 +3,10 @@
  import DrawingViewport from './DrawingViewport.svelte';
  import VwxDrawingView from './VwxDrawing.svelte';
  import type {VwxDrawing} from './drawing-project';
- import type {VwxViewSettings} from './vwx-view';
+ import {initialVwxView,visibleVwxScene,type VwxViewSettings} from './vwx-view';
+ import {annotatedImageSheet,composeDrawingSheets,rasterizeRigPlan,screenTable,type DrawingSheet} from './drawing-sheets';
+ import {drawingFields as exportFields,screenFieldValues,withAssignedScreens,exportScreenTable} from './vwx-drawing-export';
+ import {drawVwxFront} from './vwx-front-export';
  import type {VwxScene} from './vwx-types';
  import RigOverlay from './RigOverlay.svelte';
  import RigControls from './RigControls.svelte';
@@ -18,8 +21,7 @@
  import type {Screen,Panel} from './project';
  import {makeScreen,stats} from './project';
  import {cabinetCounts,compatiblePair,enableMixed} from './mixed-panels';
- import {signalLineSummary,signalOutputs} from './signal-output';
- import {defaultMounting} from './mounting';
+ import {withDrawingSupportCount} from './vwx-rig-assignments';
  export let screens:Screen[],catalog:Panel[],apply:(items:Screen[],action:'create'|'mounting',drawings:DrawingProject,images:Partial<Record<'front'|'plan',HTMLImageElement>>)=>void;
  export let initial:DrawingProject|undefined;
  export let onchange:(drawings:DrawingProject)=>void;
@@ -34,6 +36,14 @@
  let models:VwxDrawing[]=draft.vwxModels??[],activeVwx=draft.activeVwx??models[0]?.hash;
  let cancelVwx:(()=>void)|undefined;
  $: currentModel=models.find(model=>model.hash===activeVwx);
+ let modelView:VwxDrawingView;
+ let loadedModel:{hash:string;scene:VwxScene}|undefined;
+ let exportPlanSource:'vwx'|'image'=draft.exportPlanSource??'vwx';
+ $: exportScene=loadedModel&&loadedModel.hash===currentModel?.hash
+  ?visibleVwxScene(loadedModel.scene,currentModel.settings??initialVwxView(loadedModel.scene),true):undefined;
+ $: nativePlan=!!currentModel&&(!plan||exportPlanSource==='vwx');
+ $: canExportPlan=nativePlan?!!exportScene:!!plan;
+ $: canExportFront=!!front||!!exportScene?.panels.length;
  function saveVwxSettings(settings:VwxViewSettings){
   models=models.map(model=>model.hash===activeVwx?{...model,settings}:model);
  }
@@ -85,17 +95,11 @@
  }
  const fmt=(v:number)=>new Intl.NumberFormat('lt-LT',{maximumFractionDigits:2}).format(v);
  const metres=new Intl.NumberFormat('lt-LT',{maximumFractionDigits:3});
- const exportFields=[
-  {key:'resolution',label:'Raiška (px)',prefix:''},
-  {key:'dimensions',label:'Matmenys (m)',prefix:''},
-  {key:'power',label:'Galia (kW)',prefix:'Galia '},
-  {key:'utp',label:'UTP portai su atsarga',prefix:'UTP '}
- ] as const;
  let selectedFields=draft.selectedFields,exportFormat=draft.exportFormat;
  let showFront=draft.showFront,showPlan=draft.showPlan,infoOpen=draft.infoOpen,measureOpen=draft.measureOpen;
  let frontExpanded=false,planExpanded=false;
  let drawing:DrawingProject;
- $: drawing={files:sources,...(models.length?{vwxModels:models,activeVwx}:{}),front:frontHash,plan:planHash,rows,marks,active,pins,mode,reference,known,scale,
+ $: drawing={files:sources,...(models.length?{vwxModels:models,activeVwx,exportPlanSource}:{}),front:frontHash,plan:planHash,rows,marks,active,pins,mode,reference,known,scale,
   ...(rigAxes.length?{rigAxes}:{}),...(symbolCounts.blue||symbolCounts.red?{rigColors}:{}),
   completed,chain,selectedFields,exportFormat,showFront,showPlan,infoOpen,measureOpen};
  $: publish(drawing,busy);
@@ -145,10 +149,8 @@
    }
   }
   if(!screen)return {screen,issue,cols,height,resolution:'',power:'',utp:'',assembled:''};
-  const actual=stats(screen),output=signalOutputs(screen),lines=signalLineSummary(output);
-  const resolution=fmt(actual.pxW)+' × '+fmt(actual.pxH)+' px';
-  const power=actual.power===null?'Nenurodyta':metres.format(actual.power/1000)+' kW';
-  const utp=output.issue?'Nesuskaičiuota':lines.total+' ('+lines.count+' pagr. + '+lines.backup+' atsarg.)'+(lines.complete?'':' · nepilna');
+  const actual=stats(screen);
+  const {resolution,power,utp}=screenFieldValues(screen,actual);
   const different=(text:string|undefined,value:number)=>Math.abs((readMetres(text)??value)-value)>1e-8;
   const assembled=different(row.widthText,actual.width)||different(row.heightText,actual.height)
    ?metres.format(actual.width)+' × '+metres.format(actual.height)+' m':'';
@@ -503,8 +505,10 @@
     for(const {source,previous} of newModels){
      if(byHash.has(source.hash))continue;
      if(previous){
+      // The plan can be edited while the next file in this batch is being read.
+      const latest=byHash.get(previous.hash)??previous;
       byHash.delete(previous.hash);
-      byHash.set(source.hash,{...previous,...source});
+      byHash.set(source.hash,{...latest,...source});
       retireDrawingImages([previous]);
      }else byHash.set(source.hash,source);
     }
@@ -628,8 +632,7 @@
     }
     if(action==='mounting'){
      const count=number(r.id,visibleMarks);
-     if(count<2||count>8)throw Error(name+' – kabinimui reikia 2–8 patvirtintų taškų.');
-     s={...s,mounting:{...(s.mounting??defaultMounting()),mode:'hanging',supportCount:count}};
+     s=withDrawingSupportCount(s,count);
     }
     out.push(s);
    }
@@ -672,6 +675,14 @@
  }
  async function exportScreenList(){
   try{
+   if(nativePlan&&exportScene){
+    const {entries}=modelView.getExportScreens(exportScene.panels,selectedFields);
+    const svg=await modelView.getRigPlanSvg();
+    const {headings,rows:entriesWithFields}=exportScreenTable(withAssignedScreens(entries,screens,visibleOwnerIds(svg),selectedFields),selectedFields,true);
+    if(!entriesWithFields.length)throw Error('Pasirinktame plane nėra ekranų.');
+    await downloadImage(screenTable(headings,entriesWithFields),'Ekranų informacija',exportFormat);
+    return;
+   }
    const fields=exportFields.filter(f=>selectedFields.includes(f.key));
    const entries=rows.map(row=>{
     const info=rowInfo.get(row.id);
@@ -734,34 +745,38 @@
   if(view==='plan')for(const layout of axisLayouts)drawRigDimensions(ctx,layout);
   ctx.restore();
  }
+ function visibleOwnerIds(svg:SVGSVGElement){
+  return new Set(Array.from(svg.querySelectorAll('[data-owner-screen]'),el=>el.getAttribute('data-owner-screen')??'').filter(Boolean));
+ }
+ function pictureSheet(pic:Picture,view:'front'|'plan'):DrawingSheet{
+  return {title:view==='front'?'Vaizdas iš priekio':'Planas iš viršaus',width:pic.img.naturalWidth,height:pic.img.naturalHeight,
+   paint:ctx=>renderView(ctx,pic,view)};
+ }
  async function exportDrawing(view:'front'|'plan'|'both',format:'jpg'|'png'){
   try{
-   const sheets:{view:'front'|'plan';pic:Picture;title:string}[]=[];
-   if(view!=='plan'&&front)sheets.push({view:'front',pic:front,title:'Vaizdas iš priekio'});
-   if(view!=='front'&&plan)sheets.push({view:'plan',pic:plan,title:'Planas iš viršaus'});
-   const combined=view==='both';
-   if(!sheets.length||(combined&&sheets.length!==2))return;
-   const canvas=document.createElement('canvas');
-   const w=canvas.width=Math.max(...sheets.map(s=>s.pic.img.naturalWidth));
-   const titleSize=Math.max(16,Math.round(w/100)),header=combined?titleSize*2:0;
-   canvas.height=sheets.reduce((sum,s)=>sum+header+s.pic.img.naturalHeight,0);
-   const ctx=canvas.getContext('2d');
-   if(!ctx)throw Error();
-   if(combined||format==='jpg'){ctx.fillStyle='white';ctx.fillRect(0,0,w,canvas.height);}
-   let y=0;
-   for(const sheet of sheets){
-    if(combined){
-     ctx.fillStyle='#eaf0f2';ctx.fillRect(0,y,w,header);
-     ctx.font='600 '+titleSize+'px sans-serif';ctx.textBaseline='middle';ctx.fillStyle='#183942';
-     ctx.fillText(sheet.title,titleSize,y+header/2);y+=header;
-    }
-    ctx.save();ctx.translate(Math.floor((w-sheet.pic.img.naturalWidth)/2),y);
-    renderView(ctx,sheet.pic,sheet.view);
-    ctx.restore();y+=sheet.pic.img.naturalHeight;
+   const sheets:DrawingSheet[]=[];
+   const model=exportScene;
+   const nativeData=model&&((!front&&view!=='plan')||(nativePlan&&view!=='front'))?modelView.getExportScreens(model.panels,selectedFields):undefined;
+   if(view!=='plan'){
+    if(front)sheets.push(pictureSheet(front,'front'));
+    else if(model?.panels.length&&nativeData){
+     const image=drawVwxFront(model,nativeData.panelLabels);
+     const table=exportScreenTable(nativeData.entries,selectedFields);
+     sheets.push(annotatedImageSheet('Vaizdas iš priekio · VWX',image,table.headings,table.rows));
+    }else return;
    }
-   const base=sheets[0].pic.name.replace(/\.[^.]+$/,'');
-   const suffix=combined?' - priekis ir planas':view==='front'?' - priekis':' - planas';
-   await downloadImage(canvas,base+suffix,format);
+   if(view!=='front'){
+    if(nativePlan&&model&&nativeData){
+     const svg=await modelView.getRigPlanSvg();
+     const entries=withAssignedScreens(nativeData.entries,screens,visibleOwnerIds(svg),selectedFields);
+     const table=exportScreenTable(entries,selectedFields);
+     sheets.push(annotatedImageSheet('Planas iš viršaus · VWX',await rasterizeRigPlan(svg,new Map(entries.flatMap(s=>s.id?[[s.id,s.label] as const]:[]))),table.headings,table.rows));
+    }else if(plan)sheets.push(pictureSheet(plan,'plan'));
+    else return;
+   }
+   const name=(view!=='front'&&nativePlan?model?.fileName:view!=='plan'?front?.name??model?.fileName:plan?.name)??'Brėžinys';
+   const suffix=view==='both'?' - priekis ir planas':view==='front'?' - priekis':' - planas';
+   await downloadImage(composeDrawingSheets(sheets,format),name.replace(/\.[^.]+$/,'')+suffix,format);
   }catch(e){status=(e instanceof Error&&e.message)||'Nepavyko eksportuoti brėžinio '+format.toUpperCase()+' formatu.';}
  }
 </script>
@@ -867,7 +882,7 @@
    {:else}<span>{currentModel.name}</span>{/if}
   </div>
   {#key currentModel.hash}
-   <VwxDrawingView source={currentModel} {catalog} {screens} onsettings={saveVwxSettings} oncreate={items=>apply(items,'create',drawing,{})}/>
+   <VwxDrawingView bind:this={modelView} onscene={(hash,scene)=>loadedModel={hash,scene}} source={currentModel} {catalog} {screens} onsettings={saveVwxSettings} onmounting={items=>apply(items,'mounting',drawing,{})} oncreate={items=>apply(items,'create',drawing,{})}/>
   {/key}
  </section>
  {/if}
@@ -958,10 +973,13 @@
  </div></details>
  {#if !front}{@render screenInformation()}{/if}
  {/if}
- {#if front||plan}
+ {#if front||plan||currentModel}
  <section class="export-panel" aria-labelledby="drawing-export-title">
   <h3 id="drawing-export-title">Eksportas</h3>
-  <p>{#if front}Priekiniame vaizde rodomi ekranų pavadinimai. {/if}{#if plan}Plane iš viršaus rodomi išmatuoti atstumai.{/if}</p>
+  {#if currentModel&&plan}
+   <label>Eksportuojamas planas iš viršaus <select bind:value={exportPlanSource}><option value="vwx">VWX kabinimo planas</option><option value="image">Įkeltas planas · {plan.name}</option></select></label>
+  {/if}
+  <p>{#if canExportFront}Priekiniame vaizde rodomi ekranų pavadinimai. {/if}{#if canExportPlan}Plane iš viršaus rodomi išmatuoti atstumai.{/if}</p>
   <fieldset>
    <legend>Papildomi ekranų duomenys</legend>
    <div class="export-options">
@@ -972,10 +990,10 @@
   </fieldset>
   <div class="controls export-actions">
    <label>Formatas <select bind:value={exportFormat}><option value="png">PNG</option><option value="jpg">JPG</option></select></label>
-   <button disabled={!front} on:click={()=>exportDrawing('front',exportFormat)}>Eksportuoti vaizdą iš priekio</button>
-   <button disabled={!plan} on:click={()=>exportDrawing('plan',exportFormat)}>Eksportuoti planą iš viršaus</button>
-   <button disabled={!front||!plan} on:click={()=>exportDrawing('both',exportFormat)}>Abu viename lape</button>
-   <button class="list-export" disabled={!rows.length} on:click={exportScreenList}>Ekranų sąrašas</button>
+   <button disabled={!canExportFront} on:click={()=>exportDrawing('front',exportFormat)}>Eksportuoti vaizdą iš priekio</button>
+   <button disabled={!canExportPlan} on:click={()=>exportDrawing('plan',exportFormat)}>Eksportuoti planą iš viršaus</button>
+   <button disabled={!canExportFront||!canExportPlan} on:click={()=>exportDrawing('both',exportFormat)}>Abu viename lape</button>
+   <button class="list-export" disabled={nativePlan?!exportScene:!rows.length} on:click={exportScreenList}>Ekranų sąrašas</button>
   </div>
  </section>
  {/if}

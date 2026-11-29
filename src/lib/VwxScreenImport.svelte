@@ -1,4 +1,7 @@
 <script lang="ts">
+ import {vwxExportScreens} from './vwx-drawing-export';
+ import type {DrawingField} from './drawing-project';
+ import type {VwxPanel} from './vwx-types';
  import type {Panel,Screen} from './project';
  import type {VwxScene} from './vwx-types';
  import {alreadyImported,createVwxScreen,detectVwxScreens,initialVwxScreenSelection,matchingVwxModels,suggestedVwxModel,vwxScreenLayers,type VwxScreenGroup} from './vwx-screens';
@@ -20,6 +23,9 @@
  const metres=(n:number)=>new Intl.NumberFormat('lt-LT',{maximumFractionDigits:3}).format(n/1000);
  function selectLayer(available:VwxScreenGroup[],checked:boolean){
   included={...included,...Object.fromEntries(available.map(g=>[g.id,checked]))};
+ }
+ export function getExportScreens(panels:VwxPanel[],fields:DrawingField[]){
+  return vwxExportScreens(panels,groups,screens,catalog,names,mapping,overrides,fields);
  }
  function create(){
   try{

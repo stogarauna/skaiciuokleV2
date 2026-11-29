@@ -1,5 +1,5 @@
 <script lang="ts">
- import {onDestroy} from 'svelte';
+ import {onDestroy,tick} from 'svelte';
  import type {VwxScene} from './vwx-types';
  import {createVwxRigPlot,vwxDistance} from './vwx-rig-plot';
  import {findVwxEndpoint,vwxAnchorId} from './vwx-endpoints';
@@ -10,9 +10,16 @@
  import {vwxRigPointRoles,type VwxRigPointRole} from './vwx-screen-rig';
  import {rigPointLabel,rigRoleName,rigRoleCounts} from './vwx-rig-marker';
  import VwxRigSymbol from './VwxRigSymbol.svelte';
+ import VwxRigAssignments from './VwxRigAssignments.svelte';
+ import {editRigAssignment,rigCountsByScreen} from './vwx-rig-assignments';
+ import type {Screen} from './project';
+ import type {RigXY} from './vwx-rig-plan';
  import ZoomControls from './ZoomControls.svelte';
 
  export let scene:VwxScene;
+ export let screens:Screen[]=[];
+ export let onmounting:(items:Screen[])=>void;
+ let rigPlan:VwxRigPlan|undefined;
  export let settings:VwxViewSettings|undefined=undefined;
  export let onsettings:(value:VwxViewSettings)=>void=()=>{};
  const kinds:{id:VwxKind;name:string}[]=[{id:'panel',name:'Ekranai'},{id:'hoist',name:'Keltuvai'},{id:'truss',name:'Santvaros'},{id:'context',name:'Arena ir kiti objektai'}];
@@ -28,17 +35,29 @@
  let drag:{id:number;x:number;y:number;lastX:number;lastY:number;moved:boolean;pan:boolean}|null=null;
  let animation=0;
  $: state=settings??initialVwxView(scene);
- $: visible=visibleVwxScene(scene,state,planOpen);
+ $: rigScene=visibleVwxScene(scene,state,true);
+ $: visible=planOpen?rigScene:visibleVwxScene(scene,state);
  $: allPoints=scene.objects.filter(o=>o.kind==='hoist');
  $: excluded=new Set(state.excludedRigPoints);
- $: pointRoles=vwxRigPointRoles(scene);
- $: screenPoints=allPoints.filter(o=>pointRoles.get(o.id)!=='other');
- $: totals=rigRoleCounts(allPoints,pointRoles);
- $: pointLabels=Object.fromEntries(allPoints.map((o,i)=>[o.id,'T'+(i+1)]));
+ $: nativeRoles=vwxRigPointRoles(scene);
+ $: projectScreenIds=new Set(screens.map(s=>s.id));
+ $: pointOwners=Object.fromEntries(Object.entries(state.rigPlanScreenAssignments??{}).filter(([,id])=>projectScreenIds.has(id)));
+ $: allManual=state.rigPlanManualPoints??[];
+ $: manualPoints=state.hiddenKinds.includes('hoist')?[]:allManual.filter(p=>!excluded.has(p.id));
+ $: pointRoles=new Map<string,VwxRigPointRole>([...nativeRoles,...Object.keys(pointOwners).map(id=>[id,'video'] as const)]);
+ $: countsByScreen=rigCountsByScreen(state,allPoints);
+ $: rigRows=[
+  ...allPoints.map(o=>({id:o.id,name:o.name,layer:layerNames.get(o.layerId),x:o.position[0],y:o.position[1]})),
+  ...(planOpen?allManual.map(p=>({...p,name:'Rankinis taškas',layer:undefined})):[])
+ ];
+ $: screenPoints=rigRows.filter(o=>(pointRoles.get(o.id)??'other')!=='other');
+ $: totals=rigRoleCounts(rigRows,pointRoles);
+ $: pointLabels=Object.fromEntries([...allPoints,...allManual].map((o,i)=>[o.id,'T'+(i+1)]));
  $: bounds=vwxBounds(visible);
  $: styles=panelStyles(scene.panels);
  $: hoists=visible.objects.filter(o=>o.kind==='hoist').sort((a,b)=>a.name.localeCompare(b.name,'lt',{numeric:true}));
  $: visibleRoles=rigRoleCounts(hoists,pointRoles);
+ $: visibleRigCount=hoists.length+(planOpen?manualPoints.length:0);
  $: hasNativePoints=visible.panels.length>0||visible.objects.some(o=>o.vertices?.length);
  $: pointSources=lookup&&modelMeasure?[
   ...hoists.map(o=>({id:o.id,name:o.name+' · '+(layerNames.get(o.layerId)??''),points:[o.id]})),
@@ -74,6 +93,12 @@
  onDestroy(()=>{if(animation)cancelAnimationFrame(animation);});
  function update(next:VwxViewSettings){settings=next;onsettings(next);}
  function toggle<T>(values:T[],id:T){return values.includes(id)?values.filter(x=>x!==id):[...values,id];}
+ function markRig(id:string|undefined,at:RigXY,screenId:string,remove:boolean){
+  const owner=projectScreenIds.has(screenId)?screenId:'';
+  const next=editRigAssignment(state,id,at,owner,remove);
+  if(next!==state)update(!id&&!remove&&next.hiddenKinds.includes('hoist')
+   ?{...next,hiddenKinds:next.hiddenKinds.filter(kind=>kind!=='hoist')}:next);
+ }
  function changeMode(next:VwxViewMode){mode=next;camera=presetCamera(next);}
  function fit(){camera={...camera,zoom:1,x:0,y:0};}
  function magnify(percent:number){camera={...camera,zoom:Math.max(.2,Math.min(50,percent/100))};}
@@ -81,8 +106,15 @@
   update(nativeVwxVisibility(scene,state));selected='';resetMeasure();fit();showNativeInfo=true;
  }
  function setRigSelection(exclusions:string[]){
-  update({...state,excludedRigPoints:exclusions});
+  const shownIds=new Set(rigRows.map(row=>row.id));
+  const otherExclusions=(state.excludedRigPoints??[]).filter(id=>!shownIds.has(id));
+  update({...state,excludedRigPoints:[...new Set([...otherExclusions,...exclusions])]});
   resetMeasure();
+ }
+ function selectRigRole(ids:string[],checked:boolean){
+  const next=new Set(state.excludedRigPoints);
+  for(const id of ids){if(checked)next.delete(id);else next.add(id);}
+  setRigSelection([...next]);
  }
  function presetVisibility(screensOnly:boolean){
   showNativeInfo=false;
@@ -101,10 +133,13 @@
  }
  function resetMeasure(){origin='';endpoint='';candidates=[];lookupPoint='';}
  function keydown(e:KeyboardEvent){
-  if(e.key==='Escape'&&(expanded||frame?.contains(document.activeElement))){
-   if(origin||candidates.length){resetMeasure();e.preventDefault();}
-   else if(expanded){expanded=false;e.preventDefault();}
+  if(e.key!=='Escape'||e.defaultPrevented||e.repeat||(!expanded&&!frame?.contains(document.activeElement)))return;
+  if(planOpen){
+   if(rigPlan?.finishEditing()||expanded)e.preventDefault();
+   return;
   }
+  if(origin||candidates.length){resetMeasure();e.preventDefault();}
+  else if(expanded){expanded=false;e.preventDefault();}
  }
  function canvasKey(e:KeyboardEvent){
   const delta:Record<string,[number,number]>={ArrowLeft:[-.13,0],ArrowRight:[.13,0],ArrowUp:[0,.13],ArrowDown:[0,-.13]};
@@ -141,6 +176,12 @@
   drag=null;
  }
  function wheel(e:WheelEvent){e.preventDefault();magnify(camera.zoom*100*Math.exp(-Math.max(-140,Math.min(140,e.deltaY))*.002));}
+ export async function getRigPlanSvg(){
+  await tick();
+  const svg=frame?.querySelector<SVGSVGElement>('svg[data-vwx-rig-plan]');
+  if(!svg)throw Error('Nepavyko atidaryti 2D kabinimo plano.');
+  return svg;
+ }
  function exportRig(){
   const svg=createVwxRigPlot(visibleVwxScene(scene,state,true),visibleMeasurements,pointRoles,pointLabels);
   const url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml;charset=utf-8'}));
@@ -150,7 +191,7 @@
 </script>
 
 <svelte:window on:keydown={keydown}/>
-<section class="vwx" bind:this={frame} class:expanded aria-label="Vectorworks modelis">
+<section data-drawing-viewport class="vwx" bind:this={frame} class:expanded aria-label="Vectorworks modelis">
  <div class="bar">
   <div class="buttons" role="group" aria-label="Modelio vaizdas">
    <button type="button" aria-pressed={planOpen} on:click={()=>{planOpen=true;resetMeasure();}}>2D kabinimo planas</button>
@@ -160,19 +201,30 @@
   <button type="button" aria-pressed={expanded} on:click={()=>expanded=!expanded}>{expanded?'Grįžti į puslapį':'Visas ekranas'}</button>
  </div>
  <details class="rig-points">
-  <summary>Kabinimo taškai <small>Rodoma {hoists.length} iš {allPoints.length}{#each totals as item} · {rigRoleName(item.role)} {item.count}{/each}</small></summary>
-  {#if allPoints.length}
+  <summary>Kabinimo taškai <small>Rodoma {visibleRigCount} iš {rigRows.length}{#each totals as item} · {rigRoleName(item.role)} {item.count}{/each}</small></summary>
+  {#if rigRows.length}
    <small>Ekranų taškai siūlomi pagal keltuvo pavadinimą, sluoksnį, klasę arba jo vietą vaizdo įrangos santvaroje.</small>
-   <div class="buttons"><button type="button" disabled={!screenPoints.length} on:click={()=>setRigSelection(allPoints.filter(o=>pointRoles.get(o.id)==='other').map(o=>o.id))}>Pasirinkti siūlomus ekranams</button>
+   <div class="buttons"><button type="button" disabled={!screenPoints.length} on:click={()=>setRigSelection(rigRows.filter(o=>(pointRoles.get(o.id)??'other')==='other').map(o=>o.id))}>Pasirinkti siūlomus ekranams</button>
     <button type="button" on:click={()=>setRigSelection([])}>Pasirinkti visus</button>
-    <button type="button" on:click={()=>setRigSelection(allPoints.map(o=>o.id))}>Nuimti visas žymas</button></div>
-   <div class="object-list">{#each allPoints as o (o.id)}
+    <button type="button" on:click={()=>setRigSelection(rigRows.map(o=>o.id))}>Nuimti visas žymas</button></div>
+   <div class="checks" role="group" aria-label="Taškų grupių matomumas">
+    {#each totals as item}
+     {@const ids=rigRows.filter(row=>(pointRoles.get(row.id)??'other')===item.role).map(row=>row.id)}
+     {@const selectedCount=ids.filter(id=>!excluded.has(id)).length}
+     <label><input type="checkbox" checked={selectedCount===ids.length} indeterminate={selectedCount>0&&selectedCount<ids.length}
+      on:change={e=>selectRigRole(ids,e.currentTarget.checked)}/>
+      <svg aria-hidden="true" class="rig-icon" viewBox="-8 -8 16 16"><VwxRigSymbol role={item.role}/></svg>
+      {rigRoleName(item.role)} · {selectedCount}/{ids.length}
+     </label>
+    {/each}
+   </div>
+   <div class="object-list">{#each rigRows as o (o.id)}
     {@const role=pointRoles.get(o.id)??'other'}
     <label><input type="checkbox" checked={!excluded.has(o.id)} on:change={()=>setRigSelection(toggle(state.excludedRigPoints??[],o.id))}/>
     <svg aria-hidden="true" class="rig-icon" viewBox="-8 -8 16 16"><VwxRigSymbol {role}/></svg>
     <strong>{rigPointLabel(role,pointLabels[o.id])}</strong> {o.name}
-    <small>{layerNames.get(o.layerId)} · X {formatVwxMetres(o.position[0])} · Y {formatVwxMetres(o.position[1])}</small></label>{/each}</div>
-   {#if hoists.length<allPoints.filter(o=>!excluded.has(o.id)).length}<small>Dalį pasirinktų taškų slepia matomumo filtrai.</small>{/if}
+    <small>{o.layer?o.layer+' · ':''}X {formatVwxMetres(o.x)} · Y {formatVwxMetres(o.y)}</small></label>{/each}</div>
+   {#if visibleRigCount<rigRows.filter(o=>!excluded.has(o.id)).length}<small>Dalį pasirinktų taškų slepia matomumo filtrai.</small>{/if}
   {:else}<p>Šiame modelyje kabinimo taškų neatpažinta. Anksčiau išsaugotam modeliui atnaujinti dar kartą įkelkite VWX originalą.</p>{/if}
  </details>
  {#if planOpen}
@@ -189,7 +241,14 @@
   {:else if state.rigPlanRoof!==false&&!visible.roofGeometry?.length}
    <small>Stogo sijas slepia sluoksnių arba klasių filtrai.</small>
   {/if}
-  <VwxRigPlan scene={visible} measurements={state.rigPlanMeasurements??[]} {pointLabels} {pointRoles} onchange={items=>update({...state,rigPlanMeasurements:items})}/>
+ {/if}
+ <div class="rig-sheet" hidden={!planOpen}>
+  <VwxRigPlan bind:this={rigPlan} scene={rigScene} {screens} {manualPoints} {pointOwners} onmark={markRig}
+   axes={state.rigPlanAxes??[]} onaxeschange={items=>update({...state,rigPlanAxes:items})}
+   measurements={state.rigPlanMeasurements??[]} {pointLabels} {pointRoles} onchange={items=>update({...state,rigPlanMeasurements:items})}/>
+ </div>
+ {#if planOpen}
+  <VwxRigAssignments {screens} counts={countsByScreen} {onmounting}/>
  {:else}
  <div class="stage" bind:clientWidth={width} bind:clientHeight={height}>
   <canvas bind:this={canvas} tabindex="0" aria-label="VWX modelis. Rodyklėmis pasukite, pliusu ir minusu keiskite mastelį."
@@ -239,7 +298,7 @@
  {#if !planOpen}
  <div class="bar"><button type="button" aria-pressed={measure} disabled={!hoists.length} on:click={()=>{measure=!measure;modelMeasure=false;resetMeasure();}}>Matuoti tarp keltuvų</button>
   <button type="button" aria-pressed={modelMeasure} disabled={!hasNativePoints} on:click={()=>{modelMeasure=!modelMeasure;measure=false;resetMeasure();}}>Matuoti modelio taškus</button>
-  <button type="button" class="export" disabled={!hoists.length&&!visibleMeasurements.length} on:click={exportRig}>Eksportuoti kabinimo planą (SVG)</button></div>
+  <button type="button" class="export" disabled={!hoists.length&&!visibleMeasurements.length} on:click={exportRig}>Eksportuoti 3D matavimų planą (SVG)</button></div>
  {#if measure&&hoists.length}
   <div class="measure-controls">
    <label>Nuo<select bind:value={origin}><option value="">Pasirinkite tašką</option>{#each hoists as o}<option value={o.id}>{o.name} · Z {formatVwxMetres(o.position[2])}</option>{/each}</select></label>
@@ -280,6 +339,7 @@
  {/if}
 </section>
 <style>
+ .rig-sheet:not([hidden]){display:contents}
  .vwx{display:grid;gap:.65rem;min-width:0}.bar,.buttons,.checks,.measure-controls{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}.bar{justify-content:space-between}
  .vwx button{padding:.42rem .68rem;border:1px solid #485462;border-radius:6px;background:#24303c;color:#e4edf2;font:inherit;font-size:.82rem;cursor:pointer}
  .vwx button:hover{border-color:#7b93a5}.vwx button:disabled{opacity:.5;cursor:default}.vwx button[aria-pressed=true]{background:#28544f;border-color:#69d0c0;color:white}

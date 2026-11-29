@@ -1,10 +1,15 @@
 <script lang="ts">
  import type {VwxScene} from './vwx-types';
- import {dimensionLines, fitRigPlan, projectRig, rigDistance, rigMm, rigPlanGeometry, sheetHeight, sheetWidth, snapRigPoint, unprojectRig} from './vwx-rig-plan';
+ import {dimensionLines, fitRigPlan, groupRigPlanMeasurements, projectRig, rigDistance, rigMm, rigPlanGeometry, sheetHeight, sheetWidth, snapRigPoint, unprojectRig} from './vwx-rig-plan';
  import type {RigAxis, RigCamera, RigPlanMeasurement, RigXY} from './vwx-rig-plan';
  import {vwxRigPointRoles, type VwxRigPointRole} from './vwx-screen-rig';
  import {rigMarkerStyle,rigPointLabel,rigRoleName,rigRoleCounts} from './vwx-rig-marker';
  import {layoutRigLabels} from './vwx-rig-labels';
+ import type {Screen} from './project';
+ import type {RigManualPoint} from './vwx-view';
+ import {vwxRigDatumLayouts, type VwxRigAxis} from './vwx-rig-datum';
+ import VwxRigDatum from './VwxRigDatum.svelte';
+ import RigOverlay from './RigOverlay.svelte';
  import VwxRigSymbol from './VwxRigSymbol.svelte';
 
  export let scene:VwxScene;
@@ -13,9 +18,22 @@
  // The parent can supply labels from the unfiltered drawing to preserve its numbering.
  export let pointLabels:Record<string,string>={};
  export let pointRoles:ReadonlyMap<string,VwxRigPointRole>|undefined=undefined;
+ export let screens:Screen[]=[];
+ export let manualPoints:RigManualPoint[]=[];
+ export let pointOwners:Record<string,string>={};
+ export let onmark:(id:string|undefined,p:RigXY,screenId:string,remove:boolean)=>void=()=>{};
+ export let axes:VwxRigAxis[]=[];
+ export let onaxeschange:(items:VwxRigAxis[])=>void=()=>{};
+ let datumControls:VwxRigDatum;
+ let excludedDatumIds:string[]=[];
+ let screenId='', removeMark=false, sheetVisible=true;
  let svg:SVGSVGElement;
- let mode:'measure'|'pan'='measure', axis:RigAxis='direct', snap=true;
+ type Mode='measure'|'datum'|'mark'|'pan';
+ let mode:Mode='measure', axis:RigAxis='direct', snap=true;
  let camera:RigCamera=fitRigPlan([]);
+ let chainId:string|undefined;
+ let pointerSheet:RigXY|undefined;
+ let baseScale=.05;
  let origin:RigXY|undefined, cursor:RigXY|undefined;
  let drag:{id:number; start:RigXY; camera:RigCamera; moved:boolean; pan:boolean}|undefined;
  let drawingKey:string|undefined;
@@ -29,11 +47,15 @@
   renderedScene=next;
   return renderedGeometry;
  }
- $: geometry=geometryFor(scene);
+ $: modelGeometry=geometryFor(scene);
+ $: manualMarks=manualPoints.map((p,i)=>({id:p.id,name:'Rankinis taškas',label:'R'+(i+1),p:{x:p.x,y:p.y}}));
+ $: geometry=manualMarks.length?{...modelGeometry,hoists:[...modelGeometry.hoists,...manualMarks],focus:[...modelGeometry.focus,...manualMarks.map(m=>m.p)]}:modelGeometry;
+ $: if (!screens.some(s=>s.id===screenId)) screenId=screens[0]?.id??'';
  $: nextDrawingKey=scene.fileName+'|'+(scene.roofGeometry!==undefined);
  $: if (nextDrawingKey!==drawingKey) {
   drawingKey=nextDrawingKey;
-  camera=fitRigPlan(geometry.planFrame.length ? geometry.planFrame : geometry.vertices);
+  camera=fitRigPlan([...(geometry.planFrame.length ? geometry.planFrame : geometry.vertices),...manualMarks.map(m=>m.p)]);
+  baseScale=camera.scale;
   finish();
  }
  $: roles=pointRoles??vwxRigPointRoles(scene);
@@ -44,13 +66,43 @@
   const role=roles.get(h.id)??'other';
   return {...h,role,caption:rigPointLabel(role,pointLabels[h.id]??h.label),screen:projectRig(h.p,camera)};
  }).sort((a,b)=>Number(a.role==='video')-Number(b.role==='video')||Number(a.role==='suggested-video')-Number(b.role==='suggested-video'));
+ $: ownerNames=new Map(screens.map(s=>[s.id,s.name]));
+ $: datumLayouts=vwxRigDatumLayouts(axes,marks,camera);
+ $: groups=groupRigPlanMeasurements(measurements);
+ $: activeIndex=chainId ? groups.findIndex(g=>g.chainId===chainId) : -1;
+ $: activeName=groupName(activeIndex<0?groups.length:activeIndex);
+ $: nextPoint=origin?(groups[activeIndex]?.measurements.length??0)+2:1;
  $: labelOffsets=layoutRigLabels(marks);
  $: dimensions=measurements.map((m,i)=>dimensionLines(m,camera,i));
  $: pending=origin&&cursor?dimensionLines({from:origin,to:cursor,axis},camera,dimensions.length):undefined;
  const buttons:{id:RigAxis;label:string}[]=[{id:'direct',label:'Atstumas'},{id:'x',label:'Horizontaliai (X)'},{id:'y',label:'Vertikaliai (Y)'}];
  const mm=(n:number)=>rigMm(n)+' mm';
 
- function finish(){origin=undefined;cursor=undefined;}
+ function groupName(index:number){
+  let name='';
+  for(let n=index+1;n>0;n=Math.floor((n-1)/26)) name=String.fromCharCode(65+(n-1)%26)+name;
+  return name;
+ }
+ function finish(){origin=undefined;cursor=undefined;chainId=undefined;pointerSheet=undefined;}
+ export function finishEditing(){
+  if(mode==='measure'&&origin){finish();return true;}
+  if(mode==='datum')return datumControls?.finish()??false;
+  return false;
+ }
+ function selectMode(next:Mode){if(next!==mode){finishEditing();finish();mode=next;}}
+ function undoPoint(){
+  if(!chainId)return;
+  const last=measurements.findLastIndex(m=>m.chainId===chainId);
+  if(last<0){finish();return;}
+  origin=measurements[last].from;cursor=origin;
+  onchange(measurements.filter((_,i)=>i!==last));
+ }
+ function removeSegment(index:number){
+  const id=measurements[index].chainId;
+  const splitId=crypto.randomUUID();
+  if(id===chainId)finish();
+  onchange(measurements.flatMap((m,i)=>i===index?[]:[id&&m.chainId===id&&i>index?{...m,chainId:splitId}:m]));
+ }
  function fitAll(){
   const ends=measurements.flatMap(m=>[m.from,m.to]);
   camera=fitRigPlan([...geometry.vertices,...geometry.hoists.map(h=>h.p),...ends]);
@@ -60,10 +112,23 @@
   const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse());
   return {x:p.x,y:p.y};
  }
- function target(sheet:RigXY) {
+ function markAt(sheet:RigXY){
+  let nearest:typeof marks[number]|undefined;
+  let max=9/(svg.getScreenCTM()?.a||1);
+  for(const mark of marks){
+   const d=Math.hypot(mark.screen.x-sheet.x,mark.screen.y-sheet.y);
+   if(d<=max){max=d;nearest=mark;}
+  }
+  return nearest;
+ }
+ function target(sheet:RigXY,lock=false) {
   const raw=unprojectRig(sheet,camera);
   const screenScale=svg.getScreenCTM()?.a||1;
-  return snap?snapRigPoint(raw,9/(camera.scale*screenScale),geometry):raw;
+  const p=snap?snapRigPoint(raw,9/(camera.scale*screenScale),geometry):raw;
+  if(lock&&mode==='measure'&&origin){
+   return Math.abs(p.x-origin.x)>=Math.abs(p.y-origin.y)?{x:p.x,y:origin.y}:{x:origin.x,y:p.y};
+  }
+  return p;
  }
  function zoom(factor:number,center={x:sheetWidth/2,y:sheetHeight/2}) {
   const before=unprojectRig(center,camera);
@@ -79,7 +144,7 @@
   const p=clientPoint(e); if (!p) return;
   const area=e.currentTarget as HTMLElement;
   area.focus({preventScroll:true}); area.setPointerCapture(e.pointerId);
-  drag={id:e.pointerId,start:p,camera,moved:false,pan:mode==='pan'||e.button===1||e.shiftKey};
+  drag={id:e.pointerId,start:p,camera,moved:false,pan:mode==='pan'||e.button===1};
  }
  function move(e:PointerEvent) {
   const p=clientPoint(e); if (!p) return;
@@ -91,7 +156,8 @@
     cursor=undefined; return;
    }
   }
-  if (mode==='measure') cursor=target(p);
+  pointerSheet=p;
+  if (mode!=='pan') cursor=target(p,e.shiftKey);
  }
  function up(e:PointerEvent) {
   if (!drag||drag.id!==e.pointerId) return;
@@ -99,24 +165,39 @@
   drag=undefined;
   const p=clientPoint(e);
   if (!click||!p) return;
-  place(target(p));
+  selectPoint(p,e.shiftKey);
+ }
+ function selectPoint(sheet:RigXY,lock:boolean){
+  const endpoint=target(sheet,lock);
+  if(mode==='datum'){datumControls?.place(endpoint,markAt(sheet)?.id);return;}
+  if(mode==='mark'){
+   const hit=markAt(sheet);
+   if(!removeMark||hit)onmark(hit?.id,hit?.p??endpoint,screenId,removeMark);
+   return;
+  }
+  if(mode==='measure')place(endpoint);
  }
  function place(endpoint:RigXY){
+  chainId??=crypto.randomUUID();
   if (origin) {
-   const next={from:origin,to:endpoint,axis};
+   const next={from:origin,to:endpoint,axis,chainId};
    if (rigDistance(next)<.01) return;
    onchange([...measurements,next]);
   }
   origin=endpoint;cursor=endpoint;
  }
+ function updateShift(e:KeyboardEvent){
+  if(e.key==='Shift'&&mode==='measure'&&origin&&pointerSheet)cursor=target(pointerSheet,e.shiftKey);
+ }
  function key(e:KeyboardEvent) {
+  updateShift(e);
   if (e.key==='Escape'){
-   e.preventDefault();e.stopPropagation();finish();
+   if(finishEditing()){e.preventDefault();e.stopPropagation();}
   } else if (e.key==='+'||e.key==='='||e.key==='-'){
    e.preventDefault();zoom(e.key==='-' ? .8 : 1.25);
-  } else if(e.key==='Enter' && mode==='measure'){
+  } else if(e.key==='Enter' && mode!=='pan'){
    e.preventDefault();
-   const p=cursor??{x:camera.cx,y:camera.cy};place(target(projectRig(p,camera)));
+   const p=cursor??{x:camera.cx,y:camera.cy};selectPoint(projectRig(p,camera),e.shiftKey);
   } else if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){
    e.preventDefault();
    const step=(e.shiftKey?1:12)/camera.scale;
@@ -142,18 +223,33 @@
 
 <section aria-label="2D kabinimo planas" class="rig-plan">
  <div class="tools">
-  <button type="button" aria-pressed={mode==='measure'} on:click={()=>{mode='measure';}}>Matuoti</button>
-  <button type="button" aria-pressed={mode==='pan'} on:click={()=>{mode='pan';finish();}}>Stumti</button>
-  <label>Matmuo <select bind:value={axis}>{#each buttons as opt}<option value={opt.id}>{opt.label}</option>{/each}</select></label>
-  <label><input type="checkbox" bind:checked={snap}/> Prilipti prie geometrijos</label>
-  {#if origin}<button type="button" on:click={finish}>Baigti matavimą (Esc)</button>{/if}
+  <button type="button" aria-pressed={mode==='mark'} on:click={()=>selectMode('mark')}>Kabinimo taškai</button>
+  <button type="button" aria-pressed={mode==='datum'} on:click={()=>selectMode('datum')}>Matmenys nuo ašies</button>
+  <button type="button" aria-pressed={mode==='measure'} on:click={()=>selectMode('measure')}>Matuoti</button>
+  <button type="button" aria-pressed={mode==='pan'} on:click={()=>selectMode('pan')}>Stumti</button>
+  <button type="button" class="hide-plan" aria-expanded={sheetVisible} on:click={()=>sheetVisible=!sheetVisible}>{sheetVisible?'Slėpti planą':'Rodyti planą'}</button>
  </div>
+ <div class="tools" hidden={!sheetVisible}>
+  {#if mode==='mark'}
+   <label>Ekranas <select bind:value={screenId} disabled={!screens.length}><option value="" disabled>Pasirinkite ekraną</option>{#each screens as screen (screen.id)}<option value={screen.id}>{screen.name}</option>{/each}</select></label>
+   <label><input type="checkbox" bind:checked={removeMark}/> Trinti taškus</label>
+   <small>{removeMark?'Spustelėkite šalinamą tašką.':!screens.length?'Spustelėkite planą, kad pridėtumėte tašką.':'Spustelėkite tašką, kad jį priskirtumėte ekranui. Tuščioje vietoje pridėsite tašką.'}</small>
+  {/if}
+  {#if mode==='measure'}<label>Matmuo <select bind:value={axis}>{#each buttons as opt}<option value={opt.id}>{opt.label}</option>{/each}</select></label>
+   <span>Matavimas {activeName} · {activeName}{nextPoint}</span>
+   <button type="button" disabled={!origin} on:click={undoPoint}>Atšaukti tašką</button>
+   <button type="button" disabled={!origin} on:click={finish}>Naujas matavimas (Esc)</button>
+  {/if}
+  {#if mode!=='pan'}<label><input type="checkbox" bind:checked={snap}/> Prilipti prie geometrijos</label>{/if}
+  {#if mode==='measure'}<small>Shift – tiesi linija</small>{/if}
+ </div>
+ <VwxRigDatum bind:this={datumControls} enabled={sheetVisible&&mode==='datum'} {axes} {marks} onchange={onaxeschange} bind:excludedIds={excludedDatumIds}/>
  <!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions (This drawing editor is keyboard-operable with arrows, Enter, Escape and zoom keys.) -->
- <div class="sheet" class:pan={mode==='pan'} tabindex="0" role="application" aria-label="Kabinimo planas iš viršaus. Matmenį žymėkite pele arba rodyklėmis ir Enter. Esc baigia matavimą."
+ <div hidden={!sheetVisible} class="sheet" class:pan={mode==='pan'} tabindex="0" role="application" aria-label="Kabinimo planas iš viršaus. Matmenį žymėkite pele arba rodyklėmis ir Enter. Esc baigia matavimą."
   on:pointerdown={down} on:pointermove={move} on:pointerup={up} on:pointercancel={()=>drag=undefined}
-  on:lostpointercapture={()=>drag=undefined} on:pointerleave={()=>{cursor=undefined;}}
-  on:wheel|nonpassive={wheel} on:keydown={key}>
-  <svg bind:this={svg} viewBox={'0 0 '+sheetWidth+' '+sheetHeight} role="img" aria-label="Kabinimo taškai ir matmenys iš viršaus">
+  on:lostpointercapture={()=>drag=undefined} on:pointerleave={()=>{cursor=undefined;pointerSheet=undefined;}}
+  on:wheel|nonpassive={wheel} on:keydown={key} on:keyup={updateShift}>
+  <svg data-vwx-rig-plan bind:this={svg} viewBox={'0 0 '+sheetWidth+' '+sheetHeight} role="img" aria-label="Kabinimo taškai ir matmenys iš viršaus">
    <title>{scene.fileName} · Kabinimo planas iš viršaus</title>
    <rect width={sheetWidth} height={sheetHeight} fill="white"/>
    <g transform={'translate('+sheetWidth/2+' '+sheetHeight/2+') scale('+camera.scale+' '+(-camera.scale)+') translate('+(-camera.cx)+' '+(-camera.cy)+')'} stroke-linejoin="round">
@@ -162,15 +258,25 @@
     <path data-layer="truss" d={geometry.paths.truss} fill="none" stroke="#334d62" stroke-width="1.3" vector-effect="non-scaling-stroke"/>
     <path d={geometry.paths.panel} fill="#d9f0ee" stroke="#237d79" stroke-width=".85" vector-effect="non-scaling-stroke"/>
    </g>
+   <RigOverlay layouts={datumLayouts} width={sheetWidth} height={sheetHeight}/>
    {#each marks as h (h.id)}
     {@const offset=labelOffsets.get(h.id)??{x:8,y:-7,left:false}}
     {@const color=rigMarkerStyle[h.role].color}
-    <g data-rig-role={h.role} data-rig-id={h.id} transform={'translate('+h.screen.x+' '+h.screen.y+')'}><title>{h.caption} · {rigRoleName(h.role)} · {h.name} · X {mm(h.p.x)} · Y {mm(h.p.y)}</title>
+    <g data-rig-role={h.role} data-rig-id={h.id} data-owner-screen={pointOwners[h.id]} opacity={mode==='datum'&&excludedDatumIds.includes(h.id)?0.45:1} transform={'translate('+h.screen.x+' '+h.screen.y+')'}><title>{h.caption} · {rigRoleName(h.role)} · {pointOwners[h.id] ? (ownerNames.get(pointOwners[h.id])??'')+' · ' : ''}{h.name} · X {mm(h.p.x)} · Y {mm(h.p.y)}</title>
      {#if Math.abs(offset.y)>14}<line x1="0" y1="0" x2={offset.x} y2={offset.y-4} stroke={color} stroke-width=".65"/>{/if}
      <VwxRigSymbol role={h.role}/>
      <text x={offset.x} y={offset.y} text-anchor={offset.left?'end':'start'} font-family="Arial, sans-serif" font-size="10.5"
       font-weight={h.role==='other'?'500':'700'} fill={color} stroke="white" stroke-width="2.8" paint-order="stroke">{h.caption}</text>
     </g>
+   {/each}
+   {#each groups as group,g}
+    {@const name=groupName(g)}
+    {#each [group.measurements[0].from,...group.measurements.map(m=>m.to)] as point,i}
+     {@const pos=projectRig(point,camera)}
+     <g data-chain-point={name+(i+1)} transform={'translate('+pos.x+' '+pos.y+')'} fill="#a02922">
+      <circle r="2"/><text x="4" y="12" font-family="Arial, sans-serif" font-size="9" stroke="white" stroke-width="2" paint-order="stroke">{name}{i+1}</text>
+     </g>
+    {/each}
    {/each}
    {#each dimensions as dim}
     {#if dim}
@@ -200,8 +306,9 @@
    </g>
   </svg>
  </div>
- <div class="tools">
+ <div class="tools" hidden={!sheetVisible}>
   <button type="button" aria-label="Mažinti planą" on:click={()=>zoom(.8)}>−</button>
+  <output aria-label="Plano mastelis">{Math.round(100*camera.scale/baseScale)} %</output>
   <button type="button" aria-label="Didinti planą" on:click={()=>zoom(1.25)}>+</button>
   <button type="button" on:click={fitAll}>Sutalpinti visą planą</button>
   <button type="button" disabled={!geometry.focus.length} on:click={()=>camera=fitRigPlan(geometry.focus)}>Sutalpinti ekranus ir taškus</button>
@@ -211,11 +318,15 @@
   <details>
    <summary>Išmatuoti atstumai ({measurements.length})</summary>
    <div class="scroll"><table>
-    <thead><tr><th>Nr.</th><th>ΔX</th><th>ΔY</th><th>Atstumas plane</th><th></th></tr></thead>
-    <tbody>{#each measurements as m,i}
-     <tr><td>{i+1}</td><td>{mm(Math.abs(m.to.x-m.from.x))}</td><td>{mm(Math.abs(m.to.y-m.from.y))}</td><td>{mm(Math.hypot(m.to.x-m.from.x,m.to.y-m.from.y))}</td>
-      <td><button type="button" aria-label={'Pašalinti '+(i+1)+' matmenį'} on:click={()=>onchange(measurements.filter((_,j)=>j!==i))}>Pašalinti</button></td>
-     </tr>
+    <thead><tr><th>Atkarpa</th><th>ΔX</th><th>ΔY</th><th>Pažymėtas matmuo</th><th></th></tr></thead>
+    <tbody>{#each groups as group,g}
+     {@const name=groupName(g)}
+     {#each group.measurements as m,i}
+      {@const label=name+(i+1)+'–'+name+(i+2)}
+      <tr><th scope="row">{label}</th><td>{mm(Math.abs(m.to.x-m.from.x))}</td><td>{mm(Math.abs(m.to.y-m.from.y))}</td><td>{mm(rigDistance(m))}</td>
+       <td><button type="button" aria-label={'Pašalinti '+label} on:click={()=>removeSegment(group.indices[i])}>Pašalinti</button></td>
+      </tr>
+     {/each}
     {/each}</tbody>
    </table></div>
   </details>
@@ -229,6 +340,7 @@
  button,select{background:#263340;border:1px solid #455664;color:#e2edf2;border-radius:5px;padding:.45rem .65rem;font:inherit;font-size:.82rem;cursor:pointer}
  button[aria-pressed=true]{background:#68dbce;color:#102927;border-color:#68dbce}
  button:disabled{opacity:.55;cursor:default}
+ [hidden]{display:none}.tools .hide-plan{margin-left:auto}.tools small{color:#afc2ce}.tools output{min-width:3.5rem;text-align:center;font-size:.82rem}
  .sheet{background:white;border:1px solid #8796a0;cursor:crosshair;touch-action:none;min-width:0}
  .sheet:focus-visible{outline:2px solid #69d9cf}.pan{cursor:grab}.pan:active{cursor:grabbing}
  svg{display:block;width:100%;height:auto;user-select:none}

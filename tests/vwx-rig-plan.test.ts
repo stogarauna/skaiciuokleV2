@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {dimensionLines,fitRigPlan,projectRig,rigDistance,rigPlanGeometry,snapRigPoint,unprojectRig,validRigPlanMeasurements} from '../src/lib/vwx-rig-plan.ts';
+import {dimensionLines,fitRigPlan,groupRigPlanMeasurements,projectRig,rigDistance,rigPlanGeometry,snapRigPoint,unprojectRig,validRigPlanMeasurements} from '../src/lib/vwx-rig-plan.ts';
 import type {VwxScene} from '../src/lib/vwx-types.ts';
 
 const scene:VwxScene={fileName:'plan.vwx',layers:[{id:'roof',name:'Roof'}],panels:[],objects:[
@@ -47,4 +47,19 @@ test('XY dimensions use native model units independently of zoom, pan and height
  }
  assert.equal(validRigPlanMeasurements([{...m,axis:'z'}]),false);
  assert.equal(validRigPlanMeasurements([{from:{x:NaN,y:1},to:m.to}]),false);
+});
+
+test('measurement groups preserve chain identity and leave older independent segments separate',()=>{
+ const a={x:0,y:0},b={x:500,y:0},c={x:500,y:1500};
+ const measurements=[
+  {from:a,to:b,chainId:'A'}, {from:a,to:b}, {from:b,to:c},
+  {from:b,to:c,chainId:'A'}, {from:c,to:b,chainId:'B'}
+ ];
+ assert.ok(validRigPlanMeasurements(measurements));
+ const groups=groupRigPlanMeasurements(measurements);
+ assert.deepEqual(groups.map(g=>g.indices),[[0,3],[1],[2],[4]]);
+ assert.deepEqual(groups.map(g=>g.chainId),['A',undefined,undefined,'B']);
+ assert.deepEqual(groups[0].measurements,[measurements[0],measurements[3]]);
+ assert.equal(validRigPlanMeasurements([{from:a,to:b,chainId:3}]),false);
+ assert.equal(validRigPlanMeasurements([{from:a,to:b,chainId:' '}]),false);
 });

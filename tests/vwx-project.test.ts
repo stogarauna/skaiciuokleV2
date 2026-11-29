@@ -4,6 +4,8 @@ import {createHash} from 'node:crypto';
 import {emptyDrawings,drawingSources,validDrawings} from '../src/lib/drawing-project.ts';
 import {openProjectFile,previousVwxDrawing,upgradesLegacyVwx} from '../src/lib/drawing-files.ts';
 import {validVwxScene,type VwxScene,type VwxVec3} from '../src/lib/vwx-types.ts';
+import {parseProject} from '../src/lib/project.ts';
+import {defaultVwxView} from '../src/lib/vwx-view.ts';
 
 const scene={fileName:'Modelis.vwx',layers:[{id:'roof',name:'Stogas'}],panels:[],objects:[
  {id:'hoist-1',layerId:'roof',kind:'hoist',name:'M1',position:[0,0,5000]}
@@ -13,6 +15,28 @@ const hash=createHash('sha256').update(raw).digest('hex');
 const model={hash,name:scene.fileName};
 const project={version:1,name:'3D',screens:[],drawings:{...emptyDrawings(),vwxModels:[model],activeVwx:hash}};
 const body=(value:unknown)=>new Blob([JSON.stringify(value)]);
+
+test('project restore preserves per-drawing rig annotations and accepts older individual measurements',()=>{
+ const manual={id:'manual-1',x:-123.5,y:0};
+ const measurement={from:{x:0,y:0},to:{x:100,y:0}};
+ const settings={...defaultVwxView(),
+  rigPlanMeasurements:[measurement,{...measurement,chainId:'chain-1'}],
+  rigPlanManualPoints:[manual],rigPlanScreenAssignments:{'hoist-1':'screen-1','manual-1':'screen-1'},
+  rigPlanAxes:[{id:'axis-y',orientation:'vertical',position:-500,lane:375,excludedIds:['manual-1']}]
+ };
+ const drawings={...project.drawings,vwxModels:[{...model,settings}]};
+ const screens=[{id:'screen-1',name:'DJ',cols:2,rows:2,x:0,y:0,removed:[],
+  panel:{name:'P4',widthM:.5,heightM:.5,resX:104,resY:104,power:150,weightKg:8}}];
+ const restored=parseProject(JSON.parse(JSON.stringify({...project,drawings,screens})));
+ assert.deepEqual(restored.drawings?.vwxModels?.[0].settings,settings);
+ for(const invalid of [
+  {rigPlanManualPoints:[manual,manual]}, {rigPlanManualPoints:[{...manual,x:'01'}]},
+  {rigPlanScreenAssignments:['screen-1']}, {rigPlanScreenAssignments:{'hoist-1':null}},
+  {rigPlanAxes:[{id:'axis',position:2,orientation:'diagonal'}]}
+ ]){
+  assert.equal(validDrawings({...drawings,vwxModels:[{...model,settings:{...settings,...invalid}}]}),false);
+ }
+});
 
 test('VWX drawings are referenced independently of raster scale and included in cache retention',()=>{
  assert.equal(validVwxScene(scene),true);

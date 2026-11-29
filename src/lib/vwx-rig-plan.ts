@@ -2,7 +2,7 @@ import type { VwxScene, VwxVec3 } from './vwx-types.ts';
 
 export type RigXY = { x: number; y: number };
 export type RigAxis = 'direct' | 'x' | 'y';
-export type RigPlanMeasurement = { from: RigXY; to: RigXY; axis?: RigAxis };
+export type RigPlanMeasurement = { from: RigXY; to: RigXY; axis?: RigAxis; chainId?: string };
 export const sheetWidth = 1200;
 export const sheetHeight = 680;
 
@@ -13,7 +13,27 @@ function isPoint(value: unknown): value is RigXY {
 }
 export function validRigPlanMeasurements(value: unknown): value is RigPlanMeasurement[] {
 	return Array.isArray(value) && value.every(m => m && isPoint(m.from) && isPoint(m.to)
+		&& (m.chainId === undefined || (typeof m.chainId === 'string' && m.chainId.trim().length > 0))
 		&& (m.axis === undefined || ['direct','x','y'].includes(m.axis)));
+}
+
+type RigMeasurementGroup = { chainId?: string; measurements: RigPlanMeasurement[]; indices: number[] };
+
+export function groupRigPlanMeasurements(items: readonly RigPlanMeasurement[]): RigMeasurementGroup[] {
+	const groups: RigMeasurementGroup[] = [];
+	const byChain = new Map<string, RigMeasurementGroup>();
+	items.forEach((item, index) => {
+		// Older files store individual segments; two touching endpoints do not establish a chain.
+		let group = item.chainId === undefined ? undefined : byChain.get(item.chainId);
+		if (!group) {
+			group = { chainId: item.chainId, measurements: [], indices: [] };
+			groups.push(group);
+			if (item.chainId !== undefined) byChain.set(item.chainId, group);
+		}
+		group.measurements.push(item);
+		group.indices.push(index);
+	});
+	return groups;
 }
 
 const xy = ([x,y]: VwxVec3): RigXY => ({x,y});
