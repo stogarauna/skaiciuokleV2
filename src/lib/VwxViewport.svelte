@@ -1,7 +1,7 @@
 <script lang="ts">
  import {onDestroy,tick} from 'svelte';
  import type {VwxScene} from './vwx-types';
- import {createVwxRigPlot,vwxDistance} from './vwx-rig-plot';
+ import {vwxDistance} from './vwx-rig-plot';
  import {findVwxEndpoint,vwxAnchorId} from './vwx-endpoints';
  import type {VwxEndpoint} from './vwx-endpoints';
  import {initialVwxView,drawVwxScene,formatVwxMetres,nativeVwxVisibility,nearestVwxAnchors,pickVwxItem,panelStyles,presetCamera,visibleVwxScene,vwxBounds,vwxClasses} from './vwx-view';
@@ -198,12 +198,6 @@
   if(!svg)throw Error('Nepavyko atidaryti 2D kabinimo plano.');
   return svg;
  }
- function exportRig(){
-  const svg=createVwxRigPlot(visibleVwxScene(scene,state,true),visibleMeasurements,pointRoles,pointLabels);
-  const url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml;charset=utf-8'}));
-  const a=document.createElement('a');a.href=url;a.download=(scene.fileName.replace(/\.vwx$/i,'')||'VWX')+'-kabinimo-planas.svg';
-  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);
- }
 </script>
 
 <svelte:window on:keydown={keydown}/>
@@ -321,7 +315,7 @@
   <summary>3D matavimai{#if state.measurements.length}<small>{state.measurements.length}</small>{/if}</summary>
  <div class="bar"><button type="button" aria-pressed={measure} disabled={!hoists.length} on:click={()=>{measure=!measure;modelMeasure=false;resetMeasure();}}>Matuoti tarp keltuvų</button>
   <button type="button" aria-pressed={modelMeasure} disabled={!hasNativePoints} on:click={()=>{modelMeasure=!modelMeasure;measure=false;resetMeasure();}}>Matuoti modelio taškus</button>
-  <button type="button" class="export" disabled={!hoists.length&&!visibleMeasurements.length} on:click={exportRig}>Eksportuoti 3D matavimų planą (SVG)</button></div>
+ </div>
  {#if measure&&hoists.length}
   <div class="measure-controls">
    <label>Nuo<select bind:value={origin}><option value="">Pasirinkite tašką</option>{#each hoists as o}<option value={o.id}>{o.name} · Z {formatVwxMetres(o.position[2])}</option>{/each}</select></label>
@@ -386,6 +380,6 @@
  .search,.measure-controls label{display:grid;gap:.15rem;color:#cddde6;font-size:.8rem}.measure-controls{align-items:end}.selection{padding:.4rem .6rem;background:#22313c}
  .ambiguous{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap;max-height:12rem;overflow:auto}.ambiguous strong{width:100%;font-size:.85rem}
  .metrics{max-height:22rem;overflow:auto}.metrics table{border-collapse:collapse;width:100%;font-size:.85rem}.metrics td,.metrics th{padding:.35rem;border-bottom:1px solid #333f4d;text-align:left}
- .vwx .export{border-color:#47897f}.expanded{display:block;position:fixed;inset:0;z-index:110;overflow:auto;background:#141c25;padding:1rem}.expanded>*{margin-bottom:.65rem}.expanded .stage{height:70dvh}
+ .expanded{display:block;position:fixed;inset:0;z-index:110;overflow:auto;background:#141c25;padding:1rem}.expanded>*{margin-bottom:.65rem}.expanded .stage{height:70dvh}
  @media(max-width:620px){.bar{justify-content:flex-start}.stage{height:390px}.measure-controls label{max-width:48%}}
 </style>

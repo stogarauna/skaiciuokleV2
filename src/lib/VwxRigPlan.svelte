@@ -29,14 +29,14 @@
  let excludedDatumIds:string[]=[];
  let screenId='', removeMark=false, sheetVisible=true;
  let svg:SVGSVGElement;
- type Mode='measure'|'datum'|'mark'|'pan';
+ type Mode='measure'|'datum'|'mark';
  let mode:Mode='measure', axis:RigAxis='direct', snap=true;
  let camera:RigCamera=fitRigPlan([]);
  let chainId:string|undefined;
  let pointerSheet:RigXY|undefined;
  let baseScale=.05;
  let origin:RigXY|undefined, cursor:RigXY|undefined;
- let drag:{id:number; start:RigXY; camera:RigCamera; moved:boolean; pan:boolean}|undefined;
+ let drag:{id:number; start:RigXY; camera:RigCamera; panning:boolean}|undefined;
  let drawingKey:string|undefined;
  let renderedScene:VwxScene|undefined, renderedGeometry:ReturnType<typeof rigPlanGeometry>;
  function sameRows<T>(left:readonly T[]|undefined,right:readonly T[]|undefined){
@@ -146,24 +146,24 @@
   const p=clientPoint(e); if (!p) return;
   const area=e.currentTarget as HTMLElement;
   area.focus({preventScroll:true}); area.setPointerCapture(e.pointerId);
-  drag={id:e.pointerId,start:p,camera,moved:false,pan:mode==='pan'||e.button===1};
+  drag={id:e.pointerId,start:p,camera,panning:e.button===1};
  }
  function move(e:PointerEvent) {
   const p=clientPoint(e); if (!p) return;
   if (drag?.id===e.pointerId) {
    const dx=p.x-drag.start.x,dy=p.y-drag.start.y;
-   if (Math.hypot(dx,dy)>3) drag.moved=true;
-   if (drag.pan||drag.moved){
+   if (Math.hypot(dx,dy)>3) drag.panning=true;
+   if (drag.panning){
     camera={...drag.camera,cx:drag.camera.cx-dx/drag.camera.scale,cy:drag.camera.cy+dy/drag.camera.scale};
     cursor=undefined; return;
    }
   }
   pointerSheet=p;
-  if (mode!=='pan') cursor=target(p,e.shiftKey);
+  cursor=target(p,e.shiftKey);
  }
  function up(e:PointerEvent) {
   if (!drag||drag.id!==e.pointerId) return;
-  const click=!drag.pan&&!drag.moved;
+  const click=!drag.panning;
   drag=undefined;
   const p=clientPoint(e);
   if (!click||!p) return;
@@ -197,7 +197,7 @@
    if(finishEditing()){e.preventDefault();e.stopPropagation();}
   } else if (e.key==='+'||e.key==='='||e.key==='-'){
    e.preventDefault();zoom(e.key==='-' ? .8 : 1.25);
-  } else if(e.key==='Enter' && mode!=='pan'){
+  } else if(e.key==='Enter'){
    e.preventDefault();
    const p=cursor??{x:camera.cx,y:camera.cy};selectPoint(projectRig(p,camera),e.shiftKey);
   } else if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){
@@ -205,21 +205,9 @@
    const step=(e.shiftKey?1:12)/camera.scale;
    const dx=e.key==='ArrowLeft'?-step:e.key==='ArrowRight'?step:0;
    const dy=e.key==='ArrowDown'?-step:e.key==='ArrowUp'?step:0;
-   if(mode==='pan'){camera={...camera,cx:camera.cx+dx,cy:camera.cy+dy};}
-   else{const p=cursor??{x:camera.cx,y:camera.cy};cursor={x:p.x+dx,y:p.y+dy};}
+   const p=cursor??{x:camera.cx,y:camera.cy};
+   cursor={x:p.x+dx,y:p.y+dy};
   }
- }
- function exportSvg() {
-  if (!svg) return;
-  const copy=svg.cloneNode(true) as SVGSVGElement;
-  copy.querySelectorAll('[data-preview]').forEach(el=>el.remove());
-  copy.setAttribute('xmlns','http://www.w3.org/2000/svg');
-  copy.setAttribute('width',String(sheetWidth));copy.setAttribute('height',String(sheetHeight));
-  const source=new XMLSerializer().serializeToString(copy);
-  const url=URL.createObjectURL(new Blob([source],{type:'image/svg+xml;charset=utf-8'}));
-  const link=document.createElement('a');link.href=url;
-  link.download=scene.fileName.replace(/\.vwx$/i,'')+'-kabinimo-planas.svg';
-  document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);
  }
 </script>
 
@@ -228,7 +216,6 @@
   <button type="button" aria-pressed={mode==='mark'} on:click={()=>selectMode('mark')}>Kabinimo taškai</button>
   <button type="button" aria-pressed={mode==='datum'} on:click={()=>selectMode('datum')}>Matmenys nuo ašies</button>
   <button type="button" aria-pressed={mode==='measure'} on:click={()=>selectMode('measure')}>Matuoti</button>
-  <button type="button" aria-pressed={mode==='pan'} on:click={()=>selectMode('pan')}>Stumti</button>
   <button type="button" class="hide-plan" aria-expanded={sheetVisible} on:click={()=>sheetVisible=!sheetVisible}>{sheetVisible?'Slėpti planą':'Rodyti planą'}</button>
  </div>
  <div class="tools" hidden={!sheetVisible}>
@@ -242,12 +229,12 @@
    <button type="button" disabled={!origin} on:click={undoPoint}>Atšaukti tašką</button>
    <button type="button" disabled={!origin} on:click={finish}>Naujas matavimas (Esc)</button>
   {/if}
-  {#if mode!=='pan'}<label><input type="checkbox" bind:checked={snap}/> Prilipti prie geometrijos</label>{/if}
+  <label><input type="checkbox" bind:checked={snap}/> Prilipti prie geometrijos</label>
   {#if mode==='measure'}<small>Shift – tiesi linija</small>{/if}
  </div>
  <VwxRigDatum bind:this={datumControls} enabled={sheetVisible&&mode==='datum'} {axes} {marks} onchange={onaxeschange} bind:excludedIds={excludedDatumIds}/>
  <!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions (This drawing editor is keyboard-operable with arrows, Enter, Escape and zoom keys.) -->
- <div hidden={!sheetVisible} class="sheet" class:pan={mode==='pan'} tabindex="0" role="application" aria-label="Kabinimo planas iš viršaus. Matmenį žymėkite pele arba rodyklėmis ir Enter. Esc baigia matavimą."
+ <div hidden={!sheetVisible} class="sheet" class:dragging={drag?.panning} tabindex="0" role="application" aria-label="Kabinimo planas iš viršaus. Matmenį žymėkite pele arba rodyklėmis ir Enter. Esc baigia matavimą."
   on:pointerdown={down} on:pointermove={move} on:pointerup={up} on:pointercancel={()=>drag=undefined}
   on:lostpointercapture={()=>drag=undefined} on:pointerleave={()=>{cursor=undefined;pointerSheet=undefined;}}
   on:wheel|nonpassive={wheel} on:keydown={key} on:keyup={updateShift}>
@@ -324,7 +311,6 @@
   <button type="button" aria-label="Didinti planą" on:click={()=>zoom(1.25)}>+</button>
   <button type="button" on:click={fitAll}>Sutalpinti visą planą</button>
   <button type="button" disabled={!geometry.focus.length} on:click={()=>camera=fitRigPlan(geometry.focus)}>Sutalpinti ekranus ir taškus</button>
-  <button type="button" on:click={exportSvg}>Eksportuoti SVG</button>
  </div>
  {#if measurements.length}
   <details>
@@ -354,7 +340,7 @@
  button:disabled{opacity:.55;cursor:default}
  [hidden]{display:none}.tools .hide-plan{margin-left:auto}.tools small{color:#afc2ce}.tools output{min-width:3.5rem;text-align:center;font-size:.82rem}
  .sheet{background:white;border:1px solid #8796a0;cursor:crosshair;touch-action:none;min-width:0}
- .sheet:focus-visible{outline:2px solid #69d9cf}.pan{cursor:grab}.pan:active{cursor:grabbing}
+ .sheet:focus-visible{outline:2px solid #69d9cf}.sheet.dragging{cursor:grabbing}
  svg{display:block;width:100%;height:auto;user-select:none}
  summary{cursor:pointer}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-size:.83rem}
  th,td{text-align:left;padding:.3rem .55rem;border-bottom:1px solid #374956}
