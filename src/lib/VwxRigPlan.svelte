@@ -2,12 +2,17 @@
  import type {VwxScene} from './vwx-types';
  import {dimensionLines, fitRigPlan, projectRig, rigDistance, rigMm, rigPlanGeometry, sheetHeight, sheetWidth, snapRigPoint, unprojectRig} from './vwx-rig-plan';
  import type {RigAxis, RigCamera, RigPlanMeasurement, RigXY} from './vwx-rig-plan';
+ import {vwxRigPointRoles, type VwxRigPointRole} from './vwx-screen-rig';
+ import {rigMarkerStyle,rigPointLabel,rigRoleName,rigRoleCounts} from './vwx-rig-marker';
+ import {layoutRigLabels} from './vwx-rig-labels';
+ import VwxRigSymbol from './VwxRigSymbol.svelte';
 
  export let scene:VwxScene;
  export let measurements:RigPlanMeasurement[]=[];
  export let onchange:(items:RigPlanMeasurement[])=>void=()=>{};
  // The parent can supply labels from the unfiltered drawing to preserve its numbering.
  export let pointLabels:Record<string,string>={};
+ export let pointRoles:ReadonlyMap<string,VwxRigPointRole>|undefined=undefined;
  let svg:SVGSVGElement;
  let mode:'measure'|'pan'='measure', axis:RigAxis='direct', snap=true;
  let camera:RigCamera=fitRigPlan([]);
@@ -31,7 +36,15 @@
   camera=fitRigPlan(geometry.planFrame.length ? geometry.planFrame : geometry.vertices);
   finish();
  }
- $: marks=geometry.hoists.map(h=>({...h,screen:projectRig(h.p,camera)}));
+ $: roles=pointRoles??vwxRigPointRoles(scene);
+ $: legend=rigRoleCounts(geometry.hoists,roles);
+ $: filenameLimit=Math.floor((sheetWidth-legend.length*145-245)/6);
+ $: footerName=scene.fileName.length>filenameLimit?scene.fileName.slice(0,filenameLimit-1)+'…':scene.fileName;
+ $: marks=geometry.hoists.map(h=>{
+  const role=roles.get(h.id)??'other';
+  return {...h,role,caption:rigPointLabel(role,pointLabels[h.id]??h.label),screen:projectRig(h.p,camera)};
+ }).sort((a,b)=>Number(a.role==='video')-Number(b.role==='video')||Number(a.role==='suggested-video')-Number(b.role==='suggested-video'));
+ $: labelOffsets=layoutRigLabels(marks);
  $: dimensions=measurements.map((m,i)=>dimensionLines(m,camera,i));
  $: pending=origin&&cursor?dimensionLines({from:origin,to:cursor,axis},camera,dimensions.length):undefined;
  const buttons:{id:RigAxis;label:string}[]=[{id:'direct',label:'Atstumas'},{id:'x',label:'Horizontaliai (X)'},{id:'y',label:'Vertikaliai (Y)'}];
@@ -150,10 +163,13 @@
     <path d={geometry.paths.panel} fill="#d9f0ee" stroke="#237d79" stroke-width=".85" vector-effect="non-scaling-stroke"/>
    </g>
    {#each marks as h (h.id)}
-    <g transform={'translate('+h.screen.x+' '+h.screen.y+')'}><title>{h.name} · X {mm(h.p.x)} · Y {mm(h.p.y)}</title>
-     <circle r="4.9" fill="white" stroke="#17355d" stroke-width="1.15"/>
-     <path d="M0 0 H-4.8 A4.8 4.8 0 0 1 0 -4.8 Z M0 0 H4.8 A4.8 4.8 0 0 1 0 4.8 Z" fill="#17355d"/>
-     <text x="6" y="-5" font-family="Arial, sans-serif" font-size="9" fill="#17355d" stroke="white" stroke-width="2" paint-order="stroke">{pointLabels[h.id]??h.label}</text>
+    {@const offset=labelOffsets.get(h.id)??{x:8,y:-7,left:false}}
+    {@const color=rigMarkerStyle[h.role].color}
+    <g data-rig-role={h.role} data-rig-id={h.id} transform={'translate('+h.screen.x+' '+h.screen.y+')'}><title>{h.caption} · {rigRoleName(h.role)} · {h.name} · X {mm(h.p.x)} · Y {mm(h.p.y)}</title>
+     {#if Math.abs(offset.y)>14}<line x1="0" y1="0" x2={offset.x} y2={offset.y-4} stroke={color} stroke-width=".65"/>{/if}
+     <VwxRigSymbol role={h.role}/>
+     <text x={offset.x} y={offset.y} text-anchor={offset.left?'end':'start'} font-family="Arial, sans-serif" font-size="10.5"
+      font-weight={h.role==='other'?'500':'700'} fill={color} stroke="white" stroke-width="2.8" paint-order="stroke">{h.caption}</text>
     </g>
    {/each}
    {#each dimensions as dim}
@@ -172,8 +188,14 @@
     </g>
    {/if}
    <g font-family="Arial, sans-serif" font-size="10" fill="#384956">
-    <rect x="0" y={sheetHeight-20} width={sheetWidth} height="20" fill="#fff" fill-opacity=".92"/>
-    <text x="10" y={sheetHeight-6}>{scene.fileName} · Planas iš viršaus</text>
+    <rect x="0" y={sheetHeight-23} width={sheetWidth} height="23" fill="#fff" fill-opacity=".96"/>
+    {#each legend as item,i (item.role)}
+     <g data-legend-role={item.role} transform={'translate('+(16+145*i)+' '+(sheetHeight-12)+')'}>
+      <VwxRigSymbol role={item.role}/>
+      <text x="12" y="4" font-size="13" font-weight="600">{rigRoleName(item.role)} · {item.count}</text>
+     </g>
+    {/each}
+    <text x={legend.length*145+14} y={sheetHeight-7}>{footerName} · Planas iš viršaus</text>
     <text x={sheetWidth-10} y={sheetHeight-6} text-anchor="end">Matmenys, mm</text>
    </g>
   </svg>

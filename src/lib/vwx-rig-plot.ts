@@ -1,5 +1,7 @@
 import type { VwxScene, VwxVec3 } from './vwx-types';
 import { findVwxEndpoint, type VwxEndpoint } from './vwx-endpoints.ts';
+import { vwxRigPointRoles, type VwxRigPointRole } from './vwx-screen-rig.ts';
+import { rigPointLabel, rigRoleName, rigRoleCounts, rigMarkerStyle } from './vwx-rig-marker.ts';
 
 type Point = { x: number; y: number };
 type Box = { x: number; y: number; w: number; h: number };
@@ -108,7 +110,13 @@ function allocate(plot: Box, anchors: Point[], label: string, occupied: Box[], r
 
 const short = (s: string, n: number) => s.length > n ? s.slice(0, n - 1) + '…' : s;
 
-export function createVwxRigPlot(scene: VwxScene, measurements: readonly Pair[]): string {
+function rigMarker(p: Point, role: VwxRigPointRole) {
+	const { color, fill, path } = rigMarkerStyle[role];
+	return `<g transform="translate(${fmt(p.x)} ${fmt(p.y)})"><path d="${path}" fill="${fill}" stroke="${color}" stroke-width="1.7"/>` +
+		(role === 'video' ? '<circle r="1.6" fill="white"/>' : '') + '</g>';
+}
+
+export function createVwxRigPlot(scene: VwxScene, measurements: readonly Pair[], pointRoles: ReadonlyMap<string, VwxRigPointRole> = vwxRigPointRoles(scene), pointLabels: Record<string, string> = {}): string {
 	const points = new Map<string, VwxEndpoint>();
 	for (const o of scene.objects) {
 		if (o.kind !== 'hoist') continue;
@@ -131,7 +139,7 @@ export function createVwxRigPlot(scene: VwxScene, measurements: readonly Pair[])
 	// Preserve hoist IDs and assign concise drawing labels to the measured geometry.
 	for (const o of [...marked.filter(o => o.kind === 'hoist'), ...marked.filter(o => o.kind !== 'hoist')]) {
 		const type = o.kind === 'panel' ? 'P' : 'V';
-		const base = o.kind === 'hoist' ? short(o.name.trim() || 'T', 17) : type;
+		const base = o.kind === 'hoist' ? rigPointLabel(pointRoles.get(o.id) ?? 'other', pointLabels[o.id] ?? short(o.name.trim() || 'T', 17)) : type;
 		let n = 1, label = o.kind === 'hoist' ? base : base + n;
 		while (used.has(label)) label = o.kind === 'hoist' ? base + '·' + ++n : base + ++n;
 		used.add(label);
@@ -220,10 +228,13 @@ export function createVwxRigPlot(scene: VwxScene, measurements: readonly Pair[])
 		}
 		const { box } = allocate(plot, anchors, label, occupied);
 		const end = { x: Math.max(box.x, Math.min(p.x, box.x + box.w)), y: Math.max(box.y, Math.min(p.y, box.y + box.h)) };
-		svg.push(`<g><title>${xml(o.name)} · ${xml(o.id)}</title>`, line(p, end, ink, .7),
-			`<circle cx="${fmt(p.x)}" cy="${fmt(p.y)}" r="4" stroke="${ink}" fill="white" stroke-width="1.4"/>`,
-			line({ x: p.x - 3, y: p.y }, { x: p.x + 3, y: p.y }, ink),
-			line({ x: p.x, y: p.y - 3 }, { x: p.x, y: p.y + 3 }, ink), labelText(box, label, ink), '</g>');
+		const role = pointRoles.get(o.id) ?? 'other';
+		const color = o.kind === 'hoist' ? rigMarkerStyle[role].color : ink;
+		svg.push('<g><title>' + xml(o.name) + ' · ' + xml(o.id) + '</title>', line(p, end, color, .7));
+		if (o.kind === 'hoist') svg.push(rigMarker(p, role));
+		else svg.push(`<circle cx="${fmt(p.x)}" cy="${fmt(p.y)}" r="4" stroke="${ink}" fill="white"/>`,
+			line({ x: p.x - 3, y: p.y }, { x: p.x + 3, y: p.y }, ink), line({ x: p.x, y: p.y - 3 }, { x: p.x, y: p.y + 3 }, ink));
+		svg.push(labelText(box, label, color), '</g>');
 	}
 	const sheetOffset = plot.h - maxPlot.h;
 	svg.push(`<g transform="translate(0 ${sheetOffset})">`);
@@ -236,11 +247,16 @@ export function createVwxRigPlot(scene: VwxScene, measurements: readonly Pair[])
 	if (scene.roofGeometry?.length) {
 		svg.push(line({ x: 448, y: 618 }, { x: 468, y: 618 }, '#98a6b1', 1.5), text(476, 622, 'Stogo sijos'));
 	}
-	svg.push('<circle cx="602" cy="618" r="4" fill="white" stroke="#173f50"/>', text(612, 622, 'Taškas'));
 	svg.push('<rect x="681" y="613" width="15" height="9" fill="#d6f1ea" stroke="#41958b"/>', text(703, 622, 'LED panelė'));
 	svg.push(line({ x: 813, y: 618 }, { x: 833, y: 618 }, '#93a6af', 2), text(841, 622, 'Kontūras'));
 	svg.push(line({ x: 941, y: 618 }, { x: 961, y: 618 }, dimensionInk), text(969, 622, 'Matmuo'));
 	let y = 657;
+	let legendX = 48;
+	for (const { role, count } of rigRoleCounts(marked.filter(o => o.kind === 'hoist'), pointRoles)) {
+		svg.push(rigMarker({ x: legendX, y: 641 }, role), text(legendX + 12, 645, rigRoleName(role) + ' · ' + count));
+		legendX += 150;
+	}
+	if (legendX > 48) y += 12;
 	if (scene.contextSimplified && scene.objects.some(o => o.kind === 'context')) {
 		svg.push(text(42, y, 'Rodoma dalis modelio aplinkos geometrijos.', 12));
 		y += 24;
@@ -253,11 +269,10 @@ export function createVwxRigPlot(scene: VwxScene, measurements: readonly Pair[])
 	if (marked.length) {
 		svg.push(text(42, y, 'Taškų koordinatės modelyje (mm)', 17, 'font-weight="bold"')); y += 25;
 		const geometryPoints = marked.some(o => o.kind !== 'hoist');
-		const positions = geometryPoints ? [42, 185, 455, 663, 810, 950] : [42, 240, 620, 770, 925];
-		columns(['Taškas', ...(geometryPoints ? ['Objekto taškas'] : []), 'Sluoksnis', 'X', 'Y', 'Z'], positions, true);
+		const positions = [42, 185, 455, 663, 810, 950];
+		columns(['Taškas', geometryPoints ? 'Objekto taškas' : 'Keltuvas', 'Sluoksnis', 'X', 'Y', 'Z'], positions, true);
 		for (const o of marked) {
-			const name = geometryPoints ? [short(o.name, 36)] : [];
-			columns([labels.get(o.id)!, ...name, short(layerNames.get(o.layerId) || o.layerId, geometryPoints ? 27 : 45),
+			columns([labels.get(o.id)!, short(o.name, 36), short(layerNames.get(o.layerId) || o.layerId, 27),
 				...o.position.map(v => mm.format(v))], positions);
 		}
 	}

@@ -1,5 +1,7 @@
 import type {VwxScene,VwxVec3} from './vwx-types';
 import {findVwxEndpoint,vwxAnchorId} from './vwx-endpoints.ts';
+import {vwxRigPointRoles,type VwxRigPointRole} from './vwx-screen-rig.ts';
+import {rigMarkerStyle,rigPointLabel} from './vwx-rig-marker.ts';
 
 import {validRigPlanMeasurements,type RigPlanMeasurement} from './vwx-rig-plan.ts';
 
@@ -136,7 +138,8 @@ export function panelStyles(panels:VwxScene['panels']){
 }
 export function drawVwxScene(
  ctx:CanvasRenderingContext2D,width:number,height:number,scene:VwxScene,frame:ReturnType<typeof vwxBounds>,camera:VwxCamera,
- selected:string,pending:string,measurements:VwxViewSettings['measurements'],styles=panelStyles(scene.panels),modelAnchors=false
+ selected:string,pending:string,measurements:VwxViewSettings['measurements'],styles=panelStyles(scene.panels),modelAnchors=false,
+ pointRoles:ReadonlyMap<string,VwxRigPointRole>=vwxRigPointRoles(scene),pointLabels:Record<string,string>={}
 ):VwxHits{
  const cy=Math.cos(camera.yaw),sy=Math.sin(camera.yaw),cp=Math.cos(camera.pitch),sp=Math.sin(camera.pitch);
  const [dx,dy,dz]=frame.half;
@@ -206,14 +209,25 @@ export function drawVwxScene(
   const [x,y]=proj(active.position);ctx.beginPath();ctx.arc(x,y,6,0,Math.PI*2);ctx.strokeStyle='#ffe194';ctx.lineWidth=2;ctx.stroke();
  }
  const labels:{x:number;y:number;w:number}[]=[];
+ const markerPaths=new Map<VwxRigPointRole,Path2D>();
  for(const o of hoists.values()){
   const p=proj(o.position),[x,y]=p;
   const focus=o.id===pending||o.id===selected;
-  ctx.strokeStyle=focus?'#fff':'#1b252a';ctx.lineWidth=focus?2:1.5;ctx.fillStyle=focus?'#ff916b':'#f4c860';ctx.beginPath();ctx.arc(x,y,focus?6:4,0,Math.PI*2);ctx.fill();ctx.stroke();
+  const role=pointRoles.get(o.id)??'other';
+  const style=rigMarkerStyle[role];
+  let path=markerPaths.get(role);
+  if(!path){path=new Path2D(style.path);markerPaths.set(role,path);}
+  ctx.save();ctx.translate(x,y);
+  if(focus){ctx.beginPath();ctx.arc(0,0,9,0,Math.PI*2);ctx.strokeStyle='#ffe194';ctx.lineWidth=2;ctx.stroke();}
+  ctx.lineWidth=3.2;ctx.strokeStyle='#f3f7fb';ctx.stroke(path);
+  ctx.fillStyle=style.fill;ctx.fill(path);ctx.lineWidth=1.5;ctx.strokeStyle=style.color;ctx.stroke(path);
+  if(role==='video'){ctx.beginPath();ctx.arc(0,0,1.6,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();}
+  ctx.restore();
   hits.push({id:o.id,poly:[p],depth:p[2],point:true});
-  ctx.font='11px system-ui';const w=ctx.measureText(o.name).width+4;
+  const label=rigPointLabel(role,pointLabels[o.id]??o.name);
+  ctx.font='11px system-ui';const w=ctx.measureText(label).width+4;
   const spot=Array.from({length:6},(_,i)=>({x:x+6,y:y-4+i*14,w})).find(a=>!labels.some(b=>Math.abs(a.y-b.y)<13&&a.x<b.x+b.w&&b.x<a.x+a.w));
-  if(spot){labels.push(spot);ctx.lineWidth=3;ctx.strokeStyle='#131b24';ctx.strokeText(o.name,spot.x,spot.y);ctx.fillStyle='#f1d9a4';ctx.fillText(o.name,spot.x,spot.y);}
+  if(spot){labels.push(spot);ctx.lineWidth=3;ctx.strokeStyle='#131b24';ctx.strokeText(label,spot.x,spot.y);ctx.fillStyle=role==='video'?'#acd7ff':role==='suggested-video'?'#ffcc87':'#e0e6ec';ctx.fillText(label,spot.x,spot.y);}
  }
  return hits;
 }

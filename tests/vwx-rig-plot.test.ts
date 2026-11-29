@@ -30,6 +30,18 @@ test('empty filtered scenes still have finite graphic coordinates and a scale', 
 	assert.doesNotMatch(svg, /NaN|Infinity/);
 });
 
+test('printing a filtered plan keeps the full-scene video roles and original point labels', () => {
+	const sample: VwxScene = {
+		fileName: 'Video.vwx', layers: [{id:'r',name:'Rigging'}], panels: [],
+		objects: ['a','b','c'].map((id,i)=>({id,kind:'hoist',layerId:'r',name:'Motor '+i,position:[1000*i,0,1200]}))
+	};
+	const svg=createVwxRigPlot(sample,[],new Map([['a','video'],['b','suggested-video'],['c','other']]),{a:'T5',b:'T8',c:'T11'});
+	for(const value of ['V · T5','V? · T8','T11','Video · 1','Galimi video · 1','Kiti · 1','Motor 0']) {
+		assert.ok(svg.includes('>'+value+'</text>'));
+	}
+	assert.ok(!svg.includes('V · T11'));
+});
+
 test('the printable plan fits the whole roof and draws its actual edges behind the rigging points', () => {
 	const scene: VwxScene = {
 		fileName: 'Roof.vwx', layers: [{ id: 'hall', name: 'Arena' }], panels: [],

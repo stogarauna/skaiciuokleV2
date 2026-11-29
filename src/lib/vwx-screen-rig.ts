@@ -18,11 +18,31 @@ function insideTruss(p:VwxVec3,box:VwxVec3[]){
  });
 }
 
-export function vwxVideoRigCandidates(scene:VwxScene):Set<string>{
- const video=/\b(?:video|led|screens?)\b|ekran/i;
- const videoLayers=new Set(scene.layers.filter(l=>video.test(l.name.replaceAll('_',' '))).map(l=>l.id));
- const videoClasses=new Set(scene.classes?.filter(c=>video.test(c.name.replaceAll('_',' '))).map(c=>c.id));
- const marked=(o:VwxScene['objects'][number])=>video.test(o.name.replaceAll('_',' '))||videoLayers.has(o.layerId)||Boolean(o.classId&&videoClasses.has(o.classId));
- const trusses=scene.objects.filter(o=>o.kind==='truss'&&marked(o)&&o.corners);
- return new Set(scene.objects.filter(o=>o.kind==='hoist'&&(marked(o)||trusses.some(t=>insideTruss(o.position,t.corners!)))).map(o=>o.id));
+export type VwxRigPointRole = 'video' | 'suggested-video' | 'other';
+
+function authoredRole(label:string):'video'|'other'|undefined {
+ const name=label.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replaceAll('_',' ').toLowerCase();
+ // LED also appears in the names of lighting fixtures.
+ if (/\b(?:audio|sound|lighting|lights?|lx|gars\w*|apsviet\w*|svies\w*)\b/.test(name)) return 'other';
+ if (/\b(?:video|led|screens?|ekran\w*|vaizdo)(?=\b|\d)/.test(name)) return 'video';
+}
+
+export function vwxRigPointRoles(scene:VwxScene):Map<string,VwxRigPointRole> {
+ const layers=new Map(scene.layers.map(l=>[l.id,authoredRole(l.name)]));
+ const classes=new Map(scene.classes?.map(c=>[c.id,authoredRole(c.name)]));
+ const roleOf=(o:VwxScene['objects'][number])=>authoredRole(o.name)
+  ??classes.get(o.classId??'')??classes.get(o.sourceClassId??'')??layers.get(o.layerId);
+ const videoTrusses=scene.objects.filter(o=>o.kind==='truss'&&o.corners&&roleOf(o)==='video');
+ const roles=new Map<string,VwxRigPointRole>();
+ for (const o of scene.objects) {
+  if (o.kind!=='hoist') continue;
+  const authored=roleOf(o);
+  if (authored) roles.set(o.id,authored);
+  else roles.set(o.id,videoTrusses.some(t=>insideTruss(o.position,t.corners!))?'suggested-video':'other');
+ }
+ return roles;
+}
+
+export function vwxVideoRigCandidates(scene:VwxScene):Set<string> {
+ return new Set([...vwxRigPointRoles(scene)].filter(([,role])=>role!=='other').map(([id])=>id));
 }
