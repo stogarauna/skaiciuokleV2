@@ -1,4 +1,5 @@
 import { createVwxClassIndex, vwxClassId, vwxLayerVisibility } from './vwx-classes.ts';
+import {isRoofStructure, makeRoofGroup, roofMeshVertices} from './vwx-roof.ts';
 import { readVwxBlocks } from './vwx-stream.ts';
 import type { VwxObject, VwxPanel, VwxScene, VwxVec3 } from './vwx-types.ts';
 
@@ -9,8 +10,8 @@ type Equipment = { kind: string; name: string; tag: string };
 type TileGeometry = { id: string; bounds: Bounds; matrix: Matrix; classId?: string };
 type ScreenBuild = { count?: number; tileGroups: Map<number,TileGeometry[]> };
 type NativeNode = { id: string; parent: number; matrix: Matrix; bounds?: Bounds; equipment?: Equipment; rigRecord?: 'Hoist'|'Truss'; hoistName?:string; panelRecord?: string; classId?: string; screen?: ScreenBuild };
-type Pending = { parent: number; node?: NativeNode; layer?: boolean; group?: boolean; screenOwner?: NativeNode };
-type VwxReadOptions = {readPanelRecords?: boolean; readRigRecords?:boolean};
+type Pending = { parent: number; node?: NativeNode; layer?: boolean; group?: boolean; roofGroupClass?: string; screenOwner?: NativeNode };
+type VwxReadOptions = {readPanelRecords?: boolean; readRigRecords?:boolean;readRoofRecords?:boolean};
 
 const little = true;
 const utf16 = new TextDecoder('utf-16le');
@@ -135,7 +136,7 @@ function authoredTiles(n:NativeNode, layerId:string):VwxPanel[] {
 }
 
 function makeLayer(name: string, id: string) {
- return {info:{name,id} as Layer, pointer:0, groups:new Set<number>(), screenGroups:new Map<number,NativeNode>(), nodes:new Map<number,NativeNode>(),
+ return {info:{name,id} as Layer, pointer:0, groups:new Set<number>(), roofGroups:new Map<number,string>(), screenGroups:new Map<number,NativeNode>(), nodes:new Map<number,NativeNode>(),
   layerBounds:undefined as Bounds|undefined, context:[] as VwxObject[], seen:0, seed:73};
 }
 type LayerData=ReturnType<typeof makeLayer>;
@@ -219,6 +220,24 @@ function finishLayer(layer: LayerData, scene: VwxScene) {
 function sceneBuilder(fileName: string,options:VwxReadOptions) {
  const scene: VwxScene={fileName,layers:[],panels:[],objects:[]};
  const classes=createVwxClassIndex();
+ const roofGroups=new Map<string,ReturnType<typeof makeRoofGroup>>();
+ const roofClasses=new Map<number,boolean>();
+ let mesh:{parent:number,points:VwxVec3[],group:ReturnType<typeof makeRoofGroup>}|undefined;
+ let pendingMesh:typeof mesh;
+ function roofClass(index:number){
+  let result=roofClasses.get(index);
+  if(result===undefined){
+   result=isRoofStructure(classes.resourceName(index)??'');
+   roofClasses.set(index,result);
+  }
+  return result;
+ }
+ function roofGroup(layerId:string,classId?:string){
+  const key=layerId+'/'+(classId??'');
+  let group=roofGroups.get(key);
+  if(!group){group=makeRoofGroup(layerId,classId);roofGroups.set(key,group);}
+  return group;
+ }
  let documentOwner:number|undefined;
  let layer: LayerData|undefined, pending:Pending|undefined;
  function visit(bytes: Uint8Array, offset: number){
@@ -229,9 +248,10 @@ function sceneBuilder(fileName: string,options:VwxReadOptions) {
   const parent=d.getUint32(38,little)+4294967296*d.getUint16(42,little);
   if(type===55 && documentOwner===undefined)documentOwner=parent;
   if(type===55||type===94)classes.visit(type,d);
+  if(type===55)roofClasses.clear();
   if (type===31){
    if(layer)finishLayer(layer,scene);
-   layer=undefined;pending=undefined;
+   layer=undefined;pending=undefined;mesh=undefined;pendingMesh=undefined;
    if(d.byteLength<680 || d.getUint16(588,little)!==1)return; // Native layer kind: 1 design, 2 sheet.
    const name=stringAt(d,678,d.getUint32(674,little));
    if(!name || (options.readPanelRecords!==false && (name==='__NNA_PrivateLayer'||(documentOwner!==undefined && parent!==documentOwner))))return;
@@ -241,14 +261,43 @@ function sceneBuilder(fileName: string,options:VwxReadOptions) {
   if(!layer)return;
   if(pending && pending.parent!==parent) {
    if(pending.layer)layer.pointer=parent;
-   else if(pending.group)layer.groups.add(parent);
+   else if(pending.group){
+    layer.groups.add(parent);
+    if(pending.roofGroupClass)layer.roofGroups.set(parent,pending.roofGroupClass);
+   }
    else if(pending.screenOwner)layer.screenGroups.set(parent,pending.screenOwner);
    else if(pending.node)layer.nodes.set(parent,pending.node);
   }
   pending=undefined;
   const direct=parent===layer.pointer||layer.groups.has(parent);
+  if(pendingMesh){
+   mesh=pendingMesh.parent!==parent ? {...pendingMesh,parent} : undefined;
+   pendingMesh=undefined;
+  }
+  if(type===41 && mesh?.parent===parent)mesh.group.addMeshFace(d,mesh.points);
+  if(type===40)mesh=undefined;
+  const classIndex=d.getUint32(32,little);
+  const roofClassId=options.readRoofRecords!==false && direct && (type===40||type===25||type===11||type===2)
+   ? (roofClass(classIndex)?vwxClassId(d):layer.roofGroups.get(parent)) : undefined;
+  if(options.readRoofRecords!==false && direct && (type===40||type===25||type===2) && (roofClassId || isRoofStructure(layer.info.name))){
+   const group=roofGroup(layer.info.id,roofClassId??vwxClassId(d));
+   if(type===40){
+    const points=roofMeshVertices(d);
+    if(points)pendingMesh={parent,points,group};
+   }else if(type===2 && d.byteLength===140){
+    // Native design-plane line endpoints are stored as Y,X pairs. Either
+    // direction is legal (the four values are not a sorted bounding box).
+    group.addPolyline([[d.getFloat64(112,little),d.getFloat64(104,little),0],
+     [d.getFloat64(128,little),d.getFloat64(120,little),0]]);
+   }else if(type===25 && d.byteLength>=210){
+    const count=d.getUint16(208,little);
+    if(count>=2 && 210+count*24<=d.byteLength){
+     group.addPolyline(Array.from({length:count},(_,i)=>point(d,210+i*24)));
+    }
+   }
+  }
   if(type===11){
-   if(direct)pending={parent,group:true};
+   if(direct)pending={parent,group:true,roofGroupClass:roofClassId};
    else {
     const owner=layer.screenGroups.get(parent)??layer.nodes.get(parent);
     if(owner?.screen)pending={parent,screenOwner:owner};
@@ -298,13 +347,30 @@ function sceneBuilder(fileName: string,options:VwxReadOptions) {
    if(item.classId && !knownClasses.has(item.classId))delete item.classId;
    if(item.sourceClassId && !knownClasses.has(item.sourceClassId))delete item.sourceClassId;
   }
-  if(!scene.panels.length&&!scene.objects.length)throw new Error('Šiame VWX faile nerasta palaikomos modelio geometrijos.');
+  if(options.readRoofRecords!==false) {
+   scene.roofGeometry=[];
+   for(const group of roofGroups.values()){
+    const geometry=group.finish();
+    if(!geometry)continue;
+    if(geometry.classId && !knownClasses.has(geometry.classId))delete geometry.classId;
+    scene.roofGeometry.push(geometry);
+   }
+  }
+  if(!scene.panels.length&&!scene.objects.length&&!scene.roofGeometry?.length)throw new Error('Šiame VWX faile nerasta palaikomos modelio geometrijos.');
   return scene;
  }};
 }
 
 export async function sceneFromVwxBlocks(fileName: string, blocks: AsyncIterable<Uint8Array>,options:VwxReadOptions={}): Promise<VwxScene> {
  const scene=sceneBuilder(fileName,options);
+ function recordLimit(b:Uint8Array,i:number) {
+  const type=(b[i+24]<<8)|b[i+25];
+  if(type===55)return nameTableLimit;
+  // Mesh XYZ tables often cross a compression block boundary. Read roof
+  // tables in full, while unrelated large images retain a small metadata prefix.
+  if(options.readRoofRecords!==false && (type===40||type===41||type===25))return 32*1024*1024;
+  return prefixLimit;
+ }
  // Most records lie entirely inside a decoded block. Keep at most one short
  // prefix when a record straddles blocks; skip large payload tails in place.
  let prefix=new Uint8Array(prefixLimit);
@@ -322,8 +388,7 @@ export async function sceneFromVwxBlocks(fileName: string, blocks: AsyncIterable
     if(i+8<=block.length) {
      size=recordLength(block,i);
      if(size<=block.length-i) {
-      const isNameTable=block[i+24]===0 && block[i+25]===55;
-      scene.visit(block.subarray(i,i+Math.min(size,isNameTable?nameTableLimit:prefixLimit)),start);
+      scene.visit(block.subarray(i,i+Math.min(size,recordLimit(block,i))),start);
       i+=size;size=0;continue;
      }
     }
@@ -336,11 +401,11 @@ export async function sceneFromVwxBlocks(fileName: string, blocks: AsyncIterable
    }
    let take=Math.min(size-used,block.length-i);
    if(used<26)take=Math.min(take,26-used);
-   if(used===26 && prefix[24]===0 && prefix[25]===55 && size>prefix.length){
-    const larger=new Uint8Array(Math.min(size,nameTableLimit));
+   const limit=used<26?prefixLimit:recordLimit(prefix,0);
+   if(used===26 && Math.min(size,limit)>prefix.length){
+    const larger=new Uint8Array(Math.min(size,limit));
     larger.set(prefix.subarray(0,used));prefix=larger;
    }
-   const limit=used<26||prefix[24]!==0||prefix[25]!==55?prefixLimit:prefix.length;
    if(used<limit)prefix.set(block.subarray(i,i+Math.min(take,limit-used)),used);
    used+=take;i+=take;
    if(used===size){scene.visit(prefix.subarray(0,Math.min(size,limit)),start);used=0;size=0;}

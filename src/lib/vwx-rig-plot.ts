@@ -65,6 +65,7 @@ function fitPlan(scene: VwxScene) {
 		if (obj.kind !== 'hoist') outline?.forEach(include);
 	}
 	for (const p of scene.panels) { p.front.forEach(include); p.back.forEach(include); }
+	for (const roof of scene.roofGeometry ?? []) roof.vertices.forEach(include);
 	if (xmin === Infinity) { xmin = ymin = 0; xmax = ymax = 1000; }
 	const planAspect = Math.max(1000, ymax - ymin) / Math.max(1000, xmax - xmin);
 	const plot = { ...maxPlot, h: Math.min(maxPlot.h, Math.max(230, Math.ceil((maxPlot.w - 120) * planAspect + 125))) };
@@ -148,6 +149,14 @@ export function createVwxRigPlot(scene: VwxScene, measurements: readonly Pair[])
 	svg.push(text(1078, 44, 'PLANAS IŠ VIRŠAUS', 14, 'text-anchor="end" font-weight="700"'));
 	svg.push(text(1078, 68, '+X į dešinę · +Y į viršų', 12, 'text-anchor="end"'));
 	svg.push(`<rect x="${plot.x}" y="${plot.y}" width="${plot.w}" height="${plot.h}" fill="#fcfdfc" stroke="#c9d4d2"/>`);
+	for (const roof of scene.roofGeometry ?? []) {
+		const vertices = roof.vertices.map(v => {
+			const p = project(v);
+			return fmt(p.x) + ',' + fmt(p.y);
+		});
+		const path = roof.edges.map(([a, b]) => vertices[a] === vertices[b] ? '' : 'M' + vertices[a] + 'L' + vertices[b]).join('');
+		svg.push(`<path data-roof="true" d="${path}" fill="none" stroke="#98a6b1" stroke-width=".65"/>`);
+	}
 	for (const kind of ['context', 'truss'] as const) {
 		for (const o of scene.objects) {
 			if (o.kind !== kind) continue;
@@ -224,6 +233,9 @@ export function createVwxRigPlot(scene: VwxScene, measurements: readonly Pair[])
 	svg.push(line(left, right, ink, 2));
 	for (const p of [left, right]) svg.push(line({ x: p.x, y: p.y - 4 }, { x: p.x, y: p.y + 2 }, ink));
 	svg.push(text(right.x + 10, 622, `${mm.format(scaleMm / 1000)} m`));
+	if (scene.roofGeometry?.length) {
+		svg.push(line({ x: 448, y: 618 }, { x: 468, y: 618 }, '#98a6b1', 1.5), text(476, 622, 'Stogo sijos'));
+	}
 	svg.push('<circle cx="602" cy="618" r="4" fill="white" stroke="#173f50"/>', text(612, 622, 'Taškas'));
 	svg.push('<rect x="681" y="613" width="15" height="9" fill="#d6f1ea" stroke="#41958b"/>', text(703, 622, 'LED panelė'));
 	svg.push(line({ x: 813, y: 618 }, { x: 833, y: 618 }, '#93a6af', 2), text(841, 622, 'Kontūras'));

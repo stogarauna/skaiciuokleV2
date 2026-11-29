@@ -55,3 +55,23 @@ test('wall and source tile classes both control visibility for native LED Screen
  for(const hide of ['video','tile'])assert.ok(!ids(visibleVwxScene(scene,{...defaultVwxView(),hiddenClasses:[hide]})).includes('screen'));
  assert.ok(ids(visibleVwxScene(scene,defaultVwxView())).includes('screen'));
 });
+
+test('rig plan shows the native roof alongside hoists and trusses independently of optional venue objects',()=>{
+ const roof={id:'steel',layerId:'l2',classId:'roof',vertices:[[0,0,8000],[5000,0,8000]],edges:[[0,1]]} as NonNullable<VwxScene['roofGeometry']>[number];
+ const proxy={id:'proxy',name:'Proxy bounds',kind:'context',layerId:'l2',classId:'roof',position:[2000,0,8000]} as const;
+ const model:VwxScene={...sample,roofGeometry:[roof],objects:[...sample.objects,{...proxy,position:[2000,0,8000]}]};
+ const before=defaultVwxView();
+ const plan=visibleVwxScene(model,before,true);
+ assert.deepEqual(plan.roofGeometry,[roof]);
+ assert.deepEqual(ids(plan),ids(sample));
+ for(const filter of [{rigPlanRoof:false},{hiddenLayers:['l2']},{hiddenClasses:['roof']},{hiddenObjects:['steel']}]) {
+  assert.deepEqual(visibleVwxScene(model,{...before,...filter},true).roofGeometry,[]);
+ }
+ const allKinds={...before,hiddenKinds:[]};
+ assert.ok(ids(visibleVwxScene(model,allKinds)).includes('proxy'));
+ assert.ok(!ids(visibleVwxScene(model,allKinds,true)).includes('proxy'));
+ assert.ok(!ids(visibleVwxScene(model,{...allKinds,rigPlanRoof:false},true)).includes('proxy'));
+ assert.equal(visibleVwxScene(sample,before,true).roofGeometry,undefined);
+ assert.ok(validVwxViewSettings({...before,rigPlanRoof:false}));
+ assert.ok(!validVwxViewSettings({...before,rigPlanRoof:'false'}));
+});

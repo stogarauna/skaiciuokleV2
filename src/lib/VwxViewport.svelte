@@ -26,7 +26,7 @@
  let drag:{id:number;x:number;y:number;lastX:number;lastY:number;moved:boolean;pan:boolean}|null=null;
  let animation=0;
  $: state=settings??initialVwxView(scene);
- $: visible=visibleVwxScene(scene,state);
+ $: visible=visibleVwxScene(scene,state,planOpen);
  $: allPoints=scene.objects.filter(o=>o.kind==='hoist');
  $: excluded=new Set(state.excludedRigPoints);
  $: suggested=vwxVideoRigCandidates(scene);
@@ -81,7 +81,7 @@
  }
  function presetVisibility(screensOnly:boolean){
   showNativeInfo=false;
-  update({...state,hiddenKinds:screensOnly?['hoist','truss','context']:[],hiddenLayers:[],hiddenClasses:[],hiddenObjects:[],excludedRigPoints:screensOnly?state.excludedRigPoints:[]});
+  update({...state,hiddenKinds:screensOnly?['hoist','truss','context']:[],hiddenLayers:[],hiddenClasses:[],hiddenObjects:[],rigPlanRoof:!screensOnly,excludedRigPoints:screensOnly?state.excludedRigPoints:[]});
   selected='';origin='';fit();
  }
  function measurePoint(id:string){
@@ -137,7 +137,7 @@
  }
  function wheel(e:WheelEvent){e.preventDefault();magnify(camera.zoom*100*Math.exp(-Math.max(-140,Math.min(140,e.deltaY))*.002));}
  function exportRig(){
-  const svg=createVwxRigPlot(visible,visibleMeasurements);
+  const svg=createVwxRigPlot(visibleVwxScene(scene,state,true),visibleMeasurements);
   const url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml;charset=utf-8'}));
   const a=document.createElement('a');a.href=url;a.download=(scene.fileName.replace(/\.vwx$/i,'')||'VWX')+'-kabinimo-planas.svg';
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);
@@ -168,7 +168,19 @@
   {:else}<p>Šiame modelyje kabinimo taškų neatpažinta. Anksčiau išsaugotam modeliui atnaujinti dar kartą įkelkite VWX originalą.</p>{/if}
  </details>
  {#if planOpen}
-  <label class="context-toggle"><input type="checkbox" checked={!state.hiddenKinds.includes('context')} on:change={()=>update({...state,hiddenKinds:toggle(state.hiddenKinds,'context')})}/> Rodyti areną ir kitas konstrukcijas</label>
+  <div class="checks rig-layers" role="group" aria-label="Kabinimo plano elementai">
+   <label><input type="checkbox" checked={!!scene.roofGeometry?.length&&state.rigPlanRoof!==false} disabled={!scene.roofGeometry?.length} on:change={()=>update({...state,rigPlanRoof:state.rigPlanRoof===false})}/>Stogo sijos</label>
+   <label><input type="checkbox" checked={!state.hiddenKinds.includes('truss')} on:change={()=>update({...state,hiddenKinds:toggle(state.hiddenKinds,'truss')})}/>Santvaros</label>
+   <label><input type="checkbox" checked={!state.hiddenKinds.includes('hoist')} on:change={()=>update({...state,hiddenKinds:toggle(state.hiddenKinds,'hoist')})}/>Kabinimo taškai</label>
+   <label><input type="checkbox" checked={!state.hiddenKinds.includes('context')} on:change={()=>update({...state,hiddenKinds:toggle(state.hiddenKinds,'context')})}/>Kitos arenos konstrukcijos</label>
+  </div>
+  {#if scene.roofGeometry===undefined}
+   <small>Kad šis išsaugotas planas būtų papildytas stogo sijomis, dar kartą įkelkite VWX originalą.</small>
+  {:else if !scene.roofGeometry.length}
+   <small>Šiame VWX brėžinyje stogo sijų geometrijos neatpažinta.</small>
+  {:else if state.rigPlanRoof!==false&&!visible.roofGeometry?.length}
+   <small>Stogo sijas slepia sluoksnių arba klasių filtrai.</small>
+  {/if}
   <VwxRigPlan scene={visible} measurements={state.rigPlanMeasurements??[]} {pointLabels} onchange={items=>update({...state,rigPlanMeasurements:items})}/>
  {:else}
  <div class="stage" bind:clientWidth={width} bind:clientHeight={height}>

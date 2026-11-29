@@ -211,6 +211,15 @@ export async function previousVwxDrawing(sources:VwxDrawing[],source:DrawingSour
  if(sources.some(item=>item.hash===source.hash))return;
  const candidates=sources.filter(item=>item.name===source.name);
  if(!candidates.length)return;
+ // The roof importer adds technical linework to an otherwise identical scene.
+ // Hash the previous representation directly so replacing a large drawing
+ // keeps its measured points without a second pass through the VWX file.
+ if(scene.roofGeometry!==undefined){
+  const {roofGeometry,...previousScene}=scene;
+  const previousHash=await imageHash(vwxSceneBlob(previousScene));
+  const exact=candidates.find(item=>item.hash===previousHash);
+  if(exact)return exact;
+ }
  // Older projects kept the extracted geometry only. Reproduce its exact hash
  // from this upload so the user's existing model and filters can be updated.
  let readSucceeded=false;

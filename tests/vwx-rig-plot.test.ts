@@ -30,6 +30,24 @@ test('empty filtered scenes still have finite graphic coordinates and a scale', 
 	assert.doesNotMatch(svg, /NaN|Infinity/);
 });
 
+test('the printable plan fits the whole roof and draws its actual edges behind the rigging points', () => {
+	const scene: VwxScene = {
+		fileName: 'Roof.vwx', layers: [{ id: 'hall', name: 'Arena' }], panels: [],
+		objects: [{ id: 'h', name: 'M1', kind: 'hoist', layerId: 'hall', position: [0, 0, 9000] }],
+		roofGeometry: [{
+			id: 'beams', layerId: 'hall', vertices: [[-50000, 30000, 20000], [50000, -30000, 18000]],
+			edges: [[0, 1]]
+		}]
+	};
+	const svg = createVwxRigPlot(scene, []);
+	const path = svg.match(/data-roof="true" d="M([\d.]+),([\d.]+)L([\d.]+),([\d.]+)"/);
+	assert.ok(path);
+	const [x1, y1, x2, y2] = path.slice(1).map(Number);
+	assert.ok(x1 >= 42 && x2 <= 1078 && x2 - x1 > 500);
+	assert.ok(y1 >= 88 && y2 <= 592 && y1 < y2);
+	assert.ok(svg.indexOf('data-roof') < svg.indexOf('<title>M1'));
+});
+
 test('a panel corner and real roof-line vertex export without hoists, with their measured coordinates and levels', async () => {
 	const { vwxAnchorId } = await import('../src/lib/vwx-endpoints.ts');
 	const sample: VwxScene = {

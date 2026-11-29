@@ -19,6 +19,17 @@ test('a crossing of projected roof lines snaps to the exact intersection',()=>{
  const g=rigPlanGeometry(crossing);
  assert.deepEqual(snapRigPoint({x:6003,y:2},9,g),{x:6000,y:0});
 });
+test('roof plan uses indexed native edges for rendering, fit and snap without joining disconnected members',()=>{
+ const model:VwxScene={...scene,objects:[scene.objects[0]],roofGeometry:[{
+  id:'steel',layerId:'roof',vertices:[[-4000,2300,8200],[2000,2300,8200],[7000,6900,9400],[7000,1700,9400],[0,1000,6500],[0,6000,6800]],edges:[[0,1],[2,3],[3,2],[4,5]]}]};
+ const g=rigPlanGeometry(model);
+ assert.equal(g.paths.roof,'M-4000,2300L2000,2300M7000,6900L7000,1700M0,1000L0,6000');
+ assert.deepEqual(g.planFrame,[{x:-4000,y:45},{x:7000,y:6900}]);
+ assert.deepEqual(g.focus,[{x:3000,y:45}]);
+ assert.deepEqual(snapRigPoint({x:202,y:2303},10,g),{x:202,y:2300});
+ assert.deepEqual(snapRigPoint({x:3,y:2302},10,g),{x:0,y:2300});
+ const gap={x:4500,y:4600};assert.equal(snapRigPoint(gap,10,g),gap);
+});
 test('XY dimensions use native model units independently of zoom, pan and height',()=>{
  const m={from:{x:10000,y:-500},to:{x:13000,y:3500}};
  const a=fitRigPlan([m.from,m.to]),b={...a,cx:8100,scale:a.scale*50};

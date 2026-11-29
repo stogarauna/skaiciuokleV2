@@ -36,7 +36,7 @@ function hull(points: RigXY[]) {
 }
 
 export function rigPlanGeometry(scene: VwxScene) {
-	const paths = { context: '', truss: '', panel: '' };
+	const paths = { context: '', roof: '', truss: '', panel: '' };
 	const vertices = new Map<string,RigXY>();
 	const edgeKeys = new Set<string>();
 	const edges: [RigXY,RigXY][] = [];
@@ -44,28 +44,56 @@ export function rigPlanGeometry(scene: VwxScene) {
 		id:o.id, name:o.name, label:'T'+(i+1), p:xy(o.position)
 	}));
 	const focus: RigXY[] = hoists.map(h=>h.p);
+	const frame={minX:Infinity,minY:Infinity,maxX:-Infinity,maxY:-Infinity};
+	function includeInFrame(p: RigXY) {
+		frame.minX=Math.min(frame.minX,p.x); frame.minY=Math.min(frame.minY,p.y);
+		frame.maxX=Math.max(frame.maxX,p.x); frame.maxY=Math.max(frame.maxY,p.y);
+	}
+	for (const h of hoists) includeInFrame(h.p);
+	function addEdge(a:RigXY,b:RigXY) {
+		const ka=pointKey(a), kb=pointKey(b);
+		if (ka===kb) return;
+		const key=ka<kb?ka+';'+kb:kb+';'+ka;
+		if (!edgeKeys.has(key)) { edges.push([a,b]); edgeKeys.add(key); }
+	}
 	const add = (kind: keyof typeof paths, coords: VwxVec3[], closed: boolean) => {
 		const pts = closed ? hull(coords.map(xy)) : coords.map(xy);
 		if (!pts.length) return;
-		for (const p of pts) vertices.set(pointKey(p),p);
+		for (const p of pts) {
+			vertices.set(pointKey(p),p);
+			if (kind!=='context') includeInFrame(p);
+		}
 		if (kind === 'panel') focus.push(...pts);
 		paths[kind] += 'M'+pts.map(pointKey).join('L')+(closed && pts.length>2 ? 'Z' : '');
 		for (let i=0;i<pts.length;i++) {
 			if (i+1===pts.length && (!closed || pts.length<=2)) break;
-			const a=pts[i], b=pts[(i+1)%pts.length];
-			const ka=pointKey(a), kb=pointKey(b);
-			if (ka===kb) continue;
-			const key=ka<kb?ka+';'+kb:kb+';'+ka;
-			if (!edgeKeys.has(key)) { edges.push([a,b]); edgeKeys.add(key); }
+			addEdge(pts[i],pts[(i+1)%pts.length]);
 		}
 	};
+	const roofPaths:string[]=[];
+	for (const group of scene.roofGeometry??[]) {
+		const points=group.vertices.map(xy);
+		for (const [i,j] of group.edges) {
+			const a=points[i],b=points[j];
+			const size=edges.length;
+			addEdge(a,b);
+			if (size===edges.length) continue;
+			for(const p of [a,b]) {
+				vertices.set(pointKey(p),p);
+				includeInFrame(p);
+			}
+			roofPaths.push('M'+pointKey(a)+'L'+pointKey(b));
+		}
+	}
+	paths.roof=roofPaths.join('');
 	for (const obj of scene.objects) {
 		if (obj.kind==='hoist') continue;
 		if (obj.vertices?.length) add(obj.kind,obj.vertices,false);
 		else if (obj.corners?.length) add(obj.kind,obj.corners,true);
 	}
 	for (const panel of scene.panels) add('panel',[...panel.front,...panel.back],true);
-	return {paths,hoists,vertices:[...vertices.values()],edges,focus};
+	const planFrame=Number.isFinite(frame.minX)?[{x:frame.minX,y:frame.minY},{x:frame.maxX,y:frame.maxY}]:[];
+	return {paths,hoists,vertices:[...vertices.values()],edges,focus,planFrame};
 }
 
 export type RigCamera = { cx: number; cy: number; scale: number };

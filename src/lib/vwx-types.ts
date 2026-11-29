@@ -27,10 +27,19 @@ export interface VwxObject {
  vertices?: VwxVec3[];
 }
 
+export interface VwxRoofGeometry {
+ id:string;
+ layerId:string;
+ classId?:string;
+ vertices:VwxVec3[];
+ edges:[number,number][];
+}
+
 // Geometry is in model millimetres, with Z up. Sheet viewports have no place here.
 export interface VwxScene {
  fileName: string;
  contextSimplified?: boolean;
+ roofGeometry?: VwxRoofGeometry[];
  layers: VwxCategory[];
  classes?: VwxCategory[];
  panels: VwxPanel[];
@@ -71,6 +80,13 @@ export function validVwxScene(value: unknown): value is VwxScene {
    || [item.classId,item.sourceClassId].some(id=>id!==undefined && (!named(id)||!classes!.has(id)))) return false;
   ids.add(item.id);
   return true;
+ }
+ if (value.roofGeometry !== undefined) {
+  if(!Array.isArray(value.roofGeometry) || !value.roofGeometry.every(group=>{
+   if(!placed(group) || !Array.isArray(group.vertices) || !group.vertices.every(point) || !Array.isArray(group.edges))return false;
+   const count=group.vertices.length;
+   return group.edges.every(edge=>Array.isArray(edge)&&edge.length===2&&edge.every(i=>Number.isInteger(i)&&i>=0&&i<count));
+  }))return false;
  }
  return value.panels.every(p => placed(p) && named(p.wallId) && named(p.model) && (p.provenance === undefined || p.provenance === 'screen-grid') && corners(p.front, 4) && corners(p.back, 4))
   && value.objects.every(o => placed(o) && ['hoist', 'truss', 'context'].includes(String(o.kind)) && named(o.name)

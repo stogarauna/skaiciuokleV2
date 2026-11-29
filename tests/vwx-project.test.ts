@@ -106,3 +106,22 @@ test('reimport checks each prior extraction only as needed and preserves setting
  await assert.rejects(previousVwxDrawing([expected],source,old,async()=>{throw new DOMException('Stop','AbortError');},fallback),{name:'AbortError'});
  assert.equal(fallbackReads,3);
 });
+
+test('adding roof geometry to a measured drawing upgrades it in place without another native parse',async()=>{
+ const cachedScene:VwxScene={fileName:'Arena.vwx',layers:[{id:'roof',name:'Stogas'}],classes:[],panels:[],
+  objects:[{id:'m1',layerId:'roof',name:'Keltuvas',kind:'hoist',position:[100,200,3000]}]};
+ const current:VwxScene={...cachedScene,roofGeometry:[{id:'beam',layerId:'roof',vertices:[[0,0,6000],[100,0,6000]],edges:[[0,1]]}]};
+ const settings={hiddenKinds:[],hiddenLayers:[],hiddenObjects:[],excludedRigPoints:['m1'],
+  rigPlanMeasurements:[{from:{x:100,y:200},to:{x:100,y:0}}],measurements:[]};
+ const ref=(s:VwxScene)=>({hash:createHash('sha256').update(JSON.stringify(s)).digest('hex'),name:s.fileName,settings});
+ const cached=ref(cachedScene),source=ref(current);
+ const differentGeometry=ref({...cachedScene,objects:[{...cachedScene.objects[0],position:[100,201,3000]}]});
+ let scans=0;
+ const fallback=async()=>{scans++;throw Error('No earlier reader');};
+ assert.equal(await previousVwxDrawing([differentGeometry,cached],source,current,fallback),cached);
+ assert.equal(scans,0);
+ assert.equal(await previousVwxDrawing([differentGeometry],source,current,fallback),undefined);
+ assert.equal(scans,1);
+ const otherRoof=ref({...current,roofGeometry:[]});
+ assert.equal(await previousVwxDrawing([otherRoof],source,current,fallback),undefined);
+});

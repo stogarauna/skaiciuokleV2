@@ -179,3 +179,46 @@ test('reads placed native hoist and truss records, preserving equipment tags and
  const old=await sceneFromVwxBlocks('rig.vwx',split(data),{readRigRecords:false});
  assert.deepEqual(old.objects.filter(o=>o.kind==='hoist').map(o=>o.name),['W3']);
 });
+
+test('roof mesh uses native face indices across blocks and omits coplanar seams',async()=>{
+ const count=340;
+ const mesh=record(40,212+count*28,100);
+ mesh.writeUInt32LE(count,208);
+ // Last vertex lives after the generic 8 KiB metadata prefix.
+ const pts:[[number,number,number],number][]=[[[0,0,5000],1],[[700,100,5050],2],[[800,800,5400],3],[[100,700,5350],count]];
+ for(const [p,id] of pts)p.forEach((n,i)=>mesh.writeDoubleLE(n,212+28*(id-1)+8*i));
+ [800,800,5400,0,0,5000].forEach((v,i)=>mesh.writeDoubleLE(v,156+8*i));
+ const face=(indices:number[],parent=101)=>{
+  const f=record(41,206+4*indices.length,parent);f.writeUInt16LE(indices.length,204);
+  indices.forEach((id,i)=>f.writeUInt32LE(id,206+4*i));return f;
+ };
+ const bytes=Buffer.concat([layer('Stogo sijos',true),record(44,118,100),mesh,
+  record(76,90,101),face([1,2,3]),face([1,3,count]),face([1,9999]),face([1,3],501)]);
+ const scene=await sceneFromVwxBlocks('roof.vwx',split(bytes));
+ assert.equal(scene.roofGeometry?.length,1);
+ assert.deepEqual(scene.roofGeometry[0].vertices,pts.map(([p])=>p));
+ assert.deepEqual(scene.roofGeometry[0].edges,[[0,1],[1,2],[2,3],[3,0]]);
+ const old=await sceneFromVwxBlocks('roof.vwx',split(bytes),{readRoofRecords:false});
+ const {roofGeometry,...rest}=scene;
+ assert.deepEqual(rest,old);
+});
+
+test('named roof group preserves placed CAD segments and polylines with original coordinates',async()=>{
+ const name=Buffer.from('Venue - Steel Beams','utf16le'),directory=record(55,100+name.length);
+ directory.writeUInt32LE(1,88);directory.writeUInt32LE(5,92);directory.writeUInt32LE(name.length,96);name.copy(directory,100);
+ const cls=record(94,186);cls.writeUInt32LE(5,26);
+ const group=record(11,204,100);group.writeUInt32LE(5,32);
+ const poly=record(25,258,101); poly.writeUInt16LE(2,208);
+ [4,5,70,100,250,85].forEach((n,i)=>poly.writeDoubleLE(n,210+i*8));
+ const line=record(2,140,101);
+ [500,600,-300,700].forEach((n,i)=>line.writeDoubleLE(n,104+i*8));
+ const light=layer('Lighting-Beam-Angle',true);
+ const data=Buffer.concat([directory,cls,layer('Venue',true),record(44,118,100),group,
+  record(44,118,101),poly,line,light,record(44,118,100),record(11,204,100),record(44,118,101),poly]);
+ const scene=await sceneFromVwxBlocks('roof-lines.vwx',split(data));
+ assert.equal(scene.roofGeometry?.length,1);
+ const roof=scene.roofGeometry[0];
+ assert.equal(roof.classId,'class-5');
+ assert.deepEqual(roof.vertices,[[4,5,70],[100,250,85],[600,500,0],[700,-300,0]]);
+ assert.deepEqual(roof.edges,[[0,1],[2,3]]);
+});

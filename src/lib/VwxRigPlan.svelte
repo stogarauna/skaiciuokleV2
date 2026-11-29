@@ -13,11 +13,22 @@
  let camera:RigCamera=fitRigPlan([]);
  let origin:RigXY|undefined, cursor:RigXY|undefined;
  let drag:{id:number; start:RigXY; camera:RigCamera; moved:boolean; pan:boolean}|undefined;
- let drawingName:string|undefined;
- $: geometry=rigPlanGeometry(scene);
- $: if (scene.fileName!==drawingName) {
-  drawingName=scene.fileName;
-  camera=fitRigPlan(geometry.focus.length ? geometry.focus : geometry.vertices);
+ let drawingKey:string|undefined;
+ let renderedScene:VwxScene|undefined, renderedGeometry:ReturnType<typeof rigPlanGeometry>;
+ function sameRows<T>(left:readonly T[]|undefined,right:readonly T[]|undefined){
+  return left===right || (!!left && !!right && left.length===right.length && left.every((row,i)=>row===right[i]));
+ }
+ function geometryFor(next:VwxScene){
+  if (!renderedScene || !sameRows(renderedScene.panels,next.panels) || !sameRows(renderedScene.objects,next.objects) ||
+    !sameRows(renderedScene.roofGeometry,next.roofGeometry)) renderedGeometry=rigPlanGeometry(next);
+  renderedScene=next;
+  return renderedGeometry;
+ }
+ $: geometry=geometryFor(scene);
+ $: nextDrawingKey=scene.fileName+'|'+(scene.roofGeometry!==undefined);
+ $: if (nextDrawingKey!==drawingKey) {
+  drawingKey=nextDrawingKey;
+  camera=fitRigPlan(geometry.planFrame.length ? geometry.planFrame : geometry.vertices);
   finish();
  }
  $: marks=geometry.hoists.map(h=>({...h,screen:projectRig(h.p,camera)}));
@@ -134,7 +145,8 @@
    <rect width={sheetWidth} height={sheetHeight} fill="white"/>
    <g transform={'translate('+sheetWidth/2+' '+sheetHeight/2+') scale('+camera.scale+' '+(-camera.scale)+') translate('+(-camera.cx)+' '+(-camera.cy)+')'} stroke-linejoin="round">
     <path d={geometry.paths.context} fill="none" stroke="#c3cbd1" stroke-width=".8" vector-effect="non-scaling-stroke"/>
-    <path d={geometry.paths.truss} fill="none" stroke="#434e58" stroke-width="1.2" vector-effect="non-scaling-stroke"/>
+    <path data-layer="roof" d={geometry.paths.roof} fill="none" stroke="#778998" stroke-width=".8" vector-effect="non-scaling-stroke"><title>Stogo sijos</title></path>
+    <path data-layer="truss" d={geometry.paths.truss} fill="none" stroke="#334d62" stroke-width="1.3" vector-effect="non-scaling-stroke"/>
     <path d={geometry.paths.panel} fill="#d9f0ee" stroke="#237d79" stroke-width=".85" vector-effect="non-scaling-stroke"/>
    </g>
    {#each marks as h (h.id)}
