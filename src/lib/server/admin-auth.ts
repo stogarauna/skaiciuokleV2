@@ -2,6 +2,7 @@ import {dev} from '$app/environment';
 import {env} from '$env/dynamic/private';
 import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
 import type {Cookies} from '@sveltejs/kit';
+import {recordAccountLogin} from './usage';
 import {readUsers,passwordMatches} from './users';
 export type Identity={username:string;role:'admin'|'user'};
 const cookie='led-session-v2',duration=8*60*60;
@@ -43,6 +44,8 @@ export async function signIn(cookies:Cookies,username:string,password:string,add
  attempts.delete(address);
  const body=Buffer.from(JSON.stringify({username,expiry:Math.floor(now/1000+duration),nonce:randomBytes(18).toString('hex')})).toString('base64url');
  cookies.set(cookie,body+'.'+signature(body,admin?.password??user!.version),{path:'/',httpOnly:true,secure:!dev,sameSite:'lax',maxAge:duration});
- cookies.delete('led-admin',{path:'/admin'});return 'ok';
+ cookies.delete('led-admin',{path:'/admin'});
+ try{await recordAccountLogin(username,now);}catch{console.error('Unable to record successful login');}
+ return 'ok';
 }
 export function signOut(cookies:Cookies){cookies.delete(cookie,{path:'/'});cookies.delete('led-admin',{path:'/admin'});}

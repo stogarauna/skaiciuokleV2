@@ -1,8 +1,9 @@
 import {BlobPreconditionFailedError,get,put} from '@vercel/blob';
+import {createHmac} from 'node:crypto';
 import {dev} from '$app/environment';
 import {env} from '$env/dynamic/private';
 import type {Cookies} from '@sveltejs/kit';
-import {openingDay, recentOpenings, recentVisits, registerVisit, usageDays, type DailyOpenings, type Visit} from '../usage';
+import {distinctLoginCounts, recentAccountLogins, type AccountLogins, openingDay, recentOpenings, recentVisits, registerVisit, usageDays, type DailyOpenings, type Visit} from '../usage';
 
 export const usageCookie='led-usage';
 const cookieAge=usageDays*24*60*60;
@@ -86,4 +87,26 @@ export async function loadOpenings(){
  const token=env.BLOB_READ_WRITE_TOKEN;
  const counts=token?(await readUsage<DailyOpenings>(openingsPath,token,{})).data:developmentOpenings;
  return recentOpenings(counts,openingDay(Date.now()));
+}
+
+
+const loginsPath='account-logins-v1.json';
+let developmentLogins:AccountLogins={};
+
+export async function recordAccountLogin(username:string,now:number){
+ const account=createHmac('sha256',env.LED_ADMIN_SESSION_SECRET!).update('usage-account\0'+username).digest('hex');
+ const date=openingDay(now);
+ const update=(logins:AccountLogins)=>{
+  if(logins[account]>=date)return null;
+  return recentAccountLogins({...logins,[account]:date},openingDay(Date.now()));
+ };
+ const token=env.BLOB_READ_WRITE_TOKEN;
+ if(token)await updateUsage<AccountLogins>(loginsPath,token,{},update);
+ else if(dev)developmentLogins=update(developmentLogins)??developmentLogins;
+}
+
+export async function loadAccountLoginCounts(today:string){
+ const token=env.BLOB_READ_WRITE_TOKEN;
+ const logins=token?(await readUsage<AccountLogins>(loginsPath,token,{})).data:developmentLogins;
+ return distinctLoginCounts(logins,today);
 }

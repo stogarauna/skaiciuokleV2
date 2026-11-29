@@ -43,3 +43,17 @@ export function recentOpenings(counts:DailyOpenings,today:string):DailyOpenings{
  const first=new Date(Date.parse(today)-(usageDays-1)*day).toISOString().slice(0,10);
  return Object.fromEntries(Object.entries(counts).filter(([date])=>date>=first&&date<=today));
 }
+
+// Each account needs only its latest successful login to count distinct
+// accounts in any trailing calendar-day window.
+export type AccountLogins=Record<string,string>;
+
+export function recentAccountLogins(logins:AccountLogins,today:string,days=usageDays):AccountLogins{
+ const first=new Date(Date.parse(today)-(days-1)*day).toISOString().slice(0,10);
+ return Object.fromEntries(Object.entries(logins).filter(([,date])=>date>=first&&date<=today));
+}
+
+export function distinctLoginCounts(logins:AccountLogins,today:string){
+ const count=(days:number)=>Object.keys(recentAccountLogins(logins,today,days)).length;
+ return {today:count(1),week:count(7),period:count(usageDays)};
+}
