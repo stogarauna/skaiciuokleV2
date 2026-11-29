@@ -16,7 +16,7 @@
  import {arenaExample,arenaHash,regions,screenRegions,type ScreenRegion,type Candidate,type Mark} from './plan-recognition';
  import {detectFrontScale} from './front-dimensions';
  import {detectPlanScale} from './plan-scale';
- import {emptyDrawings,removedFromRegion,onRigAxis,visibleRigMarks,type RigAxis,type RigColors,type DrawingProject,type DrawingPoint as Point,type DrawingSource,type DrawingRow as Row,type DrawingField} from './drawing-project';
+ import {emptyDrawings,removedFromRegion,onRigAxis,visibleRigMarks,type RigAxis,type RigColors,type DrawingProject,type DrawingPoint as Point,type DrawingSource,type DrawingRow as Row,type DrawingField,type DrawingInputSource} from './drawing-project';
  import {decodeDrawingImage,imageHash,readDrawingImage,storeDrawingImages,prepareVwxScene,previousVwxDrawing,retireDrawingImages} from './drawing-files';
  import type {Screen,Panel} from './project';
  import {makeScreen,stats} from './project';
@@ -38,7 +38,13 @@
  $: currentModel=models.find(model=>model.hash===activeVwx);
  let modelView:VwxDrawingView;
  let loadedModel:{hash:string;scene:VwxScene}|undefined;
- let exportPlanSource:'vwx'|'image'=draft.exportPlanSource??'vwx';
+ let exportPlanSource:DrawingInputSource=draft.exportPlanSource??'vwx';
+ let workspaceSource:DrawingInputSource=draft.workspaceSource??exportPlanSource;
+ $: showModel=!!currentModel&&(!files.length||workspaceSource==='vwx');
+ function selectWorkspace(source:DrawingInputSource){
+  workspaceSource=source;
+  exportPlanSource=source;
+ }
  $: exportScene=loadedModel&&loadedModel.hash===currentModel?.hash
   ?visibleVwxScene(loadedModel.scene,currentModel.settings??initialVwxView(loadedModel.scene),true):undefined;
  $: nativePlan=!!currentModel&&(!plan||exportPlanSource==='vwx');
@@ -99,7 +105,7 @@
  let showFront=draft.showFront,showPlan=draft.showPlan,infoOpen=draft.infoOpen,measureOpen=draft.measureOpen;
  let frontExpanded=false,planExpanded=false;
  let drawing:DrawingProject;
- $: drawing={files:sources,...(models.length?{vwxModels:models,activeVwx,exportPlanSource}:{}),front:frontHash,plan:planHash,rows,marks,active,pins,mode,reference,known,scale,
+ $: drawing={files:sources,...(models.length?{vwxModels:models,activeVwx,exportPlanSource,workspaceSource}:{}),front:frontHash,plan:planHash,rows,marks,active,pins,mode,reference,known,scale,
   ...(rigAxes.length?{rigAxes}:{}),...(symbolCounts.blue||symbolCounts.red?{rigColors}:{}),
   completed,chain,selectedFields,exportFormat,showFront,showPlan,infoOpen,measureOpen};
  $: publish(drawing,busy);
@@ -500,6 +506,7 @@
    if(disposed)return;
    await storeDrawingImages(images);
    if(disposed)return;
+   if(newModels.length||staged.length)selectWorkspace(newModels.length?'vwx':'image');
    if(newModels.length){
     const byHash=new Map(models.map(model=>[model.hash,model]));
     for(const {source,previous} of newModels){
@@ -874,8 +881,14 @@
   {#if pageError}<small role="alert">{pageError}</small>{/if}
  </form>
  {:else if importProgress}<small role="status">{importProgress}</small>{#if cancelVwx}<button type="button" on:click={()=>cancelVwx?.()}>Atšaukti įkėlimą</button>{/if}{/if}
+ {#if currentModel&&files.length}
+ <div class="drawing-source" role="group" aria-label="Brėžinių šaltinis">
+  <button type="button" aria-pressed={showModel} on:click={()=>{if(!showModel)selectWorkspace('vwx');}}>VWX modelis</button>
+  <button type="button" aria-pressed={!showModel} on:click={()=>{if(showModel)selectWorkspace('image');}}>PDF ir vaizdai</button>
+ </div>
+ {/if}
  {#if currentModel}
- <section class="vwx-group" aria-label="Vectorworks 3D modelis">
+ <section class="vwx-group" aria-label="Vectorworks 3D modelis" hidden={!showModel}>
   <div class="controls picture-heading"><h3>VWX modelis</h3>
    {#if models.length>1}
     <label>Brėžinys<select bind:value={activeVwx}>{#each models as model}<option value={model.hash}>{model.name}</option>{/each}</select></label>
@@ -887,16 +900,19 @@
  </section>
  {/if}
  {#if files.length}
+ <section class="picture-editor" aria-label="PDF ir vaizdai" hidden={showModel}>
+ <details class="file-roles">
+ <summary>Brėžinių paskirtis</summary>
  <div class="controls"><label>Planas iš viršaus<select value={planHash} disabled={busy} on:change={e=>{if(e.currentTarget.value===planHash)return;if(!confirm('Pakeisti planą ir iš naujo sužymėti taškus?')){e.currentTarget.value=planHash;return;}planHash=e.currentTarget.value;if(frontHash===planHash)frontHash='';scan(files.find(f=>f.hash===planHash),true);}}><option disabled value="">Pasirinkite planą</option>{#each files as f}<option value={f.hash}>{f.name}</option>{/each}</select></label>
  <label>Vaizdas ekranams atpažinti<select value={frontHash} disabled={busy} on:change={e=>changeFront(e.currentTarget.value)}><option value="">Nepasirinkta</option>{#each files as f}<option value={f.hash}>{f.name}</option>{/each}</select></label>
  <button on:click={()=>{if(confirm('Atnaujinti pasiūlymus ir pakeisti rankinius žymėjimus?'))scan();}}>Atpažinti iš naujo</button></div>
- {/if}
+ </details>
  {#if front}
  <div class="controls picture-heading"><h3>Vaizdas iš priekio</h3>
  <button aria-expanded={showFront} on:click={()=>showFront=!showFront}>{showFront?'Slėpti vaizdą':'Rodyti vaizdą'}</button>
  </div>
  <div class="picture-body" hidden={!showFront}>
- {#key front.hash}<DrawingViewport label="Vaizdas iš priekio" aspect={front.img.naturalWidth/front.img.naturalHeight} enabled={visible&&showFront&&!planExpanded} bind:expanded={frontExpanded}>
+ {#key front.hash}<DrawingViewport label="Vaizdas iš priekio" aspect={front.img.naturalWidth/front.img.naturalHeight} enabled={visible&&!showModel&&showFront&&!planExpanded} bind:expanded={frontExpanded}>
   <svelte:fragment slot="tools"><div class="controls">{@render screenPicker()}
    {#if active&&pins[front.hash]?.[active]}<button on:click={()=>unpinFront(active)}>Nuimti žymę</button>{/if}
   </div></svelte:fragment>
@@ -911,7 +927,7 @@
  <button aria-expanded={showPlan} on:click={()=>showPlan=!showPlan}>{showPlan?'Slėpti vaizdą':'Rodyti vaizdą'}</button>
  </div>
  <div class="picture-body" hidden={!showPlan}>
- {#key plan.hash}<DrawingViewport label="Planas iš viršaus" aspect={plan.img.naturalWidth/plan.img.naturalHeight} enabled={visible&&showPlan&&!frontExpanded} bind:expanded={planExpanded} {finishMeasurement}>
+ {#key plan.hash}<DrawingViewport label="Planas iš viršaus" aspect={plan.img.naturalWidth/plan.img.naturalHeight} enabled={visible&&!showModel&&showPlan&&!frontExpanded} bind:expanded={planExpanded} {finishMeasurement}>
   <svelte:fragment slot="tools">{@render planTools(true)}</svelte:fragment>
  <button class="drawing" aria-label="Pridėti tašką plane" on:pointermove={e=>trackPointer(e)} on:pointerleave={()=>hover=undefined} on:click={e=>planClick(location(e),e)}><img src={plan.url} draggable="false" alt="Įkeltas pakabinimo planas"/></button>
  <RigOverlay layouts={axisLayouts} width={plan.img.naturalWidth} height={plan.img.naturalHeight}/>
@@ -973,13 +989,19 @@
  </div></details>
  {#if !front}{@render screenInformation()}{/if}
  {/if}
+ </section>
+ {/if}
  {#if front||plan||currentModel}
  <section class="export-panel" aria-labelledby="drawing-export-title">
   <h3 id="drawing-export-title">Eksportas</h3>
+  <details class="export-settings">
+  <summary>Eksporto nustatymai{#if currentModel&&files.length}<small>
+   {#if canExportFront}Priekis – {front?'įkeltas vaizdas':'VWX'}{/if}{#if canExportFront&&canExportPlan} · {/if}{#if canExportPlan}Viršus – {nativePlan?'VWX':'įkeltas vaizdas'}{/if}
+  </small>{/if}</summary>
+  <div class="settings-body">
   {#if currentModel&&plan}
-   <label>Eksportuojamas planas iš viršaus <select bind:value={exportPlanSource}><option value="vwx">VWX kabinimo planas</option><option value="image">Įkeltas planas · {plan.name}</option></select></label>
+   <label>Eksportuojamas planas iš viršaus <select bind:value={exportPlanSource}><option value="vwx">VWX modelis · {currentModel.name}</option><option value="image">Įkeltas planas · {plan.name}</option></select></label>
   {/if}
-  <p>{#if canExportFront}Priekiniame vaizde rodomi ekranų pavadinimai. {/if}{#if canExportPlan}Plane iš viršaus rodomi išmatuoti atstumai.{/if}</p>
   <fieldset>
    <legend>Papildomi ekranų duomenys</legend>
    <div class="export-options">
@@ -988,11 +1010,13 @@
     {/each}
    </div>
   </fieldset>
+  </div>
+  </details>
   <div class="controls export-actions">
    <label>Formatas <select bind:value={exportFormat}><option value="png">PNG</option><option value="jpg">JPG</option></select></label>
-   <button disabled={!canExportFront} on:click={()=>exportDrawing('front',exportFormat)}>Eksportuoti vaizdą iš priekio</button>
-   <button disabled={!canExportPlan} on:click={()=>exportDrawing('plan',exportFormat)}>Eksportuoti planą iš viršaus</button>
-   <button disabled={!canExportFront||!canExportPlan} on:click={()=>exportDrawing('both',exportFormat)}>Abu viename lape</button>
+   {#if canExportFront}<button on:click={()=>exportDrawing('front',exportFormat)}>Eksportuoti vaizdą iš priekio</button>{/if}
+   {#if canExportPlan}<button on:click={()=>exportDrawing('plan',exportFormat)}>Eksportuoti planą iš viršaus</button>{/if}
+   {#if canExportFront&&canExportPlan}<button on:click={()=>exportDrawing('both',exportFormat)}>Abu viename lape</button>{/if}
    <button class="list-export" disabled={nativePlan?!exportScene:!rows.length} on:click={exportScreenList}>Ekranų sąrašas</button>
   </div>
  </section>
@@ -1000,7 +1024,13 @@
  {#if status}<p role="status">{status}</p>{/if}
 </section>
 <style>
- .vwx-group{min-width:0;display:grid;gap:.75rem}.vwx-group .picture-heading span{overflow-wrap:anywhere;color:#a8becf}
+ .drawing-source{display:flex;gap:2px;flex-wrap:wrap;justify-self:start;padding:3px;border:1px solid #394957;border-radius:7px}
+ .drawing-source button{padding:.4rem .75rem;background:transparent;color:#c0cfda;border:0;border-radius:4px;cursor:pointer}
+ .drawing-source button[aria-pressed=true]{background:#2f474a;color:#e1fff9}
+ .vwx-group[hidden],.picture-editor[hidden]{display:none}
+ .file-roles summary,.export-settings summary{color:#c0cedb;width:fit-content}
+ .export-settings summary small{margin-inline-start:.65rem;color:#a7bac6;font-weight:400}.file-roles .controls{margin-top:.55rem}
+ .picture-editor,.vwx-group{min-width:0;display:grid;gap:.75rem}.vwx-group .picture-heading span{overflow-wrap:anywhere;color:#a8becf}
  .drawing-files{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem}.clear-drawings{color:#f0aaa7}
  .pdf-pages{padding:12px;border:1px solid #344251;border-radius:7px;background:#19222c}.pdf-pages strong,.pdf-pages small{flex-basis:100%}.pdf-pages strong{overflow-wrap:anywhere}.pdf-pages [role=alert]{color:#f0aaa7}
  .picture-heading h3{margin:0 auto 0 0}.picture-body{display:grid;gap:.75rem;min-width:0}.picture-body[hidden]{display:none}
@@ -1015,7 +1045,7 @@
  .measure-group li{display:flex;gap:.45em;font-variant-numeric:tabular-nums}.measure-group li span{color:#c0cedb}
  .importer summary{cursor:pointer;font-weight:600}.settings-body{display:grid;gap:.6rem;margin-top:.75rem}
  .mounting-transfer{padding-top:.7rem;border-top:1px solid #344251}
- .export-panel{display:grid;gap:.65rem}.export-panel h3,.export-panel p{margin:0}.export-panel p{font-size:.9em;color:#c0cedb}
+ .export-panel{display:grid;gap:.65rem}.export-panel h3{margin:0}
  .export-panel fieldset{border:0;margin:0;padding:0;min-width:0}.export-panel legend{font-weight:600;padding:0;margin-bottom:.35rem}
  .export-options{display:flex;gap:.5rem 1rem;flex-wrap:wrap}.export-options label,.controls.export-actions label{display:flex;align-items:center;gap:.4rem}
  .export-options input{width:1rem;height:1rem;margin:0;accent-color:#72dece}.export-actions{padding-top:.65rem;border-top:1px solid #344251}

@@ -40,6 +40,7 @@ export function visibleRigMarks(marks:Mark[],colors?:RigColors){
 export function onRigAxis(axis:RigAxis,p:DrawingPoint){
  return !axis.excluded?.some(q=>q.x===p.x&&q.y===p.y);
 }
+export type DrawingInputSource='vwx'|'image';
 export interface DrawingProject {
  files:DrawingSource[];front:string;plan:string;
  vwxModels?:VwxDrawing[];activeVwx?:string;
@@ -47,7 +48,7 @@ export interface DrawingProject {
  mode:'mark'|'scale'|'measure'|'datum';reference:DrawingPoint[];known?:number|null;scale:number;
  rigAxes?:RigAxis[];rigColors?:RigColors;
  completed:DrawingPoint[][];chain:DrawingPoint[];
- selectedFields:DrawingField[];exportFormat:'png'|'jpg';exportPlanSource?:'vwx'|'image';
+ selectedFields:DrawingField[];exportFormat:'png'|'jpg';exportPlanSource?:DrawingInputSource;workspaceSource?:DrawingInputSource;
  showFront:boolean;showPlan:boolean;infoOpen:boolean;measureOpen:boolean;
 }
 
@@ -155,7 +156,7 @@ export function validDrawings(d:unknown):d is DrawingProject {
   &&(d.mode==='mark'||d.mode==='scale'||d.mode==='measure'||d.mode==='datum')&&points(d.reference)&&points(d.chain)
   &&Array.isArray(d.completed)&&d.completed.every(points)&&finite(d.scale)&&d.scale>=0&&(d.known==null||finite(d.known))
   &&[d.showFront,d.showPlan,d.infoOpen,d.measureOpen].every(v=>typeof v==='boolean')
-  &&(d.exportPlanSource===undefined||d.exportPlanSource==='vwx'||d.exportPlanSource==='image')
+  &&[d.exportPlanSource,d.workspaceSource].every(source=>source===undefined||source==='vwx'||source==='image')
   &&(d.exportFormat==='png'||d.exportFormat==='jpg')&&Array.isArray(d.selectedFields)
   &&d.selectedFields.every(v=>['resolution','dimensions','power','utp'].includes(v));
 }

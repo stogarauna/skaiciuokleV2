@@ -1,4 +1,5 @@
 import type { VwxScene, VwxVec3 } from './vwx-types.ts';
+import { findVwxEndpoint } from './vwx-endpoints.ts';
 
 export type RigXY = { x: number; y: number };
 export type RigAxis = 'direct' | 'x' | 'y';
@@ -38,6 +39,25 @@ export function groupRigPlanMeasurements(items: readonly RigPlanMeasurement[]): 
 
 const xy = ([x,y]: VwxVec3): RigXY => ({x,y});
 const pointKey = (p: RigXY) => p.x + ',' + p.y;
+
+// Saved 3D measurements keep their native endpoints and only their footprint is drawn here.
+export function rigModelProjections(scene: VwxScene, pairs: readonly {from:string;to:string}[], planar: readonly RigPlanMeasurement[]) {
+	const result: {from:RigXY;to:RigXY;name:string}[] = [];
+	if (!pairs.length) return result;
+	const segmentKey = (from:RigXY,to:RigXY) => [pointKey(from),pointKey(to)].sort().join(';');
+	const seen = new Set(planar.filter(m => m.axis==='x' ? m.from.y===m.to.y : m.axis==='y' ? m.from.x===m.to.x : true)
+		.map(m => segmentKey(m.from,m.to)));
+	for (const pair of pairs) {
+		const a = findVwxEndpoint(scene,pair.from), b = findVwxEndpoint(scene,pair.to);
+		if (!a || !b) continue;
+		const from = xy(a.position), to = xy(b.position), key = segmentKey(from,to);
+		if (seen.has(key)) continue;
+		seen.add(key);
+		result.push({from,to,name:a.name+' – '+b.name});
+	}
+	return result;
+}
+
 
 function hull(points: RigXY[]) {
 	const sorted = [...new Map(points.map(p => [pointKey(p), p])).values()].sort((a,b) => a.x-b.x || a.y-b.y);

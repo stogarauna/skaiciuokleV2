@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {dimensionLines,fitRigPlan,groupRigPlanMeasurements,projectRig,rigDistance,rigPlanGeometry,snapRigPoint,unprojectRig,validRigPlanMeasurements} from '../src/lib/vwx-rig-plan.ts';
+import {dimensionLines,fitRigPlan,groupRigPlanMeasurements,projectRig,rigDistance,rigModelProjections,rigPlanGeometry,snapRigPoint,unprojectRig,validRigPlanMeasurements} from '../src/lib/vwx-rig-plan.ts';
 import type {VwxScene} from '../src/lib/vwx-types.ts';
 
 const scene:VwxScene={fileName:'plan.vwx',layers:[{id:'roof',name:'Roof'}],panels:[],objects:[
@@ -62,4 +62,17 @@ test('measurement groups preserve chain identity and leave older independent seg
  assert.deepEqual(groups[0].measurements,[measurements[0],measurements[3]]);
  assert.equal(validRigPlanMeasurements([{from:a,to:b,chainId:3}]),false);
  assert.equal(validRigPlanMeasurements([{from:a,to:b,chainId:' '}]),false);
+});
+
+test('saved 3D spans display visible XY dimensions, retain vertical pairs and skip identical plan spans',()=>{
+ const b={...scene.objects[0],id:'b',name:'M2',position:[6000,4045,10000] as [number,number,number]};
+ const c={...b,id:'c',name:'M3',position:[3000,45,12000] as [number,number,number]};
+ const model={...scene,objects:[...scene.objects,b,c]};
+ const pairs=[{from:'h',to:'b'},{from:'c',to:'h'},{from:'b',to:'h'},{from:'h',to:'hidden'}];
+ const spans=rigModelProjections(model,pairs,[]);
+ assert.deepEqual(spans.map(s=>[s.name,rigDistance(s)]),[['M1 – M2',5000],['M3 – M1',0]]);
+ const reverse={from:spans[0].to,to:spans[0].from};
+ assert.deepEqual(rigModelProjections(model,pairs,[reverse]),[spans[1]]);
+ assert.deepEqual(rigModelProjections(model,pairs,[{...reverse,axis:'x'}]),spans);
+ assert.deepEqual(rigModelProjections({...model,objects:[b,c]},pairs,[]),[]);
 });

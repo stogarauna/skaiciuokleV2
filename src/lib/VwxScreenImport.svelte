@@ -40,8 +40,8 @@
 </script>
 
 {#if groups.length}
- <details open class="vwx-import">
-  <summary>Ekranai projekte</summary>
+ <details class="vwx-import">
+  <summary>Ekranai projekte <small>· {groups.length}</small></summary>
   {#if models.some(m=>m.unidentified)}<p>VWX tinklelis nurodo panelių matmenis ir kiekį. Raiškai, galiai ir svoriui parinkite savo katalogo modelį.</p>{/if}
   <div class="models">
    {#each models as m (m.key)}

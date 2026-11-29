@@ -16,6 +16,16 @@ const model={hash,name:scene.fileName};
 const project={version:1,name:'3D',screens:[],drawings:{...emptyDrawings(),vwxModels:[model],activeVwx:hash}};
 const body=(value:unknown)=>new Blob([JSON.stringify(value)]);
 
+test('drawing editor and export sources restore independently in mixed projects',()=>{
+ const drawings={...project.drawings,files:[{hash:'e'.repeat(64),name:'Arena.png'}],workspaceSource:'image',exportPlanSource:'vwx'};
+ const restored=parseProject(JSON.parse(JSON.stringify({...project,drawings}))).drawings;
+ assert.equal(restored?.workspaceSource,'image');
+ assert.equal(restored?.exportPlanSource,'vwx');
+ const older={...drawings,workspaceSource:undefined};
+ assert.equal(validDrawings(older),true);
+ assert.equal(validDrawings({...drawings,workspaceSource:'unknown'}),false);
+});
+
 test('project restore preserves per-drawing rig annotations and accepts older individual measurements',()=>{
  const manual={id:'manual-1',x:-123.5,y:0};
  const measurement={from:{x:0,y:0},to:{x:100,y:0}};

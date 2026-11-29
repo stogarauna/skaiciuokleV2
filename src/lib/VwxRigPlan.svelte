@@ -1,6 +1,6 @@
 <script lang="ts">
  import type {VwxScene} from './vwx-types';
- import {dimensionLines, fitRigPlan, groupRigPlanMeasurements, projectRig, rigDistance, rigMm, rigPlanGeometry, sheetHeight, sheetWidth, snapRigPoint, unprojectRig} from './vwx-rig-plan';
+ import {dimensionLines, fitRigPlan, groupRigPlanMeasurements, projectRig, rigDistance, rigMm, rigModelProjections, rigPlanGeometry, sheetHeight, sheetWidth, snapRigPoint, unprojectRig} from './vwx-rig-plan';
  import type {RigAxis, RigCamera, RigPlanMeasurement, RigXY} from './vwx-rig-plan';
  import {vwxRigPointRoles, type VwxRigPointRole} from './vwx-screen-rig';
  import {rigMarkerStyle,rigPointLabel,rigRoleName,rigRoleCounts} from './vwx-rig-marker';
@@ -14,6 +14,7 @@
 
  export let scene:VwxScene;
  export let measurements:RigPlanMeasurement[]=[];
+ export let modelMeasurements:{from:string;to:string}[]=[];
  export let onchange:(items:RigPlanMeasurement[])=>void=()=>{};
  // The parent can supply labels from the unfiltered drawing to preserve its numbering.
  export let pointLabels:Record<string,string>={};
@@ -73,8 +74,9 @@
  $: activeName=groupName(activeIndex<0?groups.length:activeIndex);
  $: nextPoint=origin?(groups[activeIndex]?.measurements.length??0)+2:1;
  $: labelOffsets=layoutRigLabels(marks);
- $: dimensions=measurements.map((m,i)=>dimensionLines(m,camera,i));
- $: pending=origin&&cursor?dimensionLines({from:origin,to:cursor,axis},camera,dimensions.length):undefined;
+ $: projections=rigModelProjections(scene,modelMeasurements,measurements);
+ $: dimensions=[...measurements,...projections].map((m,i)=>dimensionLines(m,camera,i));
+ $: pending=origin&&cursor?dimensionLines({from:origin,to:cursor,axis},camera,measurements.length):undefined;
  const buttons:{id:RigAxis;label:string}[]=[{id:'direct',label:'Atstumas'},{id:'x',label:'Horizontaliai (X)'},{id:'y',label:'Vertikaliai (Y)'}];
  const mm=(n:number)=>rigMm(n)+' mm';
 
@@ -104,7 +106,7 @@
   onchange(measurements.flatMap((m,i)=>i===index?[]:[id&&m.chainId===id&&i>index?{...m,chainId:splitId}:m]));
  }
  function fitAll(){
-  const ends=measurements.flatMap(m=>[m.from,m.to]);
+  const ends=[...measurements,...projections].flatMap(m=>[m.from,m.to]);
   camera=fitRigPlan([...geometry.vertices,...geometry.hoists.map(h=>h.p),...ends]);
  }
  function clientPoint(e:PointerEvent|WheelEvent):RigXY|undefined {
@@ -278,13 +280,23 @@
      </g>
     {/each}
    {/each}
-   {#each dimensions as dim}
-    {#if dim}
-     <path d={dim.extensions} fill="none" stroke="#c73d36" stroke-width=".65"/>
-     <path d={dim.path} fill="none" stroke="#b62823" stroke-width="1"/>
-     <text x={dim.x} y={dim.y} transform={'rotate('+dim.angle+' '+dim.x+' '+dim.y+')'} text-anchor="middle"
-      font-family="Arial, sans-serif" font-size="10" font-weight="bold" fill="#ad251c" stroke="white" stroke-width="2.8" paint-order="stroke">{dim.label}</text>
-    {/if}
+   {#each dimensions as dim,i}
+    {@const model=projections[i-measurements.length]}
+    {@const ink=model?'#475c73':'#b62823'}
+    <g data-model-xy={model?true:undefined}>
+     {#if model}<title>Modelio XY · {model.name}</title>{/if}
+     {#if dim}
+      <path d={dim.extensions} fill="none" stroke={ink} stroke-width=".65"/>
+      <path d={dim.path} fill="none" stroke={ink} stroke-width="1"/>
+      <text x={dim.x} y={dim.y} transform={'rotate('+dim.angle+' '+dim.x+' '+dim.y+')'} text-anchor="middle"
+       font-family="Arial, sans-serif" font-size="10" font-weight="bold" fill={ink} stroke="white" stroke-width="2.8" paint-order="stroke">{model?'Modelio XY · ':''}{dim.label}</text>
+     {:else if model}
+      {@const pos=projectRig(model.from,camera)}
+      <circle cx={pos.x} cy={pos.y} r="4" fill="none" stroke={ink}/>
+      <text x={pos.x+7} y={pos.y+14} font-family="Arial, sans-serif" font-size="10" font-weight="bold"
+       fill={ink} stroke="white" stroke-width="2.8" paint-order="stroke">Modelio XY · 0</text>
+     {/if}
+    </g>
    {/each}
    {#if origin||cursor}
     <g data-preview="true" fill="none" stroke="#c13b34" stroke-width="1.2">

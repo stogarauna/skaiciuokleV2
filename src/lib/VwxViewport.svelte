@@ -23,12 +23,15 @@
  export let settings:VwxViewSettings|undefined=undefined;
  export let onsettings:(value:VwxViewSettings)=>void=()=>{};
  const kinds:{id:VwxKind;name:string}[]=[{id:'panel',name:'Ekranai'},{id:'hoist',name:'Keltuvai'},{id:'truss',name:'Santvaros'},{id:'context',name:'Arena ir kiti objektai'}];
- const modes:{id:VwxViewMode;name:string}[]=[{id:'orbit',name:'3D'},{id:'front',name:'Iš priekio'},{id:'top',name:'Iš viršaus'}];
+ const modes:{id:VwxViewMode;name:string}[]=[{id:'orbit',name:'3D modelis'},{id:'front',name:'Vaizdas iš priekio'},{id:'top',name:'Planas iš viršaus'}];
  type FilterName='hiddenLayers'|'hiddenClasses';
  let searches:Record<FilterName,string>={hiddenLayers:'',hiddenClasses:''};
  let showNativeInfo=false;
- let planOpen=true;
  let mode:VwxViewMode='orbit',camera=presetCamera('orbit');
+ const modelCameras={orbit:camera,front:presetCamera('front')};
+ let rigMounted=false,measureOpen=false;
+ $: planOpen=mode==='top';
+ $: if(!measureOpen){measure=false;modelMeasure=false;resetMeasure();}
  let canvas:HTMLCanvasElement,frame:HTMLElement,width=0,height=0,expanded=false;
  let hits:VwxHits=[],selected='',origin='',endpoint='',measure=false,query='',limit=40;
  let modelMeasure=false,candidates:VwxEndpoint[]=[],lookup=false,lookupQuery='',lookupOwner='',lookupPoint='';
@@ -99,7 +102,14 @@
   if(next!==state)update(!id&&!remove&&next.hiddenKinds.includes('hoist')
    ?{...next,hiddenKinds:next.hiddenKinds.filter(kind=>kind!=='hoist')}:next);
  }
- function changeMode(next:VwxViewMode){mode=next;camera=presetCamera(next);}
+ function changeMode(next:VwxViewMode){
+  if(next===mode)return;
+  if(mode!=='top')modelCameras[mode]=camera;
+  if(next==='top')rigMounted=true;
+  else camera=modelCameras[next];
+  drag=null;
+  mode=next;
+ }
  function fit(){camera={...camera,zoom:1,x:0,y:0};}
  function magnify(percent:number){camera={...camera,zoom:Math.max(.2,Math.min(50,percent/100))};}
  function useNativeVisibility(){
@@ -143,11 +153,16 @@
  }
  function canvasKey(e:KeyboardEvent){
   const delta:Record<string,[number,number]>={ArrowLeft:[-.13,0],ArrowRight:[.13,0],ArrowUp:[0,.13],ArrowDown:[0,-.13]};
-  if(delta[e.key]){e.preventDefault();rotate(...delta[e.key]);}
+  if(delta[e.key]){
+   e.preventDefault();
+   const [dx,dy]=delta[e.key];
+   if(mode==='front')camera={...camera,x:camera.x+Math.sign(dx)*16,y:camera.y+Math.sign(dy)*16};
+   else rotate(dx,dy);
+  }
   if(e.key==='+'||e.key==='=')magnify(camera.zoom*125);
   if(e.key==='-')magnify(camera.zoom*80);
  }
- function rotate(dx:number,dy:number){mode='orbit';camera={...camera,yaw:camera.yaw+dx,pitch:Math.max(-Math.PI/2,Math.min(Math.PI/2,camera.pitch+dy))};}
+ function rotate(dx:number,dy:number){camera={...camera,yaw:camera.yaw+dx,pitch:Math.max(-Math.PI/2,Math.min(Math.PI/2,camera.pitch+dy))};}
  function pointerDown(e:PointerEvent){
   if(e.button>1||drag)return;
   e.preventDefault();canvas.focus({preventScroll:true});canvas.setPointerCapture(e.pointerId);
@@ -177,6 +192,7 @@
  }
  function wheel(e:WheelEvent){e.preventDefault();magnify(camera.zoom*100*Math.exp(-Math.max(-140,Math.min(140,e.deltaY))*.002));}
  export async function getRigPlanSvg(){
+  rigMounted=true;
   await tick();
   const svg=frame?.querySelector<SVGSVGElement>('svg[data-vwx-rig-plan]');
   if(!svg)throw Error('Nepavyko atidaryti 2D kabinimo plano.');
@@ -193,40 +209,13 @@
 <svelte:window on:keydown={keydown}/>
 <section data-drawing-viewport class="vwx" bind:this={frame} class:expanded aria-label="Vectorworks modelis">
  <div class="bar">
-  <div class="buttons" role="group" aria-label="Modelio vaizdas">
-   <button type="button" aria-pressed={planOpen} on:click={()=>{planOpen=true;resetMeasure();}}>2D kabinimo planas</button>
-   {#each modes as m}<button type="button" aria-pressed={!planOpen&&mode===m.id} on:click={()=>{planOpen=false;changeMode(m.id);}}>{m.name}</button>{/each}</div>
-  <div class="buttons"><button type="button" on:click={()=>presetVisibility(true)}>Tik ekranai</button><button type="button" on:click={()=>presetVisibility(false)}>Rodyti viską</button>
-   {#if hasNativeVisibility}<button type="button" on:click={useNativeVisibility}>Kaip VWX brėžinyje</button>{/if}</div>
+  <div class="view-switch" role="group" aria-label="Modelio vaizdas">
+   {#each modes as m}
+    <button type="button" aria-pressed={mode===m.id} on:click={()=>changeMode(m.id)}>{m.name}</button>
+   {/each}
+  </div>
   <button type="button" aria-pressed={expanded} on:click={()=>expanded=!expanded}>{expanded?'Grįžti į puslapį':'Visas ekranas'}</button>
  </div>
- <details class="rig-points">
-  <summary>Kabinimo taškai <small>Rodoma {visibleRigCount} iš {rigRows.length}{#each totals as item} · {rigRoleName(item.role)} {item.count}{/each}</small></summary>
-  {#if rigRows.length}
-   <small>Ekranų taškai siūlomi pagal keltuvo pavadinimą, sluoksnį, klasę arba jo vietą vaizdo įrangos santvaroje.</small>
-   <div class="buttons"><button type="button" disabled={!screenPoints.length} on:click={()=>setRigSelection(rigRows.filter(o=>(pointRoles.get(o.id)??'other')==='other').map(o=>o.id))}>Pasirinkti siūlomus ekranams</button>
-    <button type="button" on:click={()=>setRigSelection([])}>Pasirinkti visus</button>
-    <button type="button" on:click={()=>setRigSelection(rigRows.map(o=>o.id))}>Nuimti visas žymas</button></div>
-   <div class="checks" role="group" aria-label="Taškų grupių matomumas">
-    {#each totals as item}
-     {@const ids=rigRows.filter(row=>(pointRoles.get(row.id)??'other')===item.role).map(row=>row.id)}
-     {@const selectedCount=ids.filter(id=>!excluded.has(id)).length}
-     <label><input type="checkbox" checked={selectedCount===ids.length} indeterminate={selectedCount>0&&selectedCount<ids.length}
-      on:change={e=>selectRigRole(ids,e.currentTarget.checked)}/>
-      <svg aria-hidden="true" class="rig-icon" viewBox="-8 -8 16 16"><VwxRigSymbol role={item.role}/></svg>
-      {rigRoleName(item.role)} · {selectedCount}/{ids.length}
-     </label>
-    {/each}
-   </div>
-   <div class="object-list">{#each rigRows as o (o.id)}
-    {@const role=pointRoles.get(o.id)??'other'}
-    <label><input type="checkbox" checked={!excluded.has(o.id)} on:change={()=>setRigSelection(toggle(state.excludedRigPoints??[],o.id))}/>
-    <svg aria-hidden="true" class="rig-icon" viewBox="-8 -8 16 16"><VwxRigSymbol {role}/></svg>
-    <strong>{rigPointLabel(role,pointLabels[o.id])}</strong> {o.name}
-    <small>{o.layer?o.layer+' · ':''}X {formatVwxMetres(o.x)} · Y {formatVwxMetres(o.y)}</small></label>{/each}</div>
-   {#if visibleRigCount<rigRows.filter(o=>!excluded.has(o.id)).length}<small>Dalį pasirinktų taškų slepia matomumo filtrai.</small>{/if}
-  {:else}<p>Šiame modelyje kabinimo taškų neatpažinta. Anksčiau išsaugotam modeliui atnaujinti dar kartą įkelkite VWX originalą.</p>{/if}
- </details>
  {#if planOpen}
   <div class="checks rig-layers" role="group" aria-label="Kabinimo plano elementai">
    <label><input type="checkbox" checked={!!scene.roofGeometry?.length&&state.rigPlanRoof!==false} disabled={!scene.roofGeometry?.length} on:change={()=>update({...state,rigPlanRoof:state.rigPlanRoof===false})}/>Stogo sijos</label>
@@ -242,16 +231,19 @@
    <small>Stogo sijas slepia sluoksnių arba klasių filtrai.</small>
   {/if}
  {/if}
+ {#if rigMounted}
  <div class="rig-sheet" hidden={!planOpen}>
   <VwxRigPlan bind:this={rigPlan} scene={rigScene} {screens} {manualPoints} {pointOwners} onmark={markRig}
    axes={state.rigPlanAxes??[]} onaxeschange={items=>update({...state,rigPlanAxes:items})}
-   measurements={state.rigPlanMeasurements??[]} {pointLabels} {pointRoles} onchange={items=>update({...state,rigPlanMeasurements:items})}/>
+   measurements={state.rigPlanMeasurements??[]} modelMeasurements={state.measurements}
+   {pointLabels} {pointRoles} onchange={items=>update({...state,rigPlanMeasurements:items})}/>
  </div>
+ {/if}
  {#if planOpen}
   <VwxRigAssignments {screens} counts={countsByScreen} {onmounting}/>
  {:else}
  <div class="stage" bind:clientWidth={width} bind:clientHeight={height}>
-  <canvas bind:this={canvas} tabindex="0" aria-label="VWX modelis. Rodyklėmis pasukite, pliusu ir minusu keiskite mastelį."
+  <canvas bind:this={canvas} tabindex="0" aria-label={mode==='orbit'?'3D modelis. Rodyklėmis pasukite vaizdą.':'Vaizdas iš priekio. Rodyklėmis pastumkite vaizdą.'}
     on:wheel|nonpassive={wheel} on:keydown={canvasKey} on:pointerdown={pointerDown} on:pointermove={pointerMove} on:pointerup={pointerUp} on:pointercancel={()=>drag=null} on:lostpointercapture={()=>drag=null}></canvas>
   {#if !visible.panels.length&&!visible.objects.length}<span class="empty">Nėra matomų objektų. Patikrinkite sluoksnių, klasių ir objektų filtrus.</span>{/if}
  </div>
@@ -264,9 +256,11 @@
  {/if}
  {#if showNativeInfo&&hasNativeGrey}<small>Brėžinyje papilkinti sluoksniai ir klasės čia rodomi įprastomis spalvomis.</small>{/if}
  {#if scene.contextSimplified&&!state.hiddenKinds.includes('context')}<small>Arenos ir kitų objektų geometrija rodoma supaprastintai.</small>{/if}
- {#if chosen}<div class="bar selection"><span>{chosen.name} · {layerNames.get(chosen.layer)}</span><button type="button" on:click={()=>{update({...state,hiddenObjects:toggle(state.hiddenObjects,chosen!.id)});selected='';}}> {state.hiddenObjects.includes(chosen.id)?'Rodyti objektą':'Slėpti objektą'}</button></div>{/if}
+ {#if !planOpen&&chosen}<div class="bar selection"><span>{chosen.name} · {layerNames.get(chosen.layer)}</span><button type="button" on:click={()=>{update({...state,hiddenObjects:toggle(state.hiddenObjects,chosen!.id)});selected='';}}> {state.hiddenObjects.includes(chosen.id)?'Rodyti objektą':'Slėpti objektą'}</button></div>{/if}
  <details>
   <summary>Sluoksniai, klasės ir objektai <small>{visible.panels.length} panel. · {hoists.length} kelt.</small></summary>
+  <div class="buttons"><button type="button" on:click={()=>presetVisibility(true)}>Tik ekranai</button><button type="button" on:click={()=>presetVisibility(false)}>Rodyti viską</button>
+   {#if hasNativeVisibility}<button type="button" on:click={useNativeVisibility}>Kaip VWX brėžinyje</button>{/if}</div>
   <div class="checks" aria-label="Objektų tipai">{#each kinds as kind}<label><input type="checkbox" checked={!state.hiddenKinds.includes(kind.id)} on:change={()=>update({...state,hiddenKinds:toggle(state.hiddenKinds,kind.id)})}/>{kind.name}</label>{/each}</div>
   <div class="filter-columns">
    {#each groups as group}
@@ -295,7 +289,36 @@
    {#if filtered.length>limit}<button type="button" on:click={()=>limit+=40}>Rodyti daugiau</button>{/if}
   </details>
  </details>
+ <details class="rig-points">
+  <summary>Kabinimo taškai <small>Rodoma {visibleRigCount} iš {rigRows.length}{#each totals as item} · {rigRoleName(item.role)} {item.count}{/each}</small></summary>
+  {#if rigRows.length}
+   <small>Ekranų taškai siūlomi pagal keltuvo pavadinimą, sluoksnį, klasę arba jo vietą vaizdo įrangos santvaroje.</small>
+   <div class="buttons"><button type="button" disabled={!screenPoints.length} on:click={()=>setRigSelection(rigRows.filter(o=>(pointRoles.get(o.id)??'other')==='other').map(o=>o.id))}>Pasirinkti siūlomus ekranams</button>
+    <button type="button" on:click={()=>setRigSelection([])}>Pasirinkti visus</button>
+    <button type="button" on:click={()=>setRigSelection(rigRows.map(o=>o.id))}>Nuimti visas žymas</button></div>
+   <div class="checks" role="group" aria-label="Taškų grupių matomumas">
+    {#each totals as item}
+     {@const ids=rigRows.filter(row=>(pointRoles.get(row.id)??'other')===item.role).map(row=>row.id)}
+     {@const selectedCount=ids.filter(id=>!excluded.has(id)).length}
+     <label><input type="checkbox" checked={selectedCount===ids.length} indeterminate={selectedCount>0&&selectedCount<ids.length}
+      on:change={e=>selectRigRole(ids,e.currentTarget.checked)}/>
+      <svg aria-hidden="true" class="rig-icon" viewBox="-8 -8 16 16"><VwxRigSymbol role={item.role}/></svg>
+      {rigRoleName(item.role)} · {selectedCount}/{ids.length}
+     </label>
+    {/each}
+   </div>
+   <div class="object-list">{#each rigRows as o (o.id)}
+    {@const role=pointRoles.get(o.id)??'other'}
+    <label><input type="checkbox" checked={!excluded.has(o.id)} on:change={()=>setRigSelection(toggle(state.excludedRigPoints??[],o.id))}/>
+    <svg aria-hidden="true" class="rig-icon" viewBox="-8 -8 16 16"><VwxRigSymbol {role}/></svg>
+    <strong>{rigPointLabel(role,pointLabels[o.id])}</strong> {o.name}
+    <small>{o.layer?o.layer+' · ':''}X {formatVwxMetres(o.x)} · Y {formatVwxMetres(o.y)}</small></label>{/each}</div>
+   {#if visibleRigCount<rigRows.filter(o=>!excluded.has(o.id)).length}<small>Dalį pasirinktų taškų slepia matomumo filtrai.</small>{/if}
+  {:else}<p>Šiame modelyje kabinimo taškų neatpažinta. Anksčiau išsaugotam modeliui atnaujinti dar kartą įkelkite VWX originalą.</p>{/if}
+ </details>
  {#if !planOpen}
+ <details bind:open={measureOpen} class="model-measurements">
+  <summary>3D matavimai{#if state.measurements.length}<small>{state.measurements.length}</small>{/if}</summary>
  <div class="bar"><button type="button" aria-pressed={measure} disabled={!hoists.length} on:click={()=>{measure=!measure;modelMeasure=false;resetMeasure();}}>Matuoti tarp keltuvų</button>
   <button type="button" aria-pressed={modelMeasure} disabled={!hasNativePoints} on:click={()=>{modelMeasure=!modelMeasure;measure=false;resetMeasure();}}>Matuoti modelio taškus</button>
   <button type="button" class="export" disabled={!hoists.length&&!visibleMeasurements.length} on:click={exportRig}>Eksportuoti 3D matavimų planą (SVG)</button></div>
@@ -336,6 +359,7 @@
   {/each}
   </tbody></table></div>
  {/if}
+ </details>
  {/if}
 </section>
 <style>
@@ -343,6 +367,11 @@
  .vwx{display:grid;gap:.65rem;min-width:0}.bar,.buttons,.checks,.measure-controls{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}.bar{justify-content:space-between}
  .vwx button{padding:.42rem .68rem;border:1px solid #485462;border-radius:6px;background:#24303c;color:#e4edf2;font:inherit;font-size:.82rem;cursor:pointer}
  .vwx button:hover{border-color:#7b93a5}.vwx button:disabled{opacity:.5;cursor:default}.vwx button[aria-pressed=true]{background:#28544f;border-color:#69d0c0;color:white}
+ .view-switch{display:inline-flex;flex-wrap:wrap;gap:.15rem;padding:.2rem;border:1px solid #394958;border-radius:7px;background:#131c25}
+ .vwx .view-switch button{padding:.45rem .8rem;background:transparent;border:1px solid transparent;color:#b9cbd6}
+ .vwx .view-switch button[aria-pressed=true]{color:#ecfffb;background:#264643;border-color:#43726e}
+ .vwx .view-switch button:hover{border-color:#7b93a5}
+ .model-measurements[open]>summary,.vwx details[open]>.buttons{margin-bottom:.5rem}
  .stage{position:relative;height:clamp(300px,56vh,780px);overflow:hidden;background:#111923;border:1px solid #34404d;border-radius:6px}
  canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}.empty{position:absolute;inset:45% 1rem auto;text-align:center;color:#c6d1d6;pointer-events:none}
  small{color:#a3b5c1;font-size:.78rem}.vwx details{padding:.6rem;border:1px solid #354351;border-radius:6px}.vwx summary{cursor:pointer;font-weight:600;color:#d4e4e8}.vwx summary small{font-weight:400;margin-left:.5rem}
