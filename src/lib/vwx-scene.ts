@@ -8,9 +8,9 @@ type Layer = VwxScene['layers'][number];
 type Equipment = { kind: string; name: string; tag: string };
 type TileGeometry = { id: string; bounds: Bounds; matrix: Matrix; classId?: string };
 type ScreenBuild = { count?: number; tileGroups: Map<number,TileGeometry[]> };
-type NativeNode = { id: string; parent: number; matrix: Matrix; bounds?: Bounds; equipment?: Equipment; panelRecord?: string; classId?: string; screen?: ScreenBuild };
+type NativeNode = { id: string; parent: number; matrix: Matrix; bounds?: Bounds; equipment?: Equipment; rigRecord?: 'Hoist'|'Truss'; hoistName?:string; panelRecord?: string; classId?: string; screen?: ScreenBuild };
 type Pending = { parent: number; node?: NativeNode; layer?: boolean; group?: boolean; screenOwner?: NativeNode };
-type VwxReadOptions = {readPanelRecords?: boolean};
+type VwxReadOptions = {readPanelRecords?: boolean; readRigRecords?:boolean};
 
 const little = true;
 const utf16 = new TextDecoder('utf-16le');
@@ -75,6 +75,18 @@ function equipment(d: DataView): Equipment | undefined {
  const kind=field(6);
  if (!['LED Wall','LED Panel','LED Screen','Hoist','Truss','Straight Truss'].includes(kind)) return;
  return {kind:kind==='Straight Truss'?'Truss':kind, name:field(0)||field(1)||kind, tag:field(4)};
+}
+
+// BrxHoist has a two-byte prefix before its first string-field entry.
+// Offsets still count from the end of the field type list.
+function nativeHoistName(d:DataView) {
+ const count=d.getUint16(84,little), base=86+count;
+ if(count<4 || base+34>d.byteLength)return;
+ const field=(i:number)=>{
+  const entry=base+2+i*8, length=d.getUint32(entry,little), offset=d.getUint32(entry+4,little);
+  return length>0 && length<=512 && offset>=34 ? stringAt(d,base+offset,length) : '';
+ };
+ if(field(2)==='Hoist')return field(1)||undefined;
 }
 
 // The named Spotlight panel record begins with manufacturer, full product
@@ -170,6 +182,7 @@ function finishLayer(layer: LayerData, scene: VwxScene) {
  const layerId=layer.info.id, before=scene.objects.length;
  for(const n of layer.nodes.values()){
   const e=n.equipment, owner=layer.nodes.get(n.parent);
+  const rigKind=n.rigRecord??e?.kind;
   const placedInWall=owner?.equipment?.kind==='LED Wall' && direct(owner);
   const panelName=e?.kind==='LED Panel'?e.name:(!e && placedInWall?n.panelRecord:undefined);
   if(panelName && n.bounds && (direct(n) || placedInWall)) {
@@ -184,9 +197,9 @@ function finishLayer(layer: LayerData, scene: VwxScene) {
    const tiles=authoredTiles(n,layerId);
    for(const tile of tiles)scene.panels.push(tile);
    if(!tiles.length&&n.bounds)addContext(layer,()=>contextObject(layer,n.id,'LED ekrano gabaritai',corners(n.bounds!,n.matrix),false,n.classId));
-  } else if(direct(n) && (e?.kind==='Hoist'||e?.kind==='Truss')) {
+  } else if(direct(n) && (rigKind==='Hoist'||rigKind==='Truss')) {
    const pos=apply(n.matrix,[0,0,0]).map(round) as VwxVec3;
-   scene.objects.push({id:n.id,layerId,classId:n.classId,kind:e.kind==='Hoist'?'hoist':'truss',name:e.tag||e.name,position:pos,
+   scene.objects.push({id:n.id,layerId,classId:n.classId,kind:rigKind==='Hoist'?'hoist':'truss',name:e?.tag||n.hoistName||e?.name||(rigKind==='Hoist'?'Kabinimo taškas':'Santvara'),position:pos,
     ...(n.bounds?{corners:corners(n.bounds,n.matrix)}:{})});
   } else if(direct(n) && !e && n.bounds) {
    addContext(layer,()=>contextObject(layer,n.id,'Objekto gabaritai',corners(n.bounds!,n.matrix),false,n.classId));
@@ -257,9 +270,17 @@ function sceneBuilder(fileName: string,options:VwxReadOptions) {
    if(matrix)pending={parent,node:{id:objectId(d,offset),parent,matrix,bounds:bounds(d),classId:vwxClassId(d)}};
   } else if(type===48 && layer.nodes.has(parent)) {
    const n=layer.nodes.get(parent)!;
+   const recordName=d.byteLength>=86 ? classes.resourceName(d.getUint32(80,little)) : undefined;
+   if(options.readRigRecords!==false && recordName){
+    if(/^(BrxHoist|Hoist|House Rigging Point|Rigging Point|Dead Hang Point)$/i.test(recordName)){
+     n.rigRecord='Hoist';
+     if(recordName==='BrxHoist')n.hoistName=nativeHoistName(d);
+    }
+    else if(recordName==='TrussItem' && !n.rigRecord)n.rigRecord='Truss';
+   }
    const e=equipment(d);
    if(e && (!n.equipment || (!n.equipment.tag && e.tag)))n.equipment=e;
-   if(options.readPanelRecords!==false && d.byteLength>=86 && classes.resourceName(d.getUint32(80,little))==='Video LED Wall Panel'){
+   if(options.readPanelRecords!==false && recordName==='Video LED Wall Panel'){
     n.panelRecord=panelRecordName(d)??n.panelRecord;
    }
    if(n.equipment?.kind==='LED Screen'){

@@ -207,21 +207,24 @@ export function upgradesLegacyVwx(previous:VwxScene, current:VwxScene){
  });
 }
 
-export async function previousVwxDrawing(sources:VwxDrawing[],source:DrawingSource,scene:VwxScene,readPrevious:()=>Promise<VwxScene>){
+export async function previousVwxDrawing(sources:VwxDrawing[],source:DrawingSource,scene:VwxScene,...previousReaders:Array<()=>Promise<VwxScene>>){
  if(sources.some(item=>item.hash===source.hash))return;
  const candidates=sources.filter(item=>item.name===source.name);
  if(!candidates.length)return;
  // Older projects kept the extracted geometry only. Reproduce its exact hash
  // from this upload so the user's existing model and filters can be updated.
- try{
-  const previousHash=await imageHash(vwxSceneBlob(await readPrevious()));
-  const exact=candidates.find(item=>item.hash===previousHash);
-  if(exact)return exact;
- }catch(error){
-  if(error instanceof Error&&error.name==='AbortError')throw error;
-  // A drawing understood only by the current reader has no previous snapshot.
-  return;
+ let readSucceeded=false;
+ for(const readPrevious of previousReaders){
+  try{
+   const previousHash=await imageHash(vwxSceneBlob(await readPrevious()));
+   readSucceeded=true;
+   const exact=candidates.find(item=>item.hash===previousHash);
+   if(exact)return exact;
+  }catch(error){
+   if(error instanceof Error&&error.name==='AbortError')throw error;
+  }
  }
+ if(!readSucceeded)return;
  let match:VwxDrawing|undefined;
  for(const item of candidates){
   let previous:VwxScene;

@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {dimensionLines,fitRigPlan,projectRig,rigDistance,rigPlanGeometry,snapRigPoint,unprojectRig,validRigPlanMeasurements} from '../src/lib/vwx-rig-plan.ts';
+import type {VwxScene} from '../src/lib/vwx-types.ts';
+
+const scene:VwxScene={fileName:'plan.vwx',layers:[{id:'roof',name:'Roof'}],panels:[],objects:[
+ {id:'h',kind:'hoist',name:'M1',layerId:'roof',position:[3000,45,8000]},
+ {id:'r',kind:'context',name:'Roof axis',layerId:'roof',position:[5000,0,9000],vertices:[[0,0,9000],[10000,0,9000]]}
+]};
+test('top plan snaps to hoist centres, vertices and the nearest point along roof geometry',()=>{
+ const g=rigPlanGeometry(scene);
+ assert.deepEqual(snapRigPoint({x:3002,y:40},50,g),{x:3000,y:45});
+ assert.deepEqual(snapRigPoint({x:2,y:5},10,g),{x:0,y:0});
+ assert.deepEqual(snapRigPoint({x:4500,y:-3},10,g),{x:4500,y:0});
+ assert.deepEqual(snapRigPoint({x:4500,y:20},10,g),{x:4500,y:20});
+});
+test('a crossing of projected roof lines snaps to the exact intersection',()=>{
+ const crossing={...scene,objects:[...scene.objects,{...scene.objects[1],id:'perpendicular',vertices:[[6000,-2000,6000],[6000,2000,6000]] as [number,number,number][]}]};
+ const g=rigPlanGeometry(crossing);
+ assert.deepEqual(snapRigPoint({x:6003,y:2},9,g),{x:6000,y:0});
+});
+test('XY dimensions use native model units independently of zoom, pan and height',()=>{
+ const m={from:{x:10000,y:-500},to:{x:13000,y:3500}};
+ const a=fitRigPlan([m.from,m.to]),b={...a,cx:8100,scale:a.scale*50};
+ for(const camera of [a,b]){
+  const world=unprojectRig(projectRig(m.from,camera),camera);
+  assert.ok(Math.hypot(world.x-m.from.x,world.y-m.from.y)<1e-9);
+  for(const [axis,expected] of [['x',3000],['y',4000],['direct',5000]] as const){
+   const dimension={...m,axis};
+   assert.ok(validRigPlanMeasurements([dimension]));
+   assert.equal(rigDistance(dimension),expected);
+   const drawing=dimensionLines(dimension,camera,0);
+   assert.ok(drawing?.extensions);
+   assert.equal(Number(drawing.label.replace(/\D/g,'')),expected);
+  }
+ }
+ assert.equal(validRigPlanMeasurements([{...m,axis:'z'}]),false);
+ assert.equal(validRigPlanMeasurements([{from:{x:NaN,y:1},to:m.to}]),false);
+});

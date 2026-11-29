@@ -1,12 +1,16 @@
 import type {VwxScene,VwxVec3} from './vwx-types';
 import {findVwxEndpoint,vwxAnchorId} from './vwx-endpoints.ts';
 
+import {validRigPlanMeasurements,type RigPlanMeasurement} from './vwx-rig-plan.ts';
+
 export type VwxKind = 'panel'|'hoist'|'truss'|'context';
 export type VwxViewSettings = {
  hiddenLayers:string[];
  hiddenClasses?:string[];
  hiddenKinds:VwxKind[];
  hiddenObjects:string[];
+ excludedRigPoints?:string[];
+ rigPlanMeasurements?:RigPlanMeasurement[];
  measurements:{from:string;to:string}[];
 };
 export const defaultVwxView = ():VwxViewSettings => ({
@@ -36,7 +40,8 @@ export function visibleVwxScene(scene:VwxScene, settings:VwxViewSettings):VwxSce
  const layers=new Set(settings.hiddenLayers),classes=new Set(settings.hiddenClasses),kinds=new Set(settings.hiddenKinds),items=new Set(settings.hiddenObjects);
  const shown=(o:{id:string;layerId:string;classId?:string;sourceClassId?:string},kind:VwxKind)=>
   !layers.has(o.layerId)&&!classes.has(o.classId??noClassId)&&(!o.sourceClassId||!classes.has(o.sourceClassId))&&!kinds.has(kind)&&!items.has(o.id);
- return {...scene,panels:scene.panels.filter(p=>shown(p,'panel')),objects:scene.objects.filter(o=>shown(o,o.kind))};
+ const excluded=new Set(settings.excludedRigPoints);
+ return {...scene,panels:scene.panels.filter(p=>shown(p,'panel')),objects:scene.objects.filter(o=>shown(o,o.kind)&&(o.kind!=='hoist'||!excluded.has(o.id)))};
 }
 
 export function initialVwxView(scene:VwxScene):VwxViewSettings {
@@ -209,7 +214,8 @@ export function validVwxViewSettings(value:unknown):value is VwxViewSettings {
  if(!value||typeof value!=='object')return false;
  const v=value as Partial<VwxViewSettings>;
  const strings=(a:unknown):a is string[]=>Array.isArray(a)&&a.every(x=>typeof x==='string');
- return strings(v.hiddenLayers)&&(v.hiddenClasses===undefined||strings(v.hiddenClasses))&&strings(v.hiddenObjects)&&strings(v.hiddenKinds)&&
+ return (v.rigPlanMeasurements===undefined||validRigPlanMeasurements(v.rigPlanMeasurements))&&
+  (v.excludedRigPoints===undefined||strings(v.excludedRigPoints))&&strings(v.hiddenLayers)&&(v.hiddenClasses===undefined||strings(v.hiddenClasses))&&strings(v.hiddenObjects)&&strings(v.hiddenKinds)&&
   v.hiddenKinds.every(x=>['panel','hoist','truss','context'].includes(x))&&Array.isArray(v.measurements)&&
   v.measurements.every(m=>m&&typeof m.from==='string'&&typeof m.to==='string'&&m.from!==m.to);
 }

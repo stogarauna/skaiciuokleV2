@@ -146,3 +146,36 @@ test('placed wall panels use their native panel resource record without counting
  assert.equal(old.panels.length,0);
  assert.deepEqual(old.layers.map(l=>l.name),['Resource preview','Video']);
 });
+
+test('reads placed native hoist and truss records, preserving equipment tags and legacy decode',async()=>{
+ const formats=['BrxHoist','TrussItem'].map(s=>Buffer.from(s,'utf16le'));
+ const directory=record(55,92+formats.reduce((total,s)=>total+8+s.length,0));
+ directory.writeUInt32LE(formats.length,88);
+ let offset=92;
+ for(const [i,s] of formats.entries()){
+  directory.writeUInt32LE(i+1,offset);directory.writeUInt32LE(s.length,offset+4);
+  s.copy(directory,offset+8); offset+=s.length+8;
+ }
+ const native=(parent:number,index:number)=>{
+  const r=record(48,96,parent);r.writeUInt32LE(index,80);return r;
+ };
+ const namedMotor=record(48,300,101),base=90;
+ namedMotor.writeUInt32LE(1,80);namedMotor.writeUInt16LE(4,84);
+ const text=['','1/2 Ton Video','Hoist','Suspension Point'];
+ let cursor=base+34;
+ text.forEach((label,i)=>{
+  const bytes=Buffer.from(label,'utf16le');
+  namedMotor.writeUInt32LE(bytes.length,base+2+i*8);namedMotor.writeUInt32LE(cursor-base,base+6+i*8);
+  bytes.copy(namedMotor,cursor);cursor+=bytes.length;
+ });
+ const data=Buffer.concat([directory,layer('rigging',true),record(44,118,100),
+  placed(100,30,40,50),namedMotor,placed(100,80,40,50),native(102,2),
+  placed(100,120,40,50),equipment(103,'W3','Hoist'),native(103,1),
+  layer('Sheet',false),placed(200,120,40,50),native(202,1)]);
+ const scene=await sceneFromVwxBlocks('rig.vwx',split(data));
+ assert.deepEqual(scene.objects.map(o=>[o.kind,o.position[0]]),[['hoist',30],['truss',80],['hoist',120]]);
+ assert.equal(scene.objects[0].name,'1/2 Ton Video');
+ assert.equal(scene.objects[2].name,'W3');
+ const old=await sceneFromVwxBlocks('rig.vwx',split(data),{readRigRecords:false});
+ assert.deepEqual(old.objects.filter(o=>o.kind==='hoist').map(o=>o.name),['W3']);
+});

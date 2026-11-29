@@ -423,19 +423,19 @@
   }
   pdfChoice.finish([...pages]);
  }
- function parseVwx(file:File,readPanelRecords=true){
+ function parseVwx(file:File,{readPanelRecords=true,readRigRecords=true}={}){
   return new Promise<VwxScene>((resolve,reject)=>{
    const worker=new Worker(new URL('./vwx.worker.ts',import.meta.url),{type:'module'});
    const done=()=>{worker.terminate();cancelVwx=undefined;};
    cancelVwx=()=>{done();reject(new DOMException('VWX įkėlimas atšauktas.','AbortError'));};
    worker.onerror=()=>{done();reject(new Error('Nepavyko perskaityti VWX failo.'));};
    worker.onmessage=({data})=>{
-    if(data.type==='progress'){importProgress=(readPanelRecords?'Skaitomas':'Tikrinamas ankstesnis modelis')+' „'+file.name+'“ · '+Math.round(data.percent)+' %';return;}
+    if(data.type==='progress'){importProgress=(readRigRecords?'Skaitomas':'Tikrinamas ankstesnis modelis')+' „'+file.name+'“ · '+Math.round(data.percent)+' %';return;}
     done();
     if(data.type==='done')resolve(data.scene);
     else reject(new Error(data.message||'Nepavyko perskaityti VWX modelio.'));
    };
-   worker.postMessage({file,readPanelRecords});
+   worker.postMessage({file,readPanelRecords,readRigRecords});
   });
  }
  async function loadVwx(file:File){
@@ -444,7 +444,9 @@
   importProgress='Išsaugoma „'+file.name+'“ geometrija…';
   const {source,blob}=await prepareVwxScene(scene);
   if(disposed)return;
-  const previous=await previousVwxDrawing(models,source,scene,()=>parseVwx(file,false));
+  const previous=await previousVwxDrawing(models,source,scene,
+   ()=>parseVwx(file,{readRigRecords:false}),
+   ()=>parseVwx(file,{readRigRecords:false,readPanelRecords:false}));
   return {source,previous,blob};
  }
  async function load(input:HTMLInputElement){

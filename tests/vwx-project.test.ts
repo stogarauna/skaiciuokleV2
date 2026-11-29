@@ -86,3 +86,23 @@ test('re-reading the exact upload replaces an older class-aware scene and retain
  assert.equal(await previousVwxDrawing([original],source,previous,failing),undefined);
  await assert.rejects(previousVwxDrawing([original],source,previous,async()=>{throw new DOMException('Stop','AbortError');}),{name:'AbortError'});
 });
+
+test('reimport checks each prior extraction only as needed and preserves settings on the matching revision',async()=>{
+ const old:VwxScene={fileName:'Renginys.vwx',layers:[{id:'rig',name:'Rig'}],classes:[],objects:[],panels:[]};
+ const revised:VwxScene={...old,layers:[{id:'rig',name:'Pakeista'}]};
+ const source={name:old.fileName,hash:'current'};
+ const settings={hiddenKinds:[],hiddenLayers:['roof'],hiddenObjects:[],measurements:[{from:'a',to:'b'}]};
+ const cached=(s:VwxScene)=>({...source,hash:createHash('sha256').update(JSON.stringify(s)).digest('hex'),settings});
+ const expected=cached(old),different=cached(revised);
+ let fallbackReads=0;
+ const fallback=async()=>{fallbackReads++;return old;};
+ assert.equal(await previousVwxDrawing([different,expected],source,old,async()=>old,fallback),expected);
+ assert.equal(fallbackReads,0);
+ const unrelated=async()=>({...old,classes:[{id:'rig',name:'Rig'}]});
+ assert.equal(await previousVwxDrawing([different,expected],source,old,unrelated,fallback),expected);
+ assert.equal(fallbackReads,1);
+ assert.equal(await previousVwxDrawing([different],source,old,unrelated,fallback),undefined);
+ assert.equal(await previousVwxDrawing([expected],source,old,async()=>{throw Error('Missing records');},fallback),expected);
+ await assert.rejects(previousVwxDrawing([expected],source,old,async()=>{throw new DOMException('Stop','AbortError');},fallback),{name:'AbortError'});
+ assert.equal(fallbackReads,3);
+});
