@@ -15,6 +15,7 @@
  import type {Screen} from './project';
  import type {RigXY} from './vwx-rig-plan';
  import ZoomControls from './ZoomControls.svelte';
+ import {isMeasurementUndo,rememberMeasurement} from './measurement-undo';
 
  export let scene:VwxScene;
  export let screens:Screen[]=[];
@@ -35,6 +36,8 @@
  let canvas:HTMLCanvasElement,frame:HTMLElement,width=0,height=0,expanded=false;
  let hits:VwxHits=[],selected='',origin='',endpoint='',measure=false,query='',limit=40;
  let modelMeasure=false,candidates:VwxEndpoint[]=[],lookup=false,lookupQuery='',lookupOwner='',lookupPoint='';
+ type MeasurementStep={items:VwxViewSettings['measurements'];origin:string;measure:boolean;modelMeasure:boolean};
+ let measureHistory:MeasurementStep[]=[];
  let drag:{id:number;x:number;y:number;lastX:number;lastY:number;moved:boolean;pan:boolean}|null=null;
  let animation=0;
  $: state=settings??initialVwxView(scene);
@@ -131,24 +134,57 @@
   update({...state,hiddenKinds:screensOnly?['hoist','truss','context']:[],hiddenLayers:[],hiddenClasses:[],hiddenObjects:[],rigPlanRoof:!screensOnly,excludedRigPoints:screensOnly?state.excludedRigPoints:[]});
   selected='';origin='';fit();
  }
+ function rememberModelStep(){
+  measureHistory=rememberMeasurement(measureHistory,{items:state.measurements,origin,measure,modelMeasure});
+ }
+ function undoModelStep(){
+  const previous=measureHistory.at(-1);
+  if(!previous)return false;
+  measureHistory=measureHistory.slice(0,-1);
+  measure=previous.measure;modelMeasure=previous.modelMeasure;
+  resetMeasure();
+  origin=previous.origin;selected=origin;
+  update({...state,measurements:previous.items});
+  return true;
+ }
+ function setOrigin(id:string){
+  if(id===origin)return;
+  rememberModelStep();
+  origin=id;endpoint='';
+ }
  function measurePoint(id:string){
   if(!findVwxEndpoint(visible,id))return;
   candidates=[];
-  if(!origin||!findVwxEndpoint(visible,origin)){origin=id;return;}
   if(origin===id)return;
-  if(!state.measurements.some(m=>(m.from===origin&&m.to===id)||(m.from===id&&m.to===origin))){
+  rememberModelStep();
+  if(origin&&findVwxEndpoint(visible,origin)&&!state.measurements.some(m=>(m.from===origin&&m.to===id)||(m.from===id&&m.to===origin))){
    update({...state,measurements:[...state.measurements,{from:origin,to:id}]});
   }
   origin=id;endpoint='';
  }
+ function removeMeasurement(index:number){
+  rememberModelStep();
+  update({...state,measurements:state.measurements.filter((_,i)=>i!==index)});
+ }
  function resetMeasure(){origin='';endpoint='';candidates=[];lookupPoint='';}
+ function finishMeasure(){
+  const last=measureHistory.at(-1);
+  if(origin&&last&&!last.origin&&last.items===state.measurements)measureHistory=measureHistory.slice(0,-1);
+  resetMeasure();
+ }
  function keydown(e:KeyboardEvent){
+  if(isMeasurementUndo(e)){
+   if(!frame?.getClientRects().length||!(frame.contains(document.activeElement)||document.activeElement===document.body))return;
+   const undone=planOpen?rigPlan?.undoMeasurement():measureOpen&&undoModelStep();
+   if(undone)e.preventDefault();
+   return;
+  }
   if(e.key!=='Escape'||e.defaultPrevented||e.repeat||(!expanded&&!frame?.contains(document.activeElement)))return;
   if(planOpen){
    if(rigPlan?.finishEditing()||expanded)e.preventDefault();
    return;
   }
-  if(origin||candidates.length){resetMeasure();e.preventDefault();}
+  if(origin||candidates.length){finishMeasure();e.preventDefault();}
   else if(expanded){expanded=false;e.preventDefault();}
  }
  function canvasKey(e:KeyboardEvent){
@@ -315,19 +351,20 @@
   <summary>3D matavimai{#if state.measurements.length}<small>{state.measurements.length}</small>{/if}</summary>
  <div class="bar"><button type="button" aria-pressed={measure} disabled={!hoists.length} on:click={()=>{measure=!measure;modelMeasure=false;resetMeasure();}}>Matuoti tarp keltuvų</button>
   <button type="button" aria-pressed={modelMeasure} disabled={!hasNativePoints} on:click={()=>{modelMeasure=!modelMeasure;measure=false;resetMeasure();}}>Matuoti modelio taškus</button>
+  <button type="button" title="Ctrl+Z / ⌘Z" aria-keyshortcuts="Control+Z Meta+Z" disabled={!measureHistory.length} on:click={undoModelStep}>Atšaukti</button>
  </div>
  {#if measure&&hoists.length}
   <div class="measure-controls">
-   <label>Nuo<select bind:value={origin}><option value="">Pasirinkite tašką</option>{#each hoists as o}<option value={o.id}>{o.name} · Z {formatVwxMetres(o.position[2])}</option>{/each}</select></label>
+   <label>Nuo<select value={origin} on:change={e=>setOrigin(e.currentTarget.value)}><option value="">Pasirinkite tašką</option>{#each hoists as o}<option value={o.id}>{o.name} · Z {formatVwxMetres(o.position[2])}</option>{/each}</select></label>
    <label>Iki<select bind:value={endpoint}><option value="">Pasirinkite tašką</option>{#each hoists as o}<option value={o.id} disabled={o.id===origin}>{o.name} · Z {formatVwxMetres(o.position[2])}</option>{/each}</select></label>
    <button type="button" disabled={!origin||!endpoint||origin===endpoint} on:click={()=>measurePoint(endpoint)}>Matuoti</button>
-   <button type="button" disabled={!origin} on:click={resetMeasure}>Nauja atkarpų seka</button>
+   <button type="button" disabled={!origin} on:click={finishMeasure}>Nauja atkarpų seka</button>
   </div>
   <small>Taškus galite spragtelėti brėžinyje. Esc užbaigia atkarpų seką.</small>
  {/if}
  {#if modelMeasure}
   <div class="bar"><span>{origin?'Nuo '+(findVwxEndpoint(scene,origin)?.name??''):'Pasirinkite pirmą tašką'}</span>
-   <button type="button" disabled={!origin&&!candidates.length} on:click={resetMeasure}>Nauja atkarpų seka</button></div>
+   <button type="button" disabled={!origin&&!candidates.length} on:click={finishMeasure}>Nauja atkarpų seka</button></div>
   <small>Spragtelėkite keltuvą, priekinį panelės kampą arba modelio linijos viršūnę.</small>
   {#if candidates.length}<div class="ambiguous"><strong>Pasirinkite tašką šioje vietoje</strong>
    {#each candidates as opt (opt.id)}<button type="button" on:click={()=>measurePoint(opt.id)}>{opt.name} · Z {formatVwxMetres(opt.position[2])}</button>{/each}</div>{/if}
@@ -349,7 +386,7 @@
    {@const a=findVwxEndpoint(scene,m.from)}{@const b=findVwxEndpoint(scene,m.to)}
    {#if a&&b}{@const d=vwxDistance(a.position,b.position)}
    <tr><td>{a.name} – {b.name}</td><td>{formatVwxMetres(d.xy)}</td><td>{formatVwxMetres(d.xyz)}</td>
-   <td><button type="button" aria-label={'Trinti '+a.name+' – '+b.name} on:click={()=>update({...state,measurements:state.measurements.filter((_,index)=>index!==i)})}>×</button></td></tr>{/if}
+   <td><button type="button" aria-label={'Trinti '+a.name+' – '+b.name} on:click={()=>removeMeasurement(i)}>×</button></td></tr>{/if}
   {/each}
   </tbody></table></div>
  {/if}

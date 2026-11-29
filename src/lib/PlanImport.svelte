@@ -1,10 +1,11 @@
 <script lang="ts">
  import {drawAnnotations,type DrawingAnnotations} from './plan-annotations';
  import DrawingViewport from './DrawingViewport.svelte';
+ import {isMeasurementUndo,rememberMeasurement} from './measurement-undo';
  import VwxDrawingView from './VwxDrawing.svelte';
  import type {VwxDrawing} from './drawing-project';
  import {initialVwxView,visibleVwxScene,type VwxViewSettings} from './vwx-view';
- import {annotatedImageSheet,composeDrawingSheets,rasterizeRigPlan,screenTable,type DrawingSheet} from './drawing-sheets';
+ import {annotatedImageSheet,composeDrawingSheets,rasterizeRigPlan,type DrawingSheet} from './drawing-sheets';
  import {drawingFields as exportFields,screenFieldValues,withAssignedScreens,exportScreenTable} from './vwx-drawing-export';
  import {drawVwxFront} from './vwx-front-export';
  import type {VwxScene} from './vwx-types';
@@ -60,7 +61,8 @@
  let rows=draft.rows,marks=draft.marks,active=draft.active,status='',deleteMode=false;
  let rigAxes:RigAxis[]=draft.rigAxes??[],rigColors:RigColors=draft.rigColors??{blue:true,red:true};
  let activeAxisId=rigAxes[0]?.id??'';
- let rigTool:'idle'|'place'|'lane'|'points'='idle';
+ type RigTool='idle'|'place'|'lane'|'points';
+ let rigTool:RigTool='idle';
  let newOrientation:RigAxis['orientation']|undefined;
  let resumeDatum=false;
  $: activeAxis=rigAxes.find(a=>a.id===activeAxisId);
@@ -73,6 +75,14 @@
  $: ruler=plan?findRuler(plan):undefined;
  $: scaleMatchesRuler=!!(plan&&ruler&&Math.abs(scale*distance(ruler.start,ruler.end,plan)-ruler.metres)<1e-6);
  let completed=draft.completed;
+ type MeasurementEdit=
+  | {kind:'point';point:Point;chain:Point[];completed:Point[][]}
+  | {kind:'scale';reference:Point[];known:typeof known;scale:number;resumeDatum:boolean}
+  | {kind:'axis';axes:RigAxis[];activeId:string;tool:RigTool;orientation:RigAxis['orientation']|undefined};
+ let measurementHistory:MeasurementEdit[]=[];
+ let planEditor:HTMLDivElement;
+ let lastInteractionInPlan=false;
+ $: canUndoMeasurement=!!measurementHistory.length||(mode==='measure'&&(chain.length>0||completed.length>0));
  let disposed=false,lastPublished:string|undefined;
  let pdfChoice:{name:string;count:number;finish:(pages:number[]|null)=>void}|undefined;
  let pageInput='',pageError='',importProgress='';
@@ -95,6 +105,10 @@
   if(mode==='datum'&&rigTool!=='idle'){rigTool='idle';newOrientation=undefined;return true;}
   if(mode!=='measure')return false;
   if(chain.length>=2)completed=[...completed,chain];
+  if(chain.length===1){
+   // Esc discards a lone start point. It should not use the next Undo.
+   measurementHistory=measurementHistory.filter(edit=>edit.kind!=='point'||edit.point!==chain[0]);
+  }
   if(chain.length)chain=[];
   hover=undefined;
   return true;
@@ -221,15 +235,61 @@
  function updateModifier(event:KeyboardEvent){
   if(event.key==='Shift')shiftHeld=event.shiftKey;
  }
+ function trackPlanFocus(event:Event){
+  lastInteractionInPlan=event.target instanceof Node&&!!planEditor?.contains(event.target);
+ }
+ function planKeydown(event:KeyboardEvent){
+  updateModifier(event);
+  if(!visible||showModel||frontExpanded||busy||mode==='mark'||!canUndoMeasurement||!isMeasurementUndo(event))return;
+  // Safari and dynamically disabled controls may return focus to the page body.
+  const pageFocus=event.target===document.body&&lastInteractionInPlan;
+  if(!pageFocus&&(!(event.target instanceof Node)||!planEditor?.contains(event.target)))return;
+  event.preventDefault();
+  undoMeasurement();
+ }
+ function rememberScale(){
+  measurementHistory=rememberMeasurement(measurementHistory,{kind:'scale',reference,known,scale,resumeDatum});
+ }
+ function rememberAxis(){
+  measurementHistory=rememberMeasurement(measurementHistory,{kind:'axis',axes:rigAxes,activeId:activeAxisId,tool:rigTool,orientation:newOrientation});
+ }
+ function undoMeasurement(){
+  const edit=measurementHistory.at(-1);
+  hover=undefined;
+  if(!edit){
+   // Saved drawings can already contain chains when this editing session begins.
+   if(mode==='measure'){
+    if(chain.length)chain=chain.slice(0,-1);
+    else if(completed.length){
+     chain=completed[completed.length-1].slice(0,-1);
+     completed=completed.slice(0,-1);
+    }
+   }
+   return;
+  }
+  measurementHistory=measurementHistory.slice(0,-1);
+  if(edit.kind==='point'){
+   completed=edit.completed;chain=edit.chain;mode='measure';
+  }else if(edit.kind==='scale'){
+   reference=edit.reference;known=edit.known;scale=edit.scale;resumeDatum=edit.resumeDatum;mode='scale';
+  }else{
+   const markKeys=new Set(marks.map(mark=>mark.x+','+mark.y));
+   rigAxes=edit.axes.map(axis=>axis.excluded?.length?{...axis,excluded:axis.excluded.filter(p=>markKeys.has(p.x+','+p.y))}:axis);
+   activeAxisId=edit.activeId;rigTool=edit.tool;newOrientation=edit.orientation;mode='datum';
+  }
+ }
  function pick(raw:Point,lockAxis:boolean){
   if(!plan||mode==='mark')return;
   const p=endpoint(raw,anchor,lockAxis,plan);
   hover=undefined;
   if(anchor&&distance(anchor,p,plan)<1)return;
   if(mode==='scale'){
+   rememberScale();
    reference=reference.length===1?[reference[0],p]:[p];
   }else{
-   chain=[...chain,p];
+   const point={x:p.x,y:p.y};
+   measurementHistory=rememberMeasurement(measurementHistory,{kind:'point',point,chain,completed});
+   chain=[...chain,point];
   }
  }
  function selectRigTool(tool:typeof rigTool){
@@ -242,14 +302,18 @@
   activeAxisId=id;selectRigTool('idle');
  }
  function changeAxis(patch:Partial<RigAxis>){
+  if(!activeAxis||Object.entries(patch).every(([key,value])=>activeAxis?.[key as keyof RigAxis]===value))return;
+  rememberAxis();
   rigAxes=rigAxes.map(axis=>axis.id===activeAxisId?{...axis,...patch}:axis);
  }
  function removeAxis(){
+  if(!activeAxis)return;
+  rememberAxis();
   rigAxes=rigAxes.filter(axis=>axis.id!==activeAxisId);
   selectAxis(rigAxes.at(-1)?.id??'');
  }
  function setAllAxisPoints(all:boolean){
-  if(!activeAxis)return;
+  if(!activeAxis||visibleMarks.every(mark=>onRigAxis(activeAxis!,mark)===all))return;
   const hidden=(activeAxis.excluded??[]).filter(p=>!visibleMarks.some(m=>m.x===p.x&&m.y===p.y));
   changeAxis({excluded:all?hidden:[...hidden,...visibleMarks.map(({x,y})=>({x,y}))]});
  }
@@ -259,6 +323,7 @@
    if(!orientation)return;
    const position=orientation==='vertical'?p.x:p.y;
    if(newOrientation){
+    rememberAxis();
     activeAxisId=crypto.randomUUID();
     rigAxes=[...rigAxes,{id:activeAxisId,orientation,position}];
    }else changeAxis({position});
@@ -285,6 +350,7 @@
   if(!plan||reference.length!==2||!known||known<=0||!Number.isFinite(known))return;
   const pixels=distance(reference[0],reference[1],plan);
   if(pixels<1)return;
+  rememberScale();
   scale=known/pixels;mode=resumeDatum||rigAxes.length?'datum':'measure';resumeDatum=false;
  }
  function usePlanRuler(pic:Picture|undefined){
@@ -296,7 +362,7 @@
   scale=match.metres/distance(match.start,match.end,pic);
   if(mode!=='datum')mode='measure';
  }
- function resetMeasure(){reference=[];completed=[];chain=[];hover=undefined;scale=0;known=undefined;mode='mark';deleteMode=false;rigAxes=[];activeAxisId='';rigTool='idle';newOrientation=undefined;resumeDatum=false;}
+ function resetMeasure(){measurementHistory=[];reference=[];completed=[];chain=[];hover=undefined;scale=0;known=undefined;mode='mark';deleteMode=false;rigAxes=[];activeAxisId='';rigTool='idle';newOrientation=undefined;resumeDatum=false;}
  // The front view and the rigging plan can have different scales.
  type FrontAnalysis={regions:ScreenRegion[];width:number;height:number;metresPerPixel?:number};
  const frontCache=new WeakMap<HTMLImageElement,FrontAnalysis>();
@@ -680,42 +746,6 @@
   }
   return info?.[field]??'';
  }
- async function exportScreenList(){
-  try{
-   if(nativePlan&&exportScene){
-    const {entries}=modelView.getExportScreens(exportScene.panels,selectedFields);
-    const svg=await modelView.getRigPlanSvg();
-    const {headings,rows:entriesWithFields}=exportScreenTable(withAssignedScreens(entries,screens,visibleOwnerIds(svg),selectedFields),selectedFields,true);
-    if(!entriesWithFields.length)throw Error('Pasirinktame plane nėra ekranų.');
-    await downloadImage(screenTable(headings,entriesWithFields),'Ekranų informacija',exportFormat);
-    return;
-   }
-   const fields=exportFields.filter(f=>selectedFields.includes(f.key));
-   const entries=rows.map(row=>{
-    const info=rowInfo.get(row.id);
-    return [screenName(row),info?.inventory||info?.screen?.panel.name||row.model||'—',...fields.map(f=>exportValue(row,f.key)||'—')];
-   });
-   if(!entries.length)return;
-   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
-   if(!ctx)throw Error();
-   ctx.font='24px sans-serif';
-   const headings=['Pavadinimas','Modelis',...fields.map(f=>f.label)];
-   const widths=headings.map((heading,i)=>Math.ceil(Math.min(1300,Math.max(ctx.measureText(heading).width,...entries.map(e=>ctx.measureText(e[i]).width)))));
-   const offsets:number[]=[];let tableWidth=32;
-   for(const width of widths){offsets.push(tableWidth);tableWidth+=width+32;}
-   canvas.width=tableWidth;canvas.height=106+entries.length*50;
-   ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);
-   ctx.fillStyle='#17252e';ctx.font='bold 28px sans-serif';ctx.fillText('Ekranų informacija',32,46);
-   ctx.font='bold 18px sans-serif';headings.forEach((s,i)=>ctx.fillText(s,offsets[i],84,widths[i]));
-   ctx.font='24px sans-serif';
-   entries.forEach((entry,i)=>{
-    const y=96+i*50;
-    ctx.fillStyle=i%2?'#fff':'#edf2f5';ctx.fillRect(0,y,canvas.width,50);
-    ctx.fillStyle='#17252e';entry.forEach((s,col)=>ctx.fillText(s,offsets[col],y+34,widths[col]));
-   });
-   await downloadImage(canvas,'Ekranų informacija',exportFormat);
-  }catch(e){status=(e instanceof Error&&e.message)||'Nepavyko eksportuoti ekranų sąrašo.';}
- }
  function renderView(ctx:CanvasRenderingContext2D,pic:Picture,view:'front'|'plan'){
   const w=pic.img.naturalWidth,h=pic.img.naturalHeight;
   ctx.save();ctx.beginPath();ctx.rect(0,0,w,h);ctx.clip();
@@ -787,7 +817,7 @@
   }catch(e){status=(e instanceof Error&&e.message)||'Nepavyko eksportuoti brėžinio '+format.toUpperCase()+' formatu.';}
  }
 </script>
-<svelte:window on:keydown={updateModifier} on:keyup={updateModifier} on:blur={()=>{shiftHeld=false;hover=undefined;}}/>
+<svelte:window on:keydown={planKeydown} on:keyup={updateModifier} on:pointerdown|capture={trackPlanFocus} on:focusin={trackPlanFocus} on:blur={()=>{shiftHeld=false;hover=undefined;}}/>
 {#snippet screenInformation()}
  <details class="import-settings" bind:open={infoOpen}>
  <summary>Ekranų informacija ({rows.length})</summary>
@@ -844,6 +874,7 @@
  <button class:current={mode==='datum'} data-rig-mode on:click={()=>{selectRigTool('idle');deleteMode=false;}}>Matmenys nuo ašies</button>
  <button class:current={mode==='scale'} on:click={()=>{if(mode!=='scale')resumeDatum=mode==='datum';mode='scale';deleteMode=false;}}>Nustatyti mastelį</button>
  <button disabled={!scale} class:current={mode==='measure'} on:click={()=>{mode='measure';deleteMode=false;}}>Matuoti atstumus</button>
+ {#if mode!=='mark'}<button type="button" data-measure-undo disabled={!canUndoMeasurement} title="Atšaukti paskutinį matavimo veiksmą (Ctrl+Z / ⌘Z)" on:click={undoMeasurement}>Atšaukti</button>{/if}
  {#if scaleMatchesRuler&&ruler}<small class="ruler-reading">Atpažinta liniuotė · 0–{fmt(ruler.metres)} m</small>
  {:else if !scale&&mode!=='scale'&&mode!=='datum'}<small>Liniuotė neatpažinta. Pasirinkite „Nustatyti mastelį“.</small>{/if}</div>
  {#if mode==='datum'}
@@ -854,12 +885,12 @@
  {#if rows.some(r=>screenWidth(r)>0)}
  <label>Naudoti ekrano plotį<select value="" on:change={e=>{
   const row=rows.find(r=>r.id===e.currentTarget.value);
-  if(row){known=screenWidth(row);reference=[];status='Plane pažymėkite abu ekrano „'+screenName(row)+'“ pločio galus.';}
+  if(row){rememberScale();known=screenWidth(row);reference=[];status='Plane pažymėkite abu ekrano „'+screenName(row)+'“ pločio galus.';}
   e.currentTarget.value='';
  }}><option value="">Pasirinkite ekraną</option>{#each rows as r}{#if screenWidth(r)>0}<option value={r.id}>{screenName(r)} · {metres.format(screenWidth(r))} m</option>{/if}{/each}</select></label>{/if}
  <label>Žinomas atstumas, m<input type="number" min="0" step="any" bind:value={known}/></label><button disabled={reference.length!==2||!known||known<=0} on:click={calibrate}>Taikyti mastelį</button></div>{/if}
  {#if mode==='measure'}<div class="controls"><strong>Matavimas {groupName(completed.length)}</strong><span>Pažymėkite {groupName(completed.length)}{chain.length+1}.</span>
- {#if fullscreen&&plan&&chain.length>=2}<span>{groupName(completed.length)}{chain.length-1}–{groupName(completed.length)}{chain.length} · {fmt(distance(chain[chain.length-2],chain[chain.length-1],plan)*scale)} m</span>{/if}<button disabled={!chain.length} on:click={()=>chain=chain.slice(0,-1)}>Atšaukti tašką</button><button disabled={!chain.length} on:click={finishMeasurement}>Naujas matavimas</button></div>{/if}
+ {#if fullscreen&&plan&&chain.length>=2}<span>{groupName(completed.length)}{chain.length-1}–{groupName(completed.length)}{chain.length} · {fmt(distance(chain[chain.length-2],chain[chain.length-1],plan)*scale)} m</span>{/if}<button disabled={!chain.length} on:click={finishMeasurement}>Naujas matavimas</button></div>{/if}
  {#if mode==='mark'}<div class="controls">
  {#if deleteMode}<small>Spustelėkite tašką, kurį norite pašalinti.</small>
  {:else if fullscreen}{@render screenPicker()}{:else}<small>Spustelėkite plane, kad pridėtumėte tašką. Pasirinkę ekraną, galite jam priskirti taškus.</small>{/if}
@@ -923,6 +954,7 @@
  {@render screenInformation()}
  {/if}
  {#if plan}
+ <div class="plan-editor" bind:this={planEditor}>
  <div class="controls picture-heading"><h3>Planas iš viršaus</h3>
  <button aria-expanded={showPlan} on:click={()=>showPlan=!showPlan}>{showPlan?'Slėpti vaizdą':'Rodyti vaizdą'}</button>
  </div>
@@ -987,6 +1019,7 @@
  <button disabled={!rows.some(r=>r.include)} on:click={()=>commit('mounting')}>Patvirtinti ir perkelti į kabinimą</button>
  </div>
  </div></details>
+ </div>
  {#if !front}{@render screenInformation()}{/if}
  {/if}
  </section>
@@ -999,6 +1032,7 @@
    {#if canExportFront}Priekis – {front?'įkeltas vaizdas':'VWX'}{/if}{#if canExportFront&&canExportPlan} · {/if}{#if canExportPlan}Viršus – {nativePlan?'VWX':'įkeltas vaizdas'}{/if}
   </small>{/if}</summary>
   <div class="settings-body">
+   <label>Formatas <select bind:value={exportFormat}><option value="png">PNG</option><option value="jpg">JPG</option></select></label>
   {#if currentModel&&plan}
    <label>Eksportuojamas planas iš viršaus <select bind:value={exportPlanSource}><option value="vwx">VWX modelis · {currentModel.name}</option><option value="image">Įkeltas planas · {plan.name}</option></select></label>
   {/if}
@@ -1013,17 +1047,16 @@
   </div>
   </details>
   <div class="controls export-actions">
-   <label>Formatas <select bind:value={exportFormat}><option value="png">PNG</option><option value="jpg">JPG</option></select></label>
-   {#if canExportFront}<button on:click={()=>exportDrawing('front',exportFormat)}>Eksportuoti vaizdą iš priekio</button>{/if}
-   {#if canExportPlan}<button on:click={()=>exportDrawing('plan',exportFormat)}>Eksportuoti planą iš viršaus</button>{/if}
+   {#if canExportFront}<button on:click={()=>exportDrawing('front',exportFormat)}>Vaizdas iš priekio</button>{/if}
+   {#if canExportPlan}<button on:click={()=>exportDrawing('plan',exportFormat)}>Planas iš viršaus</button>{/if}
    {#if canExportFront&&canExportPlan}<button on:click={()=>exportDrawing('both',exportFormat)}>Abu viename lape</button>{/if}
-   <button class="list-export" disabled={nativePlan?!exportScene:!rows.length} on:click={exportScreenList}>Ekranų sąrašas</button>
   </div>
  </section>
  {/if}
  {#if status}<p role="status">{status}</p>{/if}
 </section>
 <style>
+ .plan-editor{min-width:0;display:grid;gap:.75rem}
  .drawing-source{display:flex;gap:2px;flex-wrap:wrap;justify-self:start;padding:3px;border:1px solid #394957;border-radius:7px}
  .drawing-source button{padding:.4rem .75rem;background:transparent;color:#c0cfda;border:0;border-radius:4px;cursor:pointer}
  .drawing-source button[aria-pressed=true]{background:#2f474a;color:#e1fff9}
@@ -1047,10 +1080,8 @@
  .mounting-transfer{padding-top:.7rem;border-top:1px solid #344251}
  .export-panel{display:grid;gap:.65rem}.export-panel h3{margin:0}
  .export-panel fieldset{border:0;margin:0;padding:0;min-width:0}.export-panel legend{font-weight:600;padding:0;margin-bottom:.35rem}
- .export-options{display:flex;gap:.5rem 1rem;flex-wrap:wrap}.export-options label,.controls.export-actions label{display:flex;align-items:center;gap:.4rem}
+ .export-options{display:flex;gap:.5rem 1rem;flex-wrap:wrap}.export-options label{display:flex;align-items:center;gap:.4rem}
  .export-options input{width:1rem;height:1rem;margin:0;accent-color:#72dece}.export-actions{padding-top:.65rem;border-top:1px solid #344251}
- .export-actions .list-export{margin-inline-start:auto}
- @media(max-width:700px){.export-actions .list-export{margin-inline-start:0}}
  .info-row{display:grid;gap:.5rem;padding:.5rem 0 .75rem;border-bottom:1px solid #344251}.info-row input[aria-invalid=true]{border-color:#e9a070}
  .reading{display:grid;gap:.25rem;font-size:.85em;color:#c0cedb}.reading strong{color:#edf3f8;font-variant-numeric:tabular-nums}
 

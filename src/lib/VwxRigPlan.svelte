@@ -8,6 +8,7 @@
  import type {Screen} from './project';
  import type {RigManualPoint} from './vwx-view';
  import {vwxRigDatumLayouts, type VwxRigAxis} from './vwx-rig-datum';
+ import {rememberMeasurement} from './measurement-undo';
  import VwxRigDatum from './VwxRigDatum.svelte';
  import RigOverlay from './RigOverlay.svelte';
  import VwxRigSymbol from './VwxRigSymbol.svelte';
@@ -32,6 +33,11 @@
  type Mode='measure'|'datum'|'mark';
  let mode:Mode='measure', axis:RigAxis='direct', snap=true;
  let camera:RigCamera=fitRigPlan([]);
+ type MeasurementEdit=
+  | {kind:'start'; id:string}
+  | {kind:'chain'; items:RigPlanMeasurement[]; origin?:RigXY; chainId?:string; axis:RigAxis}
+  | {kind:'datum'; items:VwxRigAxis[]; selected:string};
+ let history:MeasurementEdit[]=[];
  let chainId:string|undefined;
  let pointerSheet:RigXY|undefined;
  let baseScale=.05;
@@ -85,21 +91,45 @@
   for(let n=index+1;n>0;n=Math.floor((n-1)/26)) name=String.fromCharCode(65+(n-1)%26)+name;
   return name;
  }
- function finish(){origin=undefined;cursor=undefined;chainId=undefined;pointerSheet=undefined;}
+ function finish(){
+  const last=history.at(-1);
+  if(last?.kind==='start'&&last.id===chainId)history=history.slice(0,-1);
+  origin=undefined;cursor=undefined;chainId=undefined;pointerSheet=undefined;
+ }
  export function finishEditing(){
   if(mode==='measure'&&origin){finish();return true;}
   if(mode==='datum')return datumControls?.finish()??false;
   return false;
  }
  function selectMode(next:Mode){if(next!==mode){finishEditing();finish();mode=next;}}
- function undoPoint(){
-  if(!chainId)return;
-  const last=measurements.findLastIndex(m=>m.chainId===chainId);
-  if(last<0){finish();return;}
-  origin=measurements[last].from;cursor=origin;
-  onchange(measurements.filter((_,i)=>i!==last));
+ function rememberChain(){
+  history=rememberMeasurement(history,{kind:'chain',items:measurements,origin,chainId,axis});
+ }
+ function changeAxes(items:VwxRigAxis[],selected:string){
+  history=rememberMeasurement(history,{kind:'datum',items:axes,selected});
+  onaxeschange(items);
+ }
+ export function undoMeasurement():boolean{
+  const step=history.at(-1);
+  if(!step||mode==='mark')return false;
+  history=history.slice(0,-1);
+  pointerSheet=undefined;
+  if(step.kind==='start'){
+   finish();
+  }else if(step.kind==='chain'){
+   selectMode('measure');
+   origin=step.origin;cursor=origin;chainId=step.chainId;axis=step.axis;
+   if(measurements!==step.items)onchange(step.items);
+  }else{
+   selectMode('datum');
+   onaxeschange(step.items);
+   datumControls?.selectAxis(step.selected);
+  }
+  return true;
  }
  function removeSegment(index:number){
+  selectMode('measure');
+  rememberChain();
   const id=measurements[index].chainId;
   const splitId=crypto.randomUUID();
   if(id===chainId)finish();
@@ -180,11 +210,14 @@
   if(mode==='measure')place(endpoint);
  }
  function place(endpoint:RigXY){
-  chainId??=crypto.randomUUID();
-  if (origin) {
-   const next={from:origin,to:endpoint,axis,chainId};
-   if (rigDistance(next)<.01) return;
-   onchange([...measurements,next]);
+  if(!origin){
+   chainId=crypto.randomUUID();
+   history=rememberMeasurement(history,{kind:'start',id:chainId});
+  }else{
+   const segment={from:origin,to:endpoint,axis,chainId};
+   if(rigDistance(segment)<.01)return;
+   rememberChain();
+   onchange([...measurements,segment]);
   }
   origin=endpoint;cursor=endpoint;
  }
@@ -216,6 +249,7 @@
   <button type="button" aria-pressed={mode==='mark'} on:click={()=>selectMode('mark')}>Kabinimo taškai</button>
   <button type="button" aria-pressed={mode==='datum'} on:click={()=>selectMode('datum')}>Matmenys nuo ašies</button>
   <button type="button" aria-pressed={mode==='measure'} on:click={()=>selectMode('measure')}>Matuoti</button>
+  {#if mode!=='mark'}<button type="button" disabled={!history.length} aria-keyshortcuts="Control+Z Meta+Z" title="Atšaukti (Ctrl+Z / ⌘Z)" on:click={undoMeasurement}>Atšaukti</button>{/if}
   <button type="button" class="hide-plan" aria-expanded={sheetVisible} on:click={()=>sheetVisible=!sheetVisible}>{sheetVisible?'Slėpti planą':'Rodyti planą'}</button>
  </div>
  <div class="tools" hidden={!sheetVisible}>
@@ -226,13 +260,12 @@
   {/if}
   {#if mode==='measure'}<label>Matmuo <select bind:value={axis}>{#each buttons as opt}<option value={opt.id}>{opt.label}</option>{/each}</select></label>
    <span>Matavimas {activeName} · {activeName}{nextPoint}</span>
-   <button type="button" disabled={!origin} on:click={undoPoint}>Atšaukti tašką</button>
    <button type="button" disabled={!origin} on:click={finish}>Naujas matavimas (Esc)</button>
   {/if}
   <label><input type="checkbox" bind:checked={snap}/> Prilipti prie geometrijos</label>
   {#if mode==='measure'}<small>Shift – tiesi linija</small>{/if}
  </div>
- <VwxRigDatum bind:this={datumControls} enabled={sheetVisible&&mode==='datum'} {axes} {marks} onchange={onaxeschange} bind:excludedIds={excludedDatumIds}/>
+ <VwxRigDatum bind:this={datumControls} enabled={sheetVisible&&mode==='datum'} {axes} {marks} onchange={changeAxes} bind:excludedIds={excludedDatumIds}/>
  <!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions (This drawing editor is keyboard-operable with arrows, Enter, Escape and zoom keys.) -->
  <div hidden={!sheetVisible} class="sheet" class:dragging={drag?.panning} tabindex="0" role="application" aria-label="Kabinimo planas iš viršaus. Matmenį žymėkite pele arba rodyklėmis ir Enter. Esc baigia matavimą."
   on:pointerdown={down} on:pointermove={move} on:pointerup={up} on:pointercancel={()=>drag=undefined}

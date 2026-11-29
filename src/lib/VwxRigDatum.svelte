@@ -6,7 +6,7 @@
  export let enabled:boolean;
  export let axes:VwxRigAxis[];
  export let marks:{id:string;p:RigXY;caption:string}[];
- export let onchange:(axes:VwxRigAxis[])=>void;
+ export let onchange:(axes:VwxRigAxis[],previousSelection:string)=>void;
  export let excludedIds:string[]=[];
 
  type Tool='idle'|'place'|'lane'|'points';
@@ -31,20 +31,22 @@
   setTool('place');
   newOrientation=orientation;
  }
- function selectAxis(id:string){
+ export function selectAxis(id:string){
   activeId=id;
   finish();
  }
  function update(axis:VwxRigAxis){
-  onchange(axes.map(existing=>existing.id===axis.id?axis:existing));
+  onchange(axes.map(existing=>existing.id===axis.id?axis:existing),activeId);
  }
  function removeAxis(){
   const next=axes.filter(axis=>axis.id!==activeId);
+  onchange(next,activeId);
   selectAxis(next.at(-1)?.id??'');
-  onchange(next);
  }
  function setAll(include:boolean){
-  if(active)update(selectRigDatumPoints(active,marks,include));
+  if(!active)return;
+  const excluded=new Set(active.excludedIds);
+  if(marks.some(mark=>excluded.has(mark.id)===include))update(selectRigDatumPoints(active,marks,include));
  }
 
  // Both mouse and keyboard placement reach this entry point with a native model position.
@@ -56,12 +58,13 @@
    const position=rigDatumPosition(orientation,point);
    if(newOrientation){
     const id=crypto.randomUUID();
+    onchange([...axes,{id,orientation,position}],activeId);
     activeId=id;
-    onchange([...axes,{id,orientation,position}]);
-   }else if(active)update({...active,position});
+   }else if(active&&position!==active.position)update({...active,position});
    finish();
   }else if(tool==='lane'&&active){
-   update({...active,lane:active.orientation==='vertical'?point.y:point.x});
+   const lane=active.orientation==='vertical'?point.y:point.x;
+   if(lane!==active.lane)update({...active,lane});
    finish();
   }else if(tool==='points'&&active&&markId){
    const mark=marks.find(m=>m.id===markId);
