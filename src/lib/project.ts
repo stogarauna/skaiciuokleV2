@@ -1,3 +1,4 @@
+import {validMapSettings,validScreenMap,type MapSettings,type ScreenMap} from './map-layout.ts';
 import {validBridle,type Bridle} from './bridle.ts';
 import {validPlan,type Plan} from './transport.ts';
 import {validateMounting,equipmentKeys,type Mounting,type EquipmentWeights} from './mounting.ts';
@@ -11,8 +12,8 @@ export interface Panel {
  name:string; resX:number; resY:number; widthM:number; heightM:number; depthM?:number|null; frameHalfKg?:number|null; frame1Kg?:number|null;
  power:number|null; weightKg:number|null; [key:string]:unknown;
 }
-export interface Screen { id:string; name:string; panel:Panel; cols:number; rows:number; removed:string[]; mixed?:MixedPanels; vwxSource?:{layerId:string;wallIds:string[];folded?:boolean}; x:number; y:number; curvature?:{angleDeg:number}; mounting?:Mounting; signal?:SignalSettings; powerRouting?:PowerSettings }
-export interface Project { version:1; name:string; screens:Screen[]; equipmentWeights?:EquipmentWeights; fohDiagram?:FohDiagram; transport?:Plan; bridle?:Bridle; drawings?:DrawingProject }
+export interface Screen { pixelMap?:ScreenMap; id:string; name:string; panel:Panel; cols:number; rows:number; removed:string[]; mixed?:MixedPanels; vwxSource?:{layerId:string;wallIds:string[];folded?:boolean}; x:number; y:number; curvature?:{angleDeg:number}; mounting?:Mounting; signal?:SignalSettings; powerRouting?:PowerSettings }
+export interface Project { pixelMap?:MapSettings; version:1; name:string; screens:Screen[]; equipmentWeights?:EquipmentWeights; fohDiagram?:FohDiagram; transport?:Plan; bridle?:Bridle; drawings?:DrawingProject }
 export const uid=()=>globalThis.crypto.randomUUID();
 export function makeScreen(panel:Panel,index=0):Screen { return {id:uid(),name:index===0?'Pagrindinis ekranas':`Ekranas ${index+1}`,panel:structuredClone(panel),cols:8,rows:5,removed:[],x:index*5,y:0}; }
 export function stats(s:Screen){
@@ -49,6 +50,7 @@ export function parseProject(value:unknown,catalog:Panel[]=[]):Project {
  if(p.bridle!==undefined&&!validBridle(p.bridle))throw Error('Netinkami bridle duomenys.');
  if(p.transport!==undefined&&!validPlan(p.transport))throw Error('Netinkamas pakrovimo planas.');
  if(p.drawings!==undefined&&!validDrawings(p.drawings))throw Error('Netinkami brėžinių duomenys.');
+ if(p.pixelMap!==undefined&&!validMapSettings(p.pixelMap))throw Error('Netinkamos „Pixel Map“ išvesties parinktys.');
  const ids=new Set<string>();
  for(const s of p.screens){
  if(!s||typeof s.id!=='string'||ids.has(s.id)||typeof s.name!=='string'||!s.panel||!Array.isArray(s.removed))throw Error('Netinkami ekrano duomenys.');ids.add(s.id);
@@ -63,6 +65,7 @@ export function parseProject(value:unknown,catalog:Panel[]=[]):Project {
    ||!src.wallIds.every(id=>typeof id==='string'&&!!id)||new Set(src.wallIds).size!==src.wallIds.length
    ||(src.folded!==undefined&&typeof src.folded!=='boolean'))throw Error('Netinkamos VWX ekrano sekcijos.');
  }
+ if(s.pixelMap!==undefined&&!validScreenMap(s.pixelMap))throw Error('Netinkama ekrano „Pixel Map“ vieta arba spalva.');
  if(!validPanel(s.panel))throw Error('Netinkama panelio specifikacija.');
  if(!validMixed(s,validPanel))throw Error('Netinkamas mišrių panelių išdėstymas.');
  const issue=angleIssue(s);if(issue)throw Error(issue);

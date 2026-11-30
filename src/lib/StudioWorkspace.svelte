@@ -1,4 +1,6 @@
 <script lang="ts">
+ import ProjectPixelMap from '$lib/ProjectPixelMap.svelte';
+ import {mapColor} from '$lib/map-layout';
  import {stageboxPlan} from '$lib/stagebox';
  import PanelSpecs from '$lib/PanelSpecs.svelte';
  import ScreenGrid from '$lib/ScreenGrid.svelte';
@@ -37,7 +39,7 @@
  let failedRestore:Project|undefined;
  let clearedProject:Project|undefined;
  const viewTabs=[{id:'screen',label:'Ekranas'},{id:'project',label:'Projektas'}] as const;
- const workTabs=[{id:'mounting',label:'Kabinimas'},{id:'geometry',label:'Lenkimas'},{id:'signal',label:'Komutacija'},{id:'power',label:'Maitinimas'},{id:'importPlan',label:'Brėžiniai'}] as const;
+ const workTabs=[{id:'mounting',label:'Kabinimas'},{id:'geometry',label:'Lenkimas'},{id:'signal',label:'Komutacija'},{id:'power',label:'Maitinimas'},{id:'importPlan',label:'Brėžiniai'},{id:'pixelMap',label:'Pixel Map'}] as const;
  type BaseView=(typeof viewTabs)[number]['id'];
  type WorkTab=(typeof workTabs)[number]['id'];
  type WorkspaceMode=BaseView|WorkTab;
@@ -57,7 +59,7 @@
  }
  const modeTitles:Record<WorkspaceMode,string>={
   screen:'Ekrano išklotinė',project:'Projekto vaizdas',signal:'Signalo komutacija',
-  power:'Maitinimo komutacija',geometry:'Forma ir lenkimas',mounting:'Montavimas ir svoris',importPlan:'Brėžiniai'
+  power:'Maitinimo komutacija',geometry:'Forma ir lenkimas',mounting:'Montavimas ir svoris',importPlan:'Brėžiniai',pixelMap:'Pixel Map'
  };
  let mode:WorkspaceMode='screen';let tool:'select'|'edit'|'size'='select';let numbers=true;let dimensions=true;let zoom=100;
  $: showRoutingModel=(mode==='signal'||mode==='power')&&sectionOverview(mode,sectionViews,baseView);
@@ -317,7 +319,7 @@
   const {width,height}=pixelMapDimensions(target);
   pixelMapBusy=true;
   try{
-   const {blob,filename}=await createPixelMap(target,format);
+   const {blob,filename}=await createPixelMap(target,format,project.pixelMap?.style,mapColor(target,project.screens.indexOf(target)));
    download(blob,filename);
   }catch{
    message=`Nepavyko eksportuoti ${width} × ${height} px pikselių žemėlapio ${format.toUpperCase()} formatu.`;
@@ -432,6 +434,8 @@
       {/if}
      {/key}
     </div>
+   {:else if mode==='pixelMap'}
+    <ProjectPixelMap {project} selected={screen.id} onselect={id=>selected=id} onchange={next=>{checkpoint();project=next;}} {download}/>
    {:else if mode==='geometry'}
     {#key screen.id}<Geometry {screen} screens={project.screens} projectName={project.name} overview={sectionOverview('geometry',sectionViews,baseView)} ontoggle={()=>toggleSection('geometry')} {catalog} onchange={angle=>update({curvature:{angleDeg:angle}})} />{/key}
    {:else if mode==='mounting'}

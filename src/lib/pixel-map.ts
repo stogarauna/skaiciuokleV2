@@ -1,92 +1,172 @@
 import type {Screen} from './project.ts';
 import {cabinetPositions} from './mixed-panels.ts';
+import {defaultMap,mapColor,pixelMapDimensions,type Box,type MapItem,type MapSettings,type MapStyle} from './map-layout.ts';
 
+export {pixelMapDimensions};
 export type PixelMapFormat = 'png' | 'jpg';
+export type MapView = 'output' | 'scene';
+const metres=new Intl.NumberFormat('lt-LT',{maximumFractionDigits:2});
+const m=(n:number)=>metres.format(n);
+const ui='Arial, sans-serif',mono='Consolas, "Liberation Mono", monospace';
 
-export function pixelMapDimensions(screen: Screen) {
- return {width: screen.cols * screen.panel.resX, height: screen.rows * screen.panel.resY};
+function tint(color:string,factor:number) {
+ const n=parseInt(color.slice(1),16);
+ return `rgb(${Math.round((n>>16)*factor)},${Math.round(((n>>8)&255)*factor)},${Math.round((n&255)*factor)})`;
 }
 
-function drawPixelMap(ctx: CanvasRenderingContext2D, screen: Screen, width: number, height: number) {
- const {resX, resY} = screen.panel;
- const cellSize = Math.min(resX, resY);
- const cabinets = cabinetPositions(screen);
- const grid = cellSize >= 3 ? Math.max(1, Math.round(cellSize / 50)) : 0;
-
- ctx.fillStyle = '#000';
- ctx.fillRect(0, 0, width, height);
- // The grid also covers empty slots. Paint each wide cabinet over its centre
- // seam, so the test pattern shows only physical cabinet boundaries.
- if (grid) {
-  ctx.fillStyle = '#fff';
-  for (let x = 0; x < width; x += resX) ctx.fillRect(x, 0, grid, height);
-  for (let y = 0; y < height; y += resY) ctx.fillRect(0, y, width, grid);
-  ctx.fillRect(width - grid, 0, grid, height);
-  ctx.fillRect(0, height - grid, width, grid);
+// Keep identification labels on a continuous area of installed cabinets, including L-shaped walls.
+function labelArea(s:Screen):Box {
+ if(!s.removed.length)return {x:0,y:0,width:s.cols,height:s.rows};
+ const removed=new Set(s.removed),heights=Array<number>(s.cols).fill(0);
+ let best={x:0,y:0,width:0,height:0};
+ for(let r=0;r<s.rows;r++){
+  for(let c=0;c<s.cols;c++)heights[c]=removed.has(c+','+r)?0:heights[c]+1;
+  const stack:number[]=[];
+  for(let c=0;c<=s.cols;c++){
+   const h=c===s.cols?0:heights[c];
+   while(stack.length && heights[stack[stack.length-1]]>h){
+    const height=heights[stack.pop()!],x=stack.length?stack[stack.length-1]+1:0;
+    if((c-x)*height>best.width*best.height)best={x,y:r-height+1,width:c-x,height};
+   }
+   stack.push(c);
+  }
  }
- let previousRow=-1, joinedInRow=0;
- for (const {c,r,span,panel} of cabinets) {
-  if (r !== previousRow) joinedInRow=0;
-  const x=c*resX, y=r*resY;
-  const rightBorder=c+span===screen.cols?grid:0;
-  const bottomBorder=r+1===screen.rows?grid:0;
-  ctx.fillStyle=(r+c-joinedInRow)%2===0?'#3b06f4':'#bc5928';
-  ctx.fillRect(x+grid,y+grid,panel.resX-grid-rightBorder,panel.resY-grid-bottomBorder);
-  joinedInRow+=span-1;
-  previousRow=r;
- }
-
- const shortSide = Math.min(width, height);
- if (shortSide < 16) return;
- ctx.strokeStyle = '#fff';
- ctx.lineWidth = Math.max(1, Math.round(cellSize / 100));
+ return best;
+}
+function badge(ctx:CanvasRenderingContext2D,text:string,x:number,y:number,font:number,maxWidth:number,
+ align:'left'|'center',light=false,bold=false) {
+ if(maxWidth<2||font<=0)return;
+ ctx.font=`${bold?'bold ':''}${font}px ${bold?ui:mono}`;
+ const pad=font*.38,w=Math.min(maxWidth,ctx.measureText(text).width+2*pad),h=font*1.35;
+ const left=align==='center'?x-w/2:x;
+ ctx.fillStyle=light?'#f4f7f8':'#101920';ctx.fillRect(left,y,w,h);
+ ctx.fillStyle=light?'#101920':'#f4f7f8';ctx.textAlign='center';ctx.textBaseline='middle';
+ ctx.fillText(text,left+w/2,y+h*.52,Math.max(1,w-2*pad));
+}
+function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,scene:boolean) {
+ const {screen:s,width:w,height:h,color}=item;
+ const cw=w/s.cols,ch=h/s.rows,unit=Math.min(cw,ch);
+ const cabinets=cabinetPositions(s);
+ if(!cabinets.length)return;
+ const test=style==='test'&&!scene;
+ ctx.save();ctx.translate(item.x,item.y);
+ // Keep holes black in the output map and transparent in the stage composition.
  ctx.beginPath();
- ctx.moveTo(0.5, 0.5);
- ctx.lineTo(width - 0.5, height - 0.5);
- ctx.moveTo(width - 0.5, 0.5);
- ctx.lineTo(0.5, height - 0.5);
- ctx.stroke();
- ctx.beginPath();
- ctx.arc(width / 2, height / 2, shortSide / 4, 0, 2 * Math.PI);
- ctx.stroke();
-
- const fontSize = Math.round(Math.min(72, Math.max(12, cellSize * 0.24), shortSide / 8));
- const padding = Math.max(2, Math.round(fontSize / 4));
- const labelHeight = fontSize + 2 * padding;
- ctx.font = `${fontSize}px Arial, sans-serif`;
- ctx.textBaseline = 'middle';
- function label(text: string, x: number, y: number) {
-  ctx.fillStyle = '#161616';
-  ctx.fillRect(x, y, Math.ceil(ctx.measureText(text).width) + 2 * padding, labelHeight);
-  ctx.fillStyle = '#fff';
-  ctx.fillText(text, x + padding, y + labelHeight / 2);
+ if(!s.removed.length)ctx.rect(0,0,w,h);
+ else for(const cab of cabinets)ctx.rect(cab.c*cw,cab.r*ch,cab.span*cw,ch);
+ ctx.clip();
+ const bright=tint(color,test?1:.43),dark=tint(color,test?.40:.40);
+ const line=Math.min(unit*.14,Math.max(.5,unit*(test?.009:.0045)));
+ let row=-1,joined=0;
+ ctx.fillStyle=test?'#edf6f6':tint(color,.70);
+ ctx.fillRect(0,0,w,h);
+ for(const {c,r,span} of cabinets){
+  if(row!==r){row=r;joined=0;}
+  ctx.fillStyle=(r+c-joined)%2===0?dark:bright;
+  ctx.fillRect(c*cw+line/2,r*ch+line/2,cw*span-line,ch-line);
+  joined+=span-1;
  }
- const resolution = `${width} × ${height} px`;
- const resolutionWidth = Math.ceil(ctx.measureText(resolution).width) + 2 * padding;
- if (ctx.measureText('X 0  Y 0').width + 3 * padding <= width) label('X 0  Y 0', padding, padding);
- if (resolutionWidth <= width) label(resolution, Math.floor((width - resolutionWidth) / 2), Math.floor(height / 2) + padding);
+ ctx.strokeStyle='#e3f6f7';ctx.lineWidth=line;
+ if(test){
+  ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(w,h);ctx.moveTo(w,0);ctx.lineTo(0,h);ctx.stroke();
+  ctx.globalAlpha=.80;
+  for(const ratio of [.19,.33,.48]){
+   ctx.setLineDash(ratio===.33?[line*4,line*4]:[]);
+   ctx.beginPath();ctx.arc(w/2,h/2,Math.min(w,h)*ratio,0,Math.PI*2);ctx.stroke();
+  }
+  ctx.setLineDash([line*5,line*4]);ctx.beginPath();
+  ctx.moveTo(w/2,0);ctx.lineTo(w/2,h);ctx.moveTo(0,h/2);ctx.lineTo(w,h/2);ctx.stroke();ctx.setLineDash([]);
+ }else if(!scene && unit>=32){
+  ctx.fillStyle='rgba(255,255,255,.32)';ctx.font=`${unit*.075}px ${mono}`;ctx.textAlign='left';ctx.textBaseline='top';
+  for(const cab of cabinets)ctx.fillText(`${cab.c+1}·${cab.r+1}`,cab.c*cw+unit*.06,cab.r*ch+unit*.06);
+ }
+ ctx.globalAlpha=1;
+ ctx.strokeStyle='rgba(255,255,255,.75)';ctx.strokeRect(line/2,line/2,w-line,h-line);
+ const area=labelArea(s);
+ const aw=area.width*cw,ah=area.height*ch,ax=area.x*cw,ay=area.y*ch;
+ const cx=ax+aw/2,cy=ay+ah/2;
+ const px=pixelMapDimensions(s),res=`${px.width} × ${px.height} px`;
+ const size=`${m(s.cols*s.panel.widthM)} × ${m(s.rows*s.panel.heightM)} m`;
+ const grid=s.mixed?`${s.cols} × ${s.rows} lang.`:`${s.cols} × ${s.rows} panelių`;
+ const xy=`X ${item.x}   Y ${item.y}`;
+ const title=s.name.trim()||'Ekranas';
+ if(test){
+  const font=Math.min(aw*.12,ah*.105,Math.max(14,Math.min(w,h)*.07));
+  badge(ctx,title,cx,cy-font*1.29,font,aw*.94,'center',true,true);
+  badge(ctx,res,cx,cy+font*.08,font*.65,aw*.94,'center');
+  const corner=Math.min(font*.52,unit*.27),first=cabinets[0];
+  badge(ctx,xy,first.c*cw+line,first.r*ch+line,corner,Math.min(w-first.c*cw,aw)*.98,'left');
+  badge(ctx,`${size}  ·  ${grid}  ·  ${cabinets.length} vnt.`,cx,ay+ah-corner*1.38-line,corner,aw*.96,'center',true);
+ }else{
+  const font=Math.min(aw*.115,ah*.12,Math.max(14,Math.min(w,h)*(scene?.12:.09)));
+  const cardW=Math.min(aw*.94,Math.max(font*10.4,aw*.48)),cardH=Math.min(ah*.88,font*(scene?3.5:5.1));
+  const x=cx-cardW/2,y=cy-cardH/2,pad=font*.40;
+  ctx.fillStyle='rgba(9,20,27,.94)';ctx.fillRect(x,y,cardW,cardH);
+  ctx.textAlign=scene?'center':'left';ctx.textBaseline='middle';
+  const tx=scene?cx:x+pad,tw=Math.max(1,cardW-2*pad);
+  const write=(text:string,offset:number,fs:number,face:string,ink:string)=>{
+   ctx.font=`${fs}px ${face}`;ctx.fillStyle=ink;ctx.fillText(text,tx,y+cardH*offset,tw);
+  };
+  if(scene){
+   ctx.font=`bold ${font}px ${ui}`;ctx.fillStyle='#fff';ctx.fillText(title,tx,y+cardH*.30,tw);
+   write(size,.60,font*.62,mono,color);write(res,.83,font*.43,mono,'#d7e3ed');
+  }else{
+   write('OUT '+item.output,.13,font*.32,mono,color);
+   ctx.font=`bold ${font}px ${ui}`;ctx.fillStyle='#fff';ctx.fillText(title,tx,y+cardH*.34,tw);
+   write(res,.54,font*.62,ui,'#f3f7fa');
+   ctx.fillStyle='#38505c';ctx.fillRect(x+pad,y+cardH*.65,tw,Math.max(.5,font*.018));
+   write(xy,.76,font*.40,mono,color);write(`${size}  ·  ${grid}  ·  ${cabinets.length} vnt.`,.91,font*.36,ui,'#d9e3eb');
+  }
+ }
+ ctx.restore();
 }
 
-export async function createPixelMap(screen: Screen, format: PixelMapFormat) {
- const {width, height} = pixelMapDimensions(screen);
- const canvas = document.createElement('canvas');
- canvas.width = width;
- canvas.height = height;
+function drawSceneFrame(ctx:CanvasRenderingContext2D,items:MapItem[],size:MapSettings,name:string){
+ if(!items.length)return;
+ const {width:w,height:h}=size,unit=Math.min(w/16,h/9),margin=w*.05;
+ ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillStyle='#a4b7c1';
+ ctx.font=`${unit*.16}px ${mono}`;ctx.fillText('LED STUDIJA   /   SCENINĖ KOMPOZICIJA',margin,h*.062,w*.9);
+ ctx.fillStyle='#f3f7fa';ctx.font=`bold ${unit*.46}px ${ui}`;ctx.fillText(name.trim()||'LED projektas',margin,h*.135,w*.9);
+ const bottom=Math.max(...items.map(p=>p.y+p.height)),sorted=[...items].sort((a,b)=>a.x-b.x);
+ const left=sorted[0].x,right=Math.max(...sorted.map(p=>p.x+p.width));
+ const scale=sorted[0].width/(sorted[0].screen.cols*sorted[0].screen.panel.widthM);
+ function dimension(start:number,end:number,y:number,overall:boolean){
+  if(end<=start)return;
+  const fs=unit*(overall?.19:.14),label=m((end-start)/scale)+' m';
+  ctx.font=`${fs}px ${mono}`;ctx.textAlign='center';
+  const labelW=ctx.measureText(label).width+fs*.65;
+  if(!overall && labelW>end-start)return;
+  ctx.strokeStyle='#839aa7';ctx.lineWidth=Math.max(.5,unit*.009);ctx.beginPath();
+  ctx.moveTo(start,y);ctx.lineTo(end,y);for(const x of [start,end]){ctx.moveTo(x,y-fs*.4);ctx.lineTo(x,y+fs*.4);}ctx.stroke();
+  const gap=Math.min(labelW,end-start);ctx.fillStyle='#101820';ctx.fillRect((start+end-gap)/2,y-fs*.65,gap,fs*1.3);
+  ctx.fillStyle='#d3e2ea';ctx.fillText(label,(start+end)/2,y,Math.max(1,gap));
+ }
+ let edge=sorted[0].x+sorted[0].width;
+ for(const p of sorted.slice(1)){if(p.x>edge)dimension(edge,p.x,bottom+h*.026,false);edge=Math.max(edge,p.x+p.width);}
+ dimension(left,right,h*.935,true);
+}
+export function paintMap(ctx:CanvasRenderingContext2D,items:MapItem[],size:MapSettings,view:MapView,name:string) {
+ ctx.save();ctx.fillStyle=view==='output'?'#000':'#101820';ctx.fillRect(0,0,size.width,size.height);
+ if(view==='scene')drawSceneFrame(ctx,items,size,name);
+ for(const item of items)drawScreen(ctx,item,size.style,view==='scene');
+ ctx.restore();
+}
+export async function exportMap(items:MapItem[],size:MapSettings,view:MapView,projectName:string,basename:string,format:PixelMapFormat) {
+ const {width,height}=size,canvas=document.createElement('canvas');
  try {
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw Error('Nepavyko sukurti pikselių žemėlapio.');
-  drawPixelMap(ctx, screen, width, height);
-  const mime = format === 'png' ? 'image/png' : 'image/jpeg';
-  const blob = await new Promise<Blob>((resolve, reject) => {
-   canvas.toBlob(image => {
-    if (image?.size && image.type === mime) resolve(image);
-    else reject(Error('Nepavyko išsaugoti pikselių žemėlapio pasirinktu formatu.'));
-   }, mime, format === 'jpg' ? 1 : undefined);
-  });
-  const name = screen.name.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, '-').slice(0, 90) || 'Ekranas';
-  return {blob, filename: `${name}-${width}x${height}.${format}`};
- } finally {
-  canvas.width = 0;
-  canvas.height = 0;
- }
+  canvas.width=width;canvas.height=height;
+  const ctx=canvas.getContext('2d');if(!ctx)throw Error('Nepavyko sukurti pikselių žemėlapio.');
+  paintMap(ctx,items,size,view,projectName);
+  const mime=format==='png'?'image/png':'image/jpeg';
+  const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(image=>{
+   if(image?.size && image.type===mime)resolve(image);
+   else reject(Error('Nepavyko išsaugoti pikselių žemėlapio pasirinktu formatu.'));
+  },mime,format==='jpg'?1:undefined));
+  const safe=basename.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').slice(0,140)||'Ekranas';
+  return {blob,filename:`${safe}-${width}x${height}.${format}`};
+ }finally{canvas.width=0;canvas.height=0;}
+}
+export async function createPixelMap(screen:Screen,format:PixelMapFormat,style:MapStyle='test',color=mapColor(screen,0)) {
+ const dims=pixelMapDimensions(screen);
+ return exportMap([{screen,...dims,color,output:1,x:0,y:0}],{...defaultMap,...dims,style},'output','',screen.name.trim().slice(0,90),format);
 }
