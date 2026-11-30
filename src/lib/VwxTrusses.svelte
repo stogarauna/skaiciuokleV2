@@ -1,4 +1,6 @@
 <script lang="ts">
+ export let overview=false;
+ export let ontoggle:()=>void=()=>overview=!overview;
  import MountingFront from './MountingFront.svelte';
  import type {Screen} from './project';
  import type {VwxDrawing} from './drawing-project';
@@ -41,7 +43,7 @@
  {#if detected.uncovered.length}
   <p class="warning" role="status"><strong>Patikrinkite santvaros komplektaciją.</strong> Pasirinktuose segmentuose nerasta atramos šiems taškams: {detected.uncovered.join(', ')}.</p>
  {/if}
- <MountingFront {scene} {screen} {loadOverview} trusses={selected} points={detected.pointIds}/>
+ <MountingFront {overview} {ontoggle} {scene} {screen} {loadOverview} trusses={selected} points={detected.pointIds}/>
  {#if parts.length}
   <details><summary>Segmentų pasirinkimas ir ilgiai · {chosen.length} iš {parts.length}{manual?' · rankinis pasirinkimas':''}</summary>
    {#if manual}<button type="button" class="secondary" on:click={()=>select()}>Grįžti prie automatinio parinkimo</button>{/if}

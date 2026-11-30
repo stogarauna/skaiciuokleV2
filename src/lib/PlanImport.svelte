@@ -1,4 +1,6 @@
 <script lang="ts">
+ export let overview=false;
+ export let ontoggle:()=>void=()=>overview=!overview;
  import {drawAnnotations,type DrawingAnnotations} from './plan-annotations';
  import DrawingViewport from './DrawingViewport.svelte';
  import {isMeasurementUndo,rememberMeasurement} from './measurement-undo';
@@ -9,6 +11,8 @@
  import {drawingFields as exportFields,screenFieldValues,withAssignedScreens,exportScreenTable} from './vwx-drawing-export';
  import {drawVwxFront} from './vwx-front-export';
  import type {VwxScene} from './vwx-types';
+ import ModelViewBar from './ModelViewBar.svelte';
+ import {imageScreenFocus} from './drawing-focus';
  import RigOverlay from './RigOverlay.svelte';
  import RigControls from './RigControls.svelte';
  import {detectRigSymbols} from './rig-symbols';
@@ -24,6 +28,7 @@
  import {cabinetCounts,compatiblePair,enableMixed} from './mixed-panels';
  import {withDrawingSupportCount} from './vwx-rig-assignments';
  export let screens:Screen[],catalog:Panel[],apply:(items:Screen[],action:'create'|'mounting',drawings:DrawingProject,images:Partial<Record<'front'|'plan',HTMLImageElement>>)=>void;
+ export let selectedScreen:Screen|undefined=undefined;
  export let initial:DrawingProject|undefined;
  export let onchange:(drawings:DrawingProject)=>void;
  export let onclear:()=>void;
@@ -72,6 +77,16 @@
  $: axisLayouts=plan?rigAxes.map(axis=>rigDimensionLayout(plan!.img.naturalWidth,plan!.img.naturalHeight,scale,visibleMarks.filter(p=>onRigAxis(axis,p)),axis)):[];
  let pins=draft.pins,mode=draft.mode;
  let reference=draft.reference,chain=draft.chain,known=draft.known,scale=draft.scale;
+ $: focusScreen=overview?undefined:selectedScreen;
+ let savedActive=draft.active,lastLinkedRow='';
+ $: linkedRow=visible&&focusScreen?rows.find(row=>row.target===focusScreen.id)?.id??'':'';
+ $: if(lastLinkedRow!==linkedRow){
+  lastLinkedRow=linkedRow;
+  active=linkedRow||savedActive;
+ }
+ function selectRow(id:string){active=id;savedActive=id;}
+ $: frontFocus=front&&focusScreen?imageScreenFocus(focusScreen.id,rows,pins[front.hash],front.hash):null;
+ $: planFocus=plan&&focusScreen?imageScreenFocus(focusScreen.id,rows,undefined,plan.hash,visibleMarks):null;
  $: ruler=plan?findRuler(plan):undefined;
  $: scaleMatchesRuler=!!(plan&&ruler&&Math.abs(scale*distance(ruler.start,ruler.end,plan)-ruler.metres)<1e-6);
  let completed=draft.completed;
@@ -119,7 +134,7 @@
  let showFront=draft.showFront,showPlan=draft.showPlan,infoOpen=draft.infoOpen,measureOpen=draft.measureOpen;
  let frontExpanded=false,planExpanded=false;
  let drawing:DrawingProject;
- $: drawing={files:sources,...(models.length?{vwxModels:models,activeVwx,exportPlanSource,workspaceSource}:{}),front:frontHash,plan:planHash,rows,marks,active,pins,mode,reference,known,scale,
+ $: drawing={files:sources,...(models.length?{vwxModels:models,activeVwx,exportPlanSource,workspaceSource}:{}),front:frontHash,plan:planHash,rows,marks,active:savedActive,pins,mode,reference,known,scale,
   ...(rigAxes.length?{rigAxes}:{}),...(symbolCounts.blue||symbolCounts.red?{rigColors}:{}),
   completed,chain,selectedFields,exportFormat,showFront,showPlan,infoOpen,measureOpen};
  $: publish(drawing,busy);
@@ -449,7 +464,7 @@
   }
   rows=nextRows;
   pins={...pins,[pic.hash]:nextPins};
-  if(!active)active=rows[0]?.id??'';
+  if(!active)selectRow(rows[0]?.id??'');
  }
  function changeFront(hash:string){
   frontHash=hash;
@@ -682,10 +697,10 @@
    marks=next;status='Patikrinkite atpažintus taškus ir priskirkite juos ekranams.';
   }
   if(front&&front.hash!==top.hash)recognizeFront(front,top.hash===arenaHash);
-  if(!rows.some(r=>r.id===active))active=rows[0]?.id??'';
+  if(!rows.some(r=>r.id===active))selectRow(rows[0]?.id??'');
   usePlanRuler(top);
  }
- function addRow(){const row=asRow({id:crypto.randomUUID(),name:'Ekranas '+(rows.length+1)});rows=[...rows,row];active=row.id;}
+ function addRow(){const row=asRow({id:crypto.randomUUID(),name:'Ekranas '+(rows.length+1)});rows=[...rows,row];selectRow(row.id);}
  function number(id:string,points:Mark[]){return points.filter(p=>p.owner===id).length;}
  function commit(action:'create'|'mounting'){
   try{
@@ -818,6 +833,11 @@
  }
 </script>
 <svelte:window on:keydown={planKeydown} on:keyup={updateModifier} on:pointerdown|capture={trackPlanFocus} on:focusin={trackPlanFocus} on:blur={()=>{shiftHeld=false;hover=undefined;}}/>
+{#snippet scopeBar()}
+ {#if selectedScreen}
+  <ModelViewBar title={overview?'Visas modelis':selectedScreen.name} {overview} {ontoggle}/>
+ {/if}
+{/snippet}
 {#snippet screenInformation()}
  <details class="import-settings" bind:open={infoOpen}>
  <summary>Ekranų informacija ({rows.length})</summary>
@@ -849,7 +869,7 @@
  <span class="reading">UTP portai su atsarga<strong>{info?.utp||'—'}</strong></span>
  {#if info?.assembled}<span class="reading">Surinktas dydis<strong>{info.assembled}</strong></span>{/if}
  </div>
- <div class="controls"><input type="checkbox" aria-label={'Importuoti '+screenName(r)} bind:checked={r.include}/><button class:current={active===r.id} aria-pressed={active===r.id} title="Pasirinkti žymimą ekraną" on:click={()=>active=r.id}>{screenName(r)}{#if plan} · {number(r.id,visibleMarks)} tšk.{/if}</button>
+ <div class="controls"><input type="checkbox" aria-label={'Importuoti '+screenName(r)} bind:checked={r.include}/><button class:current={active===r.id} aria-pressed={active===r.id} title="Pasirinkti žymimą ekraną" on:click={()=>selectRow(r.id)}>{screenName(r)}{#if plan} · {number(r.id,visibleMarks)} tšk.{/if}</button>
  {#if active===r.id&&front&&r.region&&r.regionSource===front.hash}
  <button disabled={!((readMetres(r.widthText)??catalogueSize(r).width)>0)} title="Pagal šį plotį perskaičiuoti atpažintų ekranų matmenis šiame priekiniame vaizde" on:click={()=>applyFrontWidth(r)}>Taikyti plotį kaip mastelį</button>
  {/if}
@@ -865,7 +885,7 @@
 {/snippet}
 {#snippet screenPicker()}
  {#if rows.length}<label>Žymimas ekranas
-  <select bind:value={active}>{#each rows as r,i}<option value={r.id}>E{i+1} · {screenName(r)}</option>{/each}</select>
+  <select value={active} on:change={e=>selectRow(e.currentTarget.value)}>{#each rows as r,i}<option value={r.id}>E{i+1} · {screenName(r)}</option>{/each}</select>
  </label>{/if}
  <button type="button" on:click={addRow}>Pridėti ekraną</button>
 {/snippet}
@@ -926,7 +946,8 @@
    {:else}<span>{currentModel.name}</span>{/if}
   </div>
   {#key currentModel.hash}
-   <VwxDrawingView bind:this={modelView} onscene={(hash,scene)=>loadedModel={hash,scene}} source={currentModel} {catalog} {screens} onsettings={saveVwxSettings} onmounting={items=>apply(items,'mounting',drawing,{})} oncreate={items=>apply(items,'create',drawing,{})}/>
+   {@render scopeBar()}
+   <VwxDrawingView {focusScreen} bind:this={modelView} onscene={(hash,scene)=>loadedModel={hash,scene}} source={currentModel} {catalog} {screens} onsettings={saveVwxSettings} onmounting={items=>apply(items,'mounting',drawing,{})} oncreate={items=>apply(items,'create',drawing,{})}/>
   {/key}
  </section>
  {/if}
@@ -943,12 +964,14 @@
  <button aria-expanded={showFront} on:click={()=>showFront=!showFront}>{showFront?'Slėpti vaizdą':'Rodyti vaizdą'}</button>
  </div>
  <div class="picture-body" hidden={!showFront}>
- {#key front.hash}<DrawingViewport label="Vaizdas iš priekio" aspect={front.img.naturalWidth/front.img.naturalHeight} enabled={visible&&!showModel&&showFront&&!planExpanded} bind:expanded={frontExpanded}>
+ {@render scopeBar()}
+ {#if focusScreen&&!frontFocus}<small>Šio ekrano vieta priekiniame vaizde nepažymėta. Rodomas visas brėžinys.</small>{/if}
+ {#key front.hash}<DrawingViewport focusRegion={frontFocus} focusId={focusScreen?.id??''} label="Vaizdas iš priekio" aspect={front.img.naturalWidth/front.img.naturalHeight} enabled={visible&&!showModel&&showFront&&!planExpanded} bind:expanded={frontExpanded}>
   <svelte:fragment slot="tools"><div class="controls">{@render screenPicker()}
    {#if active&&pins[front.hash]?.[active]}<button on:click={()=>unpinFront(active)}>Nuimti žymę</button>{/if}
   </div></svelte:fragment>
   <button class="drawing" aria-label="Žymėti ekraną" on:click={pinFront}><img src={front.url} alt="Priekinis ekranų vaizdas" draggable="false"/></button>
-  {#each rows as r,i}{@const pt=pins[front.hash]?.[r.id]}{#if pt}<button class="pin" class:current={r.id===active} aria-pressed={r.id===active} aria-label={'E'+(i+1)+' · '+screenName(r)} style:left={pt.x*100+'%'} style:top={pt.y*100+'%'} title={screenName(r)} on:click={()=>active=r.id}>{i+1}</button>{/if}{/each}
+  {#each rows as r,i}{@const pt=pins[front.hash]?.[r.id]}{#if pt}<button class="pin" class:current={r.id===active} aria-pressed={r.id===active} aria-label={'E'+(i+1)+' · '+screenName(r)} style:left={pt.x*100+'%'} style:top={pt.y*100+'%'} title={screenName(r)} on:click={()=>selectRow(r.id)}>{i+1}</button>{/if}{/each}
  </DrawingViewport>{/key}
  </div>
  {@render screenInformation()}
@@ -959,7 +982,9 @@
  <button aria-expanded={showPlan} on:click={()=>showPlan=!showPlan}>{showPlan?'Slėpti vaizdą':'Rodyti vaizdą'}</button>
  </div>
  <div class="picture-body" hidden={!showPlan}>
- {#key plan.hash}<DrawingViewport label="Planas iš viršaus" aspect={plan.img.naturalWidth/plan.img.naturalHeight} enabled={visible&&!showModel&&showPlan&&!frontExpanded} bind:expanded={planExpanded} {finishMeasurement}>
+ {@render scopeBar()}
+ {#if focusScreen&&!planFocus}<small>Šiam ekranui plane nepriskirta taškų. Rodomas visas brėžinys.</small>{/if}
+ {#key plan.hash}<DrawingViewport focusRegion={planFocus} focusId={focusScreen?.id??''} label="Planas iš viršaus" aspect={plan.img.naturalWidth/plan.img.naturalHeight} enabled={visible&&!showModel&&showPlan&&!frontExpanded} bind:expanded={planExpanded} {finishMeasurement}>
   <svelte:fragment slot="tools">{@render planTools(true)}</svelte:fragment>
  <button class="drawing" aria-label="Pridėti tašką plane" on:pointermove={e=>trackPointer(e)} on:pointerleave={()=>hover=undefined} on:click={e=>planClick(location(e),e)}><img src={plan.url} draggable="false" alt="Įkeltas pakabinimo planas"/></button>
  <RigOverlay layouts={axisLayouts} width={plan.img.naturalWidth} height={plan.img.naturalHeight}/>

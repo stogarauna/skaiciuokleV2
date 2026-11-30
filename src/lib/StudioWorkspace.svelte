@@ -38,20 +38,36 @@
  let clearedProject:Project|undefined;
  const viewTabs=[{id:'screen',label:'Ekranas'},{id:'project',label:'Projektas'}] as const;
  const workTabs=[{id:'mounting',label:'Kabinimas'},{id:'geometry',label:'Lenkimas'},{id:'signal',label:'Komutacija'},{id:'power',label:'Maitinimas'},{id:'importPlan',label:'Brėžiniai'}] as const;
- type WorkspaceMode=(typeof viewTabs)[number]['id']|(typeof workTabs)[number]['id'];
+ type BaseView=(typeof viewTabs)[number]['id'];
+ type WorkTab=(typeof workTabs)[number]['id'];
+ type WorkspaceMode=BaseView|WorkTab;
+ let baseView:BaseView='screen';
+ let sectionViews:Partial<Record<WorkTab,boolean>>={};
+ function openBase(view:BaseView){
+  if(view!==baseView)sectionViews={};
+  baseView=view;
+  mode=view;
+  zoom=100;
+ }
+ function sectionOverview(tab:WorkTab,overrides:Partial<Record<WorkTab,boolean>>,base:BaseView){
+  return overrides[tab]??(base==='project');
+ }
+ function toggleSection(tab:WorkTab){
+  sectionViews={...sectionViews,[tab]:!sectionOverview(tab,sectionViews,baseView)};
+ }
  const modeTitles:Record<WorkspaceMode,string>={
   screen:'Ekrano išklotinė',project:'Projekto vaizdas',signal:'Signalo komutacija',
   power:'Maitinimo komutacija',geometry:'Forma ir lenkimas',mounting:'Montavimas ir svoris',importPlan:'Brėžiniai'
  };
  let mode:WorkspaceMode='screen';let tool:'select'|'edit'|'size'='select';let numbers=true;let dimensions=true;let zoom=100;
- let showRoutingModel=false;
+ $: showRoutingModel=(mode==='signal'||mode==='power')&&sectionOverview(mode,sectionViews,baseView);
  let routingViewButton:HTMLButtonElement|undefined;
  async function toggleRoutingModel(){
-  showRoutingModel=!showRoutingModel;
+  if(mode!=='signal'&&mode!=='power')return;
+  toggleSection(mode);
   await tick();
   routingViewButton?.focus();
  }
- $: if(mode!=='signal'&&mode!=='power')showRoutingModel=false;
  let pdfBusy=false;
  let pixelMapBusy=false;
  let drawingsVisited=false,drawingBusy=false,drawingRevision=0,fileBusy=false,opening=false,openRequest=0;
@@ -220,7 +236,7 @@
   checkpoint();
   const {drawings,...rest}=project;
   if(drawings)retireDrawingImages(drawingSources(drawings));
-  if(includeScreens)mode='screen';
+  if(includeScreens)openBase('screen');
   replaceProject(includeScreens?{...rest,screens:[]}:rest);
   clearedProject=project;
   message=hasScreens?(drawings?'Ekranai ir brėžiniai išvalyti.':'Visi ekranai išvalyti.'):'Brėžiniai išvalyti.';
@@ -247,7 +263,7 @@
   try{
    const next=await openProjectFile(file,catalog);
    if(request!==openRequest)return;
-   checkpoint();replaceProject(next,next.screens[0]?.id??'');message='Projektas sėkmingai atidarytas.';
+   checkpoint();sectionViews={};replaceProject(next,next.screens[0]?.id??'');message='Projektas sėkmingai atidarytas.';
   }catch(e){if(request===openRequest)message=e instanceof Error?e.message:'Nepavyko atidaryti projekto.';}
   finally{if(request===openRequest)opening=false;}
  }
@@ -373,7 +389,7 @@
     <nav class="workspace-tabs" aria-label="Darbo aplinka">
      <div class="segmented" role="group" aria-label="Peržiūros">
       {#each viewTabs as tab (tab.id)}
-       <button type="button" class:chosen={mode===tab.id} aria-pressed={mode===tab.id} on:click={()=>{mode=tab.id;zoom=100;}}>{tab.label}</button>
+       <button type="button" class:chosen={baseView===tab.id} aria-pressed={baseView===tab.id} on:click={()=>openBase(tab.id)}>{tab.label}</button>
       {/each}
      </div>
      <div class="segmented" role="group" aria-label="Darbo režimai">
@@ -387,7 +403,7 @@
    {#if ready&&drawingsVisited}
     <div hidden={mode!=='importPlan'}>
     {#key drawingRevision}
-    <PlanImport visible={mode==='importPlan'} initial={project.drawings} onchange={saveDrawings} onclear={()=>clearProjectContent(false)} clearDisabled={fileBusy||opening} bind:busy={drawingBusy} screens={project.screens} {catalog} apply={applyDrawingScreens}/>
+    <PlanImport selectedScreen={screen} overview={sectionOverview('importPlan',sectionViews,baseView)} ontoggle={()=>toggleSection('importPlan')} visible={mode==='importPlan'} initial={project.drawings} onchange={saveDrawings} onclear={()=>clearProjectContent(false)} clearDisabled={fileBusy||opening} bind:busy={drawingBusy} screens={project.screens} {catalog} apply={applyDrawingScreens}/>
     {/key}
     </div>
    {/if}
@@ -417,9 +433,9 @@
      {/key}
     </div>
    {:else if mode==='geometry'}
-    {#key screen.id}<Geometry {screen} {catalog} onchange={angle=>update({curvature:{angleDeg:angle}})} />{/key}
+    {#key screen.id}<Geometry {screen} screens={project.screens} projectName={project.name} overview={sectionOverview('geometry',sectionViews,baseView)} ontoggle={()=>toggleSection('geometry')} {catalog} onchange={angle=>update({curvature:{angleDeg:angle}})} />{/key}
    {:else if mode==='mounting'}
-    <Mounting {screen} screens={project.screens} drawings={project.drawings} weights={equipmentWeights} onchange={mounting=>update({mounting})} />
+    <Mounting {screen} overview={sectionOverview('mounting',sectionViews,baseView)} ontoggle={()=>toggleSection('mounting')} screens={project.screens} drawings={project.drawings} weights={equipmentWeights} onchange={mounting=>update({mounting})} />
    {:else}
    <div class="canvas-frame">
     <div class="canvas-toolbar"><div class="tool-group"><button title="Pasirinkti ir perkelti ekraną" aria-label="Pasirinkti" class:tool-active={tool==='select'} on:click={()=>tool='select'}>↖</button><button title="Įjungti arba išjungti paneles" aria-label="Redaguoti paneles" class:tool-active={tool==='edit'} on:click={()=>tool='edit'}>▧</button>

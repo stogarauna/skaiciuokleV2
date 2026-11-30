@@ -1,6 +1,10 @@
 <script lang="ts">
+ export let overview=false;
+ export let ontoggle:()=>void=()=>overview=!overview;
  import {onDestroy} from 'svelte';
  import {supportLoads} from './support-loads';
+ import ScreenElevation from './ScreenElevation.svelte';
+ import ModelViewBar from './ModelViewBar.svelte';
  import SupportLoads from './SupportLoads.svelte';
  import type {Screen} from './project';
  import {configuredTruss,defaultMounting,catalogWeights,hangingPlan,selectedSlingLength,mountingSummary,trussSourceLabels,type Mounting,type EquipmentWeights} from './mounting';
@@ -78,9 +82,13 @@
   {/if}
  {/if}
  {#if loading}<p role="status">Skaitomas VWX brėžinys…</p>
- {:else if view?.scene&&rig}<VwxTrusses {screen} model={view.model} scene={view.scene} {rig} mounting={m} {onchange}
+ {:else if view?.scene&&rig}<VwxTrusses {overview} {ontoggle} {screen} model={view.model} scene={view.scene} {rig} mounting={m} {onchange}
   loadOverview={mountingOverviewObjects.bind(null,screens,drawings,view.model,readDrawing)}/>
- {:else if view}<p class="warning">Nepavyko perskaityti „{view.model.name}“. Įkelkite brėžinį iš naujo.</p>{/if}
+ {:else}
+  {#if view}<p class="warning">Nepavyko perskaityti „{view.model.name}“. Įkelkite brėžinį iš naujo.</p>{/if}
+  <ModelViewBar title={'Vaizdas iš priekio · '+(overview?'Visas modelis':screen.name)} {overview} {ontoggle}/>
+  <ScreenElevation screens={overview?screens:[screen]}/>
+ {/if}
  {#if m.mode==='hanging'}
   <details><summary>Pakabinimo komplektacija <small>{plan.attachments} strop. · {plan.attachments} šek.</small></summary>
    <dl class="spec-list"><div><dt>Ekrano plotis</dt><dd>{f(plan.width)} m</dd></div><div><dt>Pakabinimo rėmai</dt><dd>{[plan.fullFrames && `${plan.fullFrames} × 1 m`,plan.halfFrames && `${plan.halfFrames} × 0,5 m`].filter(Boolean).join(' + ')||'—'}</dd></div><div><dt>Stropai / šekeliai</dt><dd>{plan.attachments} / {plan.attachments} vnt.</dd></div></dl>

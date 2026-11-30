@@ -14,6 +14,8 @@
  import VwxRigSymbol from './VwxRigSymbol.svelte';
 
  export let scene:VwxScene;
+ export let focusId='';
+ export let focusPoints:RigXY[]|undefined=undefined;
  export let measurements:RigPlanMeasurement[]=[];
  export let modelMeasurements:{from:string;to:string}[]=[];
  export let onchange:(items:RigPlanMeasurement[])=>void=()=>{};
@@ -58,10 +60,11 @@
  $: manualMarks=manualPoints.map((p,i)=>({id:p.id,name:'Rankinis taškas',label:'R'+(i+1),p:{x:p.x,y:p.y}}));
  $: geometry=manualMarks.length?{...modelGeometry,hoists:[...modelGeometry.hoists,...manualMarks],focus:[...modelGeometry.focus,...manualMarks.map(m=>m.p)]}:modelGeometry;
  $: if (!screens.some(s=>s.id===screenId)) screenId=screens[0]?.id??'';
- $: nextDrawingKey=scene.fileName+'|'+(scene.roofGeometry!==undefined);
+ $: nextDrawingKey=scene.fileName+'|'+(scene.roofGeometry!==undefined)+'|'+focusId;
  $: if (nextDrawingKey!==drawingKey) {
   drawingKey=nextDrawingKey;
-  camera=fitRigPlan([...(geometry.planFrame.length ? geometry.planFrame : geometry.vertices),...manualMarks.map(m=>m.p)]);
+  if(focusId&&screens.some(s=>s.id===focusId))screenId=focusId;
+  camera=fitRigPlan(focusPoints?.length?focusPoints:[...(geometry.planFrame.length ? geometry.planFrame : geometry.vertices),...manualMarks.map(m=>m.p)]);
   baseScale=camera.scale;
   finish();
  }

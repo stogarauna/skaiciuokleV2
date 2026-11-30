@@ -3,6 +3,8 @@
  import ZoomControls from './ZoomControls.svelte';
 
  export let aspect:number;
+ export let focusRegion:import('./drawing-focus').ImageFocus|null=null;
+ export let focusId='';
  export let label:string;
  export let enabled=true;
  export let expanded=false;
@@ -14,6 +16,26 @@
  $: step=percent<500?25:percent<1000?100:250;
  let frame:HTMLDivElement,viewport:HTMLDivElement,sheet:HTMLDivElement,toggle:HTMLButtonElement;
 
+ let appliedFocus='';
+ // Reframe on a view or screen change. Moving marks keeps the user's current zoom.
+ async function frameScreen(id:string,region:typeof focusRegion,shown:boolean,el:HTMLDivElement){
+  if(!shown||!el)return;
+  const key=id+(region?'|located':'');
+  if(key===appliedFocus)return;
+  appliedFocus=key;
+  await tick();
+  if(key!==appliedFocus||!sheet||!viewport)return;
+  const w=viewport.clientWidth,h=expanded?viewport.clientHeight:window.innerHeight*.65;
+  if(!w||!h){appliedFocus='';return;}
+  const base=Math.min(w,h*aspect);
+  percent=region?Math.max(100,Math.min(maxZoom,Math.floor(100*Math.min(w/(base*region.width),h/(base/aspect*region.height))))):100;
+  await tick();
+  if(key!==appliedFocus||!sheet||!viewport)return;
+  const box=sheet.getBoundingClientRect(),frame=viewport.getBoundingClientRect();
+  viewport.scrollLeft+=box.left+(region?.x??.5)*box.width-frame.left-viewport.clientWidth/2;
+  viewport.scrollTop+=box.top+(region?.y??.5)*box.height-frame.top-viewport.clientHeight/2;
+ }
+ $: void frameScreen(focusId,focusRegion,enabled,viewport);
  function screenPoint(x?:number,y?:number){
   const box=viewport.getBoundingClientRect();
   return {x:x??box.left+viewport.clientWidth/2,y:y??box.top+viewport.clientHeight/2};

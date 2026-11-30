@@ -1,18 +1,21 @@
 <script lang="ts">
+ export let overview=false;
+ export let ontoggle:()=>void=()=>overview=!overview;
  import {drawVwxScene,presetCamera,vwxBounds,panelStyles} from './vwx-view';
  import type {VwxScene} from './vwx-types';
  import type {Screen} from './project';
+ import ScreenElevation from './ScreenElevation.svelte';
  import ModelViewBar from './ModelViewBar.svelte';
  export let scene:VwxScene;
  export let screen:Screen;
  export let trusses:string[],points:string[];
  export let loadOverview:()=>Promise<Set<string>>;
- let overview=false,canvas:HTMLCanvasElement,width=0;
+ let canvas:HTMLCanvasElement,width=0;
  let overviewIds=new Set<string>();
  const camera=presetCamera('front');
  $: walls=new Set(screen.vwxSource?.wallIds);
  $: cabinets=scene.panels.filter(p=>p.layerId===screen.vwxSource?.layerId&&walls.has(p.wallId));
- $: all=overview||!cabinets.length;
+ $: all=overview;
  $: overviewRequest=all?loadOverview():null;
  $: if(overviewRequest)void showOverview(overviewRequest);
  async function showOverview(request:Promise<Set<string>>){
@@ -33,8 +36,12 @@
  $: if(canvas&&width)render(canvas,width,height,projection,labels);
 </script>
 <ModelViewBar title={`Vaizdas iš priekio · ${all?'Visas modelis':screen.name}`} overview={all}
- ontoggle={cabinets.length?()=>overview=!overview:undefined}/>
+ {ontoggle}/>
+{#if !overview&&!cabinets.length}<small>Šis ekranas nesusietas su šio VWX modelio panelėmis.</small>
+ <ScreenElevation screens={[screen]}/>
+{:else}
 <div class="view" bind:clientWidth={width}><canvas bind:this={canvas} style:height={height+'px'} aria-label="Ekranai, santvaros ir keltuvai iš priekio"></canvas></div>
+{/if}
 {#if !all&&points.some(id=>!scene.objects.some(o=>o.id===id))}
  <small>Rankiniai plano taškai turi tik X ir Y koordinates. Jų aukštis priekiniame vaizde nežinomas.</small>
 {/if}

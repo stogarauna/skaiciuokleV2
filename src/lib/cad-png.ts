@@ -5,8 +5,7 @@ const palette: Record<string,string> = {
  ISGAUBIMAS:'#ffcf7b', KAMPAI:'#ffcf7b', NUMERIAI:'#d4e0ee', PASTABOS:'#eef4fa'
 };
 
-function drawCad(entities: CadEntity[]): HTMLCanvasElement {
- const canvas=document.createElement('canvas');
+export function drawCad(entities: CadEntity[],canvas=document.createElement('canvas')): HTMLCanvasElement {
  const ctx=canvas.getContext('2d');
  if(!ctx)throw Error('Nepavyko sukurti PNG brėžinio.');
  const font=(height:number)=>`${height*1.3}px Arial, sans-serif`;

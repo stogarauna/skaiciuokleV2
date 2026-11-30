@@ -1,6 +1,7 @@
 <script lang="ts">
  import {onDestroy,tick} from 'svelte';
  import type {VwxScene} from './vwx-types';
+ import {overhead} from './vwx-overhead';
  import {vwxDistance} from './vwx-rig-plot';
  import {findVwxEndpoint,vwxAnchorId} from './vwx-endpoints';
  import type {VwxEndpoint} from './vwx-endpoints';
@@ -17,6 +18,8 @@
  import ZoomControls from './ZoomControls.svelte';
  import {isMeasurementUndo,rememberMeasurement} from './measurement-undo';
 
+ export let focusScreen:Screen|undefined=undefined;
+ export let modelHash='';
  export let scene:VwxScene;
  export let screens:Screen[]=[];
  export let onmounting:(items:Screen[])=>void;
@@ -42,7 +45,32 @@
  let animation=0;
  $: state=settings??initialVwxView(scene);
  $: rigScene=visibleVwxScene(scene,state,true);
- $: visible=planOpen?rigScene:visibleVwxScene(scene,state);
+ function screenGeometry(screen:Screen|undefined,model:VwxScene,hash:string,settings:VwxViewSettings){
+  if(!screen)return;
+  const source=screen.vwxSource;
+  const walls=new Set(source?.wallIds);
+  const panels=model.panels.filter(p=>p.layerId===source?.layerId&&walls.has(p.wallId));
+  const manual=screen.mounting?.vwxTrusses?.[hash];
+  if(!panels.length&&!manual?.length&&!Object.values(settings.rigPlanScreenAssignments??{}).includes(screen.id))return;
+  const rig=overhead(model,screen,settings,manual);
+  const ids=new Set([...(manual??rig.ids),...rig.pointIds]);
+  const objects=model.objects.filter(o=>ids.has(o.id));
+  const points=(settings.rigPlanManualPoints??[]).filter(p=>ids.has(p.id)).map(p=>({x:p.x,y:p.y}));
+  if(!panels.length&&!objects.length&&!points.length)return;
+  return {scene:{...model,panels,objects,roofGeometry:[]},points:[
+   ...panels.flatMap(p=>p.front.map(([x,y])=>({x,y}))),
+   ...objects.flatMap(o=>(o.corners??[o.position]).map(([x,y])=>({x,y}))),...points
+  ]};
+ }
+ $: focused=screenGeometry(focusScreen,scene,modelHash,state);
+ $: visible=planOpen?rigScene:visibleVwxScene(focused?.scene??scene,state);
+ let lastFocus:string|undefined;
+ $: focusId=focused?focusScreen?.id??'':'';
+ $: if(lastFocus!==focusId){
+  lastFocus=focusId;
+  modelCameras.orbit=presetCamera('orbit');modelCameras.front=presetCamera('front');
+  if(mode!=='top')camera=modelCameras[mode];
+ }
  $: allPoints=scene.objects.filter(o=>o.kind==='hoist');
  $: excluded=new Set(state.excludedRigPoints);
  $: nativeRoles=vwxRigPointRoles(scene);
@@ -246,6 +274,7 @@
   </div>
   <button type="button" aria-pressed={expanded} on:click={()=>expanded=!expanded}>{expanded?'Grįžti į puslapį':'Visas ekranas'}</button>
  </div>
+ {#if focusScreen&&!focused}<small>Šis ekranas nesusietas su pasirinktu VWX brėžiniu. Rodomas visas modelis.</small>{/if}
  {#if planOpen}
   <div class="checks rig-layers" role="group" aria-label="Kabinimo plano elementai">
    <label><input type="checkbox" checked={!!scene.roofGeometry?.length&&state.rigPlanRoof!==false} disabled={!scene.roofGeometry?.length} on:change={()=>update({...state,rigPlanRoof:state.rigPlanRoof===false})}/>Stogo sijos</label>
@@ -263,7 +292,7 @@
  {/if}
  {#if rigMounted}
  <div class="rig-sheet" hidden={!planOpen}>
-  <VwxRigPlan bind:this={rigPlan} scene={rigScene} {screens} {manualPoints} {pointOwners} onmark={markRig}
+  <VwxRigPlan bind:this={rigPlan} scene={rigScene} {focusId} focusPoints={focused?.points} {screens} {manualPoints} {pointOwners} onmark={markRig}
    axes={state.rigPlanAxes??[]} onaxeschange={items=>update({...state,rigPlanAxes:items})}
    measurements={state.rigPlanMeasurements??[]} modelMeasurements={state.measurements}
    {pointLabels} {pointRoles} onchange={items=>update({...state,rigPlanMeasurements:items})}/>

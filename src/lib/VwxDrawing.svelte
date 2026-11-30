@@ -8,6 +8,7 @@
  import VwxViewport from './VwxViewport.svelte';
  import VwxScreenImport from './VwxScreenImport.svelte';
 
+ export let focusScreen:Screen|undefined=undefined;
  export let source:VwxDrawing;
  export let onscene:(hash:string,scene:VwxScene)=>void=()=>{};
  let viewport:VwxViewport;
@@ -37,7 +38,7 @@
  {:else if !scene.panels.length}
   <p class="legacy-model">Šiame modelyje LED ekranų neatpažinta. Jei brėžinį įkėlėte ankstesnėje „LED Studijos“ versijoje, dar kartą įkelkite originalų VWX failą.</p>
  {/if}
- <VwxViewport bind:this={viewport} {scene} settings={source.settings} {screens} {onmounting} {onsettings}/>
+ <VwxViewport bind:this={viewport} {scene} {focusScreen} modelHash={source.hash} settings={source.settings} {screens} {onmounting} {onsettings}/>
  <VwxScreenImport bind:this={screenImport} {scene} {catalog} {screens} {oncreate}/>
 {:else if error}
  <p role="alert">{error} Galite dar kartą įkelti pradinį VWX failą.</p>
