@@ -27,7 +27,7 @@
  <label class="field">Stropų ilgis<select value={slingLength} on:change={e=>onchange({...m,slingLength:+e.currentTarget.value as 1|2|3})}><option value={1}>1 m</option><option value={2}>2 m</option><option value={3}>3 m</option></select></label>
  <p class="help">Kiekiai skaičiuojami pagal ištiesinto ekrano plotį. Vienam 1 m rėmui skiriami 2 stropai ir 2 šekeliai, o vienam 0,5 m rėmui – 1 stropas ir 1 šekelis.</p>
  <dl class="spec-list"><div><dt>Santvaros ilgis pagal ekrano plotį</dt><dd>{f(plan.width)} m</dd></div><div><dt>Pakabinimo rėmai</dt><dd>{[plan.fullFrames && `${plan.fullFrames} × 1 m`,plan.halfFrames && `${plan.halfFrames} × 0,5 m`].filter(Boolean).join(' + ') || '—'}</dd></div><div><dt>Stropai / šekeliai</dt><dd>{plan.attachments} / {plan.attachments} vnt.</dd></div></dl>
- {#if model}<VwxTrusses {model} mounting={m} {onchange}/>{/if}
+
  {#each summary.issues as issue}<p class="help">{issue}</p>{/each}
  <details open>
   <summary>Įrangos svoriai – visam projektui</summary>
@@ -43,6 +43,7 @@
   <p class="help">Bendrą katalogą galima keisti administravimo skiltyje.</p>
  </details>
  {:else}<p class="help">Rodomas panelių svoris. Statymo atramos ir pagrindo rėmai į šią sumą neįtraukti.</p>{/if}
+ {#if model}<VwxTrusses {screen} {model} mounting={m} {onchange}/>{/if}
  </div></details>
  <details class="mount-section" open>
  <summary><span>Svorio suvestinė</span><small class:attention={summary.incomplete}>{f(summary.total)} kg{summary.incomplete?' · nepilna suma':''}</small></summary>

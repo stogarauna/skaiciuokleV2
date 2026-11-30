@@ -1,0 +1,15 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {overhead} from '../src/lib/vwx-overhead.ts';
+import type {Screen} from '../src/lib/project.ts';
+import type {VwxScene,VwxVec3,VwxObject} from '../src/lib/vwx-types.ts';
+test('only horizontal segments above the linked wall; assigned points ordered along screen',()=>{
+ const panel=(z:number)=>({id:'p'+z,model:'p',layerId:'l',wallId:'w',front:[[0,0,z],[1000,0,z],[1000,0,z+500],[0,0,z+500]] as VwxVec3[],back:[]});
+ function segment(id:string,y:number,z:number):VwxObject{
+  return {id,name:id,layerId:'l',kind:'truss',position:[0,y,z],corners:[[0,y,z],[1000,y,z],[1000,y,z+100],[0,y,z+100],[0,y+100,z],[1000,y+100,z],[1000,y+100,z+100],[0,y+100,z+100]]};
+ }
+ const scene:VwxScene={fileName:'a',layers:[],panels:[panel(0),panel(500)],objects:[segment('top',0,1200),segment('inside',0,550),segment('far',3000,1200)]};
+ const screen={id:'s',vwxSource:{layerId:'l',wallIds:['w']}} as Screen;
+ const r=overhead(scene,screen,{hiddenLayers:[],hiddenClasses:[],hiddenKinds:[],hiddenObjects:[],measurements:[],rigPlanManualPoints:[{id:'b',x:1200,y:0},{id:'a',x:200,y:0}],rigPlanScreenAssignments:{a:'s',b:'s'}});
+ assert.deepEqual(r.ids,['top']);assert.deepEqual(r.gaps,[1]);
+});

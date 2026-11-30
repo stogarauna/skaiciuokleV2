@@ -1,4 +1,7 @@
 <script lang="ts">
+ import {overhead} from './vwx-overhead';
+ import type {Screen} from './project';
+ export let screen:Screen;
  import {readVwxScene} from './drawing-files';
  import type {VwxDrawing} from './drawing-project';
  import type {VwxObject} from './vwx-types';
@@ -7,8 +10,8 @@
  export let mounting:Mounting;
  export let onchange:(m:Mounting)=>void;
  $: data=readVwxScene(model);
- $: selected=mounting.vwxTrusses?.[model.hash]??[];
- function toggle(id:string){
+
+ function toggle(id:string,selected:string[]){
   const ids=selected.includes(id)?selected.filter(x=>x!==id):[...selected,id];
   onchange({...mounting,vwxTrusses:{...mounting.vwxTrusses,[model.hash]:ids}});
  }
@@ -30,12 +33,18 @@
 </script>
 <details open><summary>Santvaros pagal VWX · {model.name}</summary>
  {#await data}<p>Skaitomos santvaros…</p>{:then scene}
+  {@const detected=overhead(scene,screen,model.settings,mounting.vwxTrusses?.[model.hash])}
+  {@const manual=mounting.vwxTrusses?.[model.hash]}
+  {@const selected=manual??detected.ids}
   {@const parts=scene.objects.filter(o=>o.kind==='truss').map(o=>({o,nominal:nominal(o.name),m:nominal(o.name)??length(o)}))}
   {@const chosen=parts.filter(p=>selected.includes(p.o.id))}
+  {#if detected.gaps.length}<p>{detected.assigned?'Priskirtų':'Pagal padėtį siūlomų'} kabinimo taškų tarpai plane · {detected.gaps.map(g=>fmt.format(g)+' m').join(' / ')}</p>{/if}
   {#if parts.length}
+   <p>{manual?'Rankinis segmentų pasirinkimas':detected.ids.length?'Pagal padėtį virš ekrano pasiūlyti segmentai':detected.linked?'Virš ekrano tinkamų segmentų neaptikta.':'Automatiniam parinkimui reikia ekrano, susieto su šio VWX modelio panelėmis.'}</p>
+   {#if manual}<button on:click={()=>{const next={...mounting.vwxTrusses};delete next[model.hash];onchange({...mounting,vwxTrusses:next});}}>Grįžti prie automatinio parinkimo</button>{/if}
    <details><summary>Parinkti šio ekrano segmentus ({chosen.length} iš {parts.length})</summary>
     <div class="parts">{#each parts as {o,m,nominal:listed},i (o.id)}
-     <label><input type="checkbox" checked={selected.includes(o.id)} on:change={()=>toggle(o.id)}/>
+     <label><input type="checkbox" checked={selected.includes(o.id)} on:change={()=>toggle(o.id,selected)}/>
       {i+1}. {o.name} · {m===undefined?'Ilgis nenustatytas':fmt.format(m)+' m ('+(listed?'pagal pavadinimą':'pagal gabaritą')+')'} · {scene.layers.find(l=>l.id===o.layerId)?.name}
       · X {fmt.format(o.position[0]/1000)} / Y {fmt.format(o.position[1]/1000)} m</label>
     {/each}</div>
