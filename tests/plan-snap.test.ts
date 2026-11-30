@@ -67,6 +67,13 @@ test('raster preview uses the centre of two strokes even for fractional cursor p
  assert.ok(Math.abs(p.y-.5*p.x-9.25)<.7);
 });
 
+test('at high zoom a half-pixel axis can still be selected within the cursor radius',()=>{
+ const image=raster((_x,y)=>y===36||y===45);
+ const raw={x:65,y:41.05},axis=rasterBeamAxis(image,raw,.20);
+ assert.ok(axis);
+ assert.ok(Math.abs(centerSnap(raw,.20,[],[axis])!.point.y-41)<.1);
+});
+
 test('an empty raster, a single line and short ticks offer no beam centre',()=>{
  for(const image of [raster(()=>false),raster((_x,y)=>y===40),raster((x,y)=>x>=56&&x<=66&&(y===35||y===45))]){
   assert.equal(rasterBeamAxis(image,{x:61,y:40},12),undefined);

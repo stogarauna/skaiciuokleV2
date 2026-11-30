@@ -42,12 +42,15 @@ export function rasterBeamAxis(tile:Tile,p:XY,tolerance:number):AxisSegment|unde
   }
   for(let i=1;i<rails.length;i++){
    const a=rails[i-1],b=rails[i],w=b.n-a.n,m=(a.n+b.n)/2;
-   if(w<4||w>26||Math.abs(m)>tolerance||Math.abs(a.tilt-b.tilt)>.035)continue;
+   const tilt=(a.tilt+b.tilt)/2;
+   const cursorT=(p.x-x)*ux+(p.y-y)*uy,cursorN=(p.x-x)*nx+(p.y-y)*ny;
+   const distance=Math.abs(m+tilt*cursorT-cursorN)/Math.hypot(1,tilt);
+   if(w<4||w>26||distance>tolerance||Math.abs(a.tilt-b.tilt)>.035)continue;
    if([0,-15,15].some(t=>sample(t,m)<Math.max(sample(t,a.n+t*a.tilt),sample(t,b.n+t*b.tilt))+25))continue;
-   const score=Math.abs(m)+1000/Math.min(a.quality,b.quality)+10*Math.abs(a.tilt-b.tilt);
+   const score=distance+1000/Math.min(a.quality,b.quality)+10*Math.abs(a.tilt-b.tilt);
    if(score>=best)continue;
    best=score;
-   const at=(t:number)=>({x:x+ux*t+nx*(m+(a.tilt+b.tilt)*t/2),y:y+uy*t+ny*(m+(a.tilt+b.tilt)*t/2)});
+   const at=(t:number)=>({x:x+ux*t+nx*(m+tilt*t),y:y+uy*t+ny*(m+tilt*t)});
    axis=[at(-halfSpan),at(halfSpan)];
   }
  }
