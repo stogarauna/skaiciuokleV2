@@ -1,4 +1,5 @@
 <script lang="ts">
+ import type {Snippet} from 'svelte';
  import type {Screen} from './project';
  import {physicalPanelNumber, type SignalOutputPart} from './signal-output';
  import {cellCenterX, unassignedCells, signalPartKey, type Cell, type RouteMap, type SignalPartPositions, type SignalSettings} from './signal';
@@ -6,6 +7,7 @@
  import RouteMarkers from './RouteMarkers.svelte';
  import ZoomControls from './ZoomControls.svelte';
 
+ export let drawingHeader: Snippet | undefined = undefined;
  export let screen: Screen;
  type CanvasPart = Omit<SignalOutputPart, 'plan'> & {plan: RouteMap};
  export let parts: CanvasPart[];
@@ -263,6 +265,8 @@
  </div>
  <p class="canvas-help">Tempk dalį pele. Apibrėžk dalis nuo tuščios drobės vietos arba pažymėk kelias laikydamas „Shift“.</p>
 {/if}
+<div>
+{@render drawingHeader?.()}
 <div class="signal-drawing" class:editable class:manual={onpanel !== undefined}>
  <div class="signal-viewport">
  <svg bind:this={svg} viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`}
@@ -324,6 +328,7 @@
  </svg>
  </div>
  <div class="canvas-bottom"><ZoomControls percent={zoom} onchange={value => zoom = value} onfit={fitView} /></div>
+</div>
 </div>
 
 <style>

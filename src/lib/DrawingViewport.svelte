@@ -82,6 +82,7 @@
    <button class="expand" type="button" bind:this={toggle} aria-pressed={expanded} on:click={()=>setExpanded(!expanded)}>{expanded?'Grįžti į puslapį':'Visas ekranas'}</button>
   </div>
   {#if expanded}<div class="editing"><slot name="tools"/></div>{/if}
+  <slot name="drawingHeader"/>
  </div>
  <div class="viewport" role="region" aria-label={label} bind:this={viewport} on:wheel|nonpassive={wheel}>
   <div class="sheet" bind:this={sheet} style:--width={percent+'%'} style:--inline-fit={65*aspect*percent/100+'vh'} style:--full-fit={aspect*percent+'cqh'}><slot/></div>

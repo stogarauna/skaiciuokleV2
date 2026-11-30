@@ -1,4 +1,5 @@
 <script lang="ts">
+ import type {Snippet} from 'svelte';
  import {powerColors as colors} from './route-colors';
  import {physicalPanelNumber} from './signal-output';
  import Stageboxes from './Stageboxes.svelte';
@@ -7,6 +8,7 @@
  import SignalCanvas from './SignalCanvas.svelte';
  import {powerPlan, powerPlanIssue, validPowerLimit, type PowerSettings} from './power';
 
+ export let drawingHeader: Snippet | undefined = undefined;
  export let screen: Screen;
  export let distribution: StageboxPlan;
  export let onchange: (settings: PowerSettings) => void;
@@ -109,7 +111,7 @@
 
  <Stageboxes {distribution} screenId={screen.id} />
 
- <SignalCanvas {screen} {parts} activePart={1} focusedPort={focusedCircuit}
+ <SignalCanvas {drawingHeader} {screen} {parts} activePart={1} focusedPort={focusedCircuit}
   {colors} circuitPrefix="M" drawingLabel="Maitinimo grandinių maršrutai"
   onselect={() => {}} onlayout={() => {}} />
 

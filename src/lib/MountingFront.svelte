@@ -2,6 +2,7 @@
  import {drawVwxScene,presetCamera,vwxBounds,panelStyles} from './vwx-view';
  import type {VwxScene} from './vwx-types';
  import type {Screen} from './project';
+ import ModelViewBar from './ModelViewBar.svelte';
  export let scene:VwxScene;
  export let screen:Screen;
  export let trusses:string[],points:string[];
@@ -31,15 +32,13 @@
  }
  $: if(canvas&&width)render(canvas,width,height,projection,labels);
 </script>
-<div class="bar"><strong>Vaizdas iš priekio · {all?'Visas modelis':screen.name}</strong>
- {#if cabinets.length}<button type="button" class="secondary drawing-action" on:click={()=>overview=!overview}>{overview?'Rodyti pasirinktą ekraną':'Rodyti visą modelį'}</button>{/if}
-</div>
+<ModelViewBar title={`Vaizdas iš priekio · ${all?'Visas modelis':screen.name}`} overview={all}
+ ontoggle={cabinets.length?()=>overview=!overview:undefined}/>
 <div class="view" bind:clientWidth={width}><canvas bind:this={canvas} style:height={height+'px'} aria-label="Ekranai, santvaros ir keltuvai iš priekio"></canvas></div>
 {#if !all&&points.some(id=>!scene.objects.some(o=>o.id===id))}
  <small>Rankiniai plano taškai turi tik X ir Y koordinates. Jų aukštis priekiniame vaizde nežinomas.</small>
 {/if}
 <style>
- .bar{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap;margin:.6rem 0}
  .view{width:100%;min-width:0;background:#101720;border:1px solid #344351;border-radius:.5rem;overflow:hidden}
  canvas{display:block;width:100%}
 </style>

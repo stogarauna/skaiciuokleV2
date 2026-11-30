@@ -1,10 +1,12 @@
 <script lang="ts">
+ import type {Snippet} from 'svelte';
  import {signalColors as colors} from './route-colors';
  import type {Screen} from './project';
  import {physicalPanelNumber, signalOutputs, signalLineSummary} from './signal-output';
  import SignalCanvas from './SignalCanvas.svelte';
  import {defaultSignalOutput, defaultSignalSettings, fitPortRoute, signalEntryEdge, signalPartKey, signalPresets, snakePanelBlock, validPortCapacity, validSignalTrackLimit, type Cell, type SignalEntryEdge, type SignalOutputSettings, type SignalPartPositions, type SignalSettings} from './signal';
 
+ export let drawingHeader: Snippet | undefined = undefined;
  export let screen: Screen;
  export let onchange: (settings: SignalSettings) => void;
 
@@ -344,11 +346,13 @@
    <p class="signal-notice">Į šį portą panelės netelpa.</p>
   {/if}
  {/if}
- <SignalCanvas {screen} parts={outputs.parts} positions={settings.output?.positions}
+ <SignalCanvas {drawingHeader} {screen} parts={outputs.parts} positions={settings.output?.positions}
   editable={settings.output !== undefined} activePart={selectedPart} {focusedPort} {colors}
   bind:selected={selectedParts} onselect={selectPart} onlayout={saveLayout}
   panelBlock={markedBlock} {previewTail} onpanelblock={selectPanelBlock} onpanel={manual ? addPanel : undefined} />
  {#if manual}<p class="part-position">Spustelėk panelę arba apibrėžk bloką ir pasirink jungimo schemą.</p>{/if}
+ {:else}
+  {@render drawingHeader?.()}
  {/if}
  {#if outputs.parts.length}
   <dl class="signal-metrics" aria-live="polite">

@@ -9,6 +9,7 @@
  import RiggingSummary from '$lib/RiggingSummary.svelte';
  import {projectTrusses} from '$lib/rigging-summary';
  import Mounting from '$lib/Mounting.svelte';
+ import ModelViewBar from '$lib/ModelViewBar.svelte';
  import {resolveEquipmentWeights,type EquipmentWeights} from '$lib/mounting';
  import Power from '$lib/Power.svelte';
  import {defaultPowerSettings} from '$lib/power';
@@ -44,6 +45,12 @@
  };
  let mode:WorkspaceMode='screen';let tool:'select'|'edit'|'size'='select';let numbers=true;let dimensions=true;let zoom=100;
  let showRoutingModel=false;
+ let routingViewButton:HTMLButtonElement|undefined;
+ async function toggleRoutingModel(){
+  showRoutingModel=!showRoutingModel;
+  await tick();
+  routingViewButton?.focus();
+ }
  $: if(mode!=='signal'&&mode!=='power')showRoutingModel=false;
  let pdfBusy=false;
  let pixelMapBusy=false;
@@ -306,6 +313,11 @@
  async function exportPNG(){if(!svg)return;const clone=svg.cloneNode(true) as SVGSVGElement;clone.querySelectorAll('[data-centre-guides],[data-size-selection]').forEach(node=>node.remove());clone.setAttribute('xmlns','http://www.w3.org/2000/svg');clone.setAttribute('width','2000');clone.setAttribute('height','1400');const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)],{type:'image/svg+xml'}));try{const img=new Image();img.src=url;await img.decode();const canvas=document.createElement('canvas');canvas.width=2000;canvas.height=1400;const ctx=canvas.getContext('2d')!;ctx.fillStyle='#10151d';ctx.fillRect(0,0,2000,1400);ctx.drawImage(img,0,0);canvas.toBlob(b=>{if(b)download(b,'LED-2D-planas.png');},'image/png');}catch{message='Nepavyko eksportuoti PNG.';}finally{URL.revokeObjectURL(url);}}
 </script>
 
+{#snippet routingViewHeader()}
+ <ModelViewBar title={`2D vaizdas · ${showRoutingModel?'Visas modelis':screen.name}`} overview={showRoutingModel}
+  ontoggle={toggleRoutingModel} bind:button={routingViewButton}/>
+{/snippet}
+
 <svelte:window on:keydown={e=>{if(e.key==='Escape'&&pending)pending=null;}}/>
 <svelte:head><title>{betaTitle ? betaTitle+' · LED Studija' : 'LED Studija · 2D projektavimas'}</title><meta name="description" content="LED ekranų 2D planavimas, panelių katalogas, svorio ir galios skaičiuoklė." /></svelte:head>
 
@@ -355,10 +367,6 @@
   <main class="editor">
    <div class="editor-heading">
     <div><span class="eyebrow">{betaTitle?'ADMINISTRAVIMAS':'DARBO APLINKA'}</span><h1>{betaTitle||modeTitles[mode]}{#if !betaTitle&&(mode==='screen'||mode==='project')}<span>2D</span>{/if}</h1></div>
-    {#if !betaTitle&&screen&&(mode==='signal'||mode==='power')}
-     <button type="button" class="secondary drawing-action" aria-pressed={showRoutingModel}
-      on:click={()=>showRoutingModel=!showRoutingModel}>{showRoutingModel?'Rodyti pasirinktą ekraną':'Rodyti visą modelį'}</button>
-    {/if}
     {#if betaTitle}
      <a class="button secondary" href="/admin#beta-versijos">← Beta versijos</a>
     {:else}
@@ -397,14 +405,14 @@
     </div>
    {:else if mode==='signal'||mode==='power'}
     {#if showRoutingModel}
-     <RoutingOverview screens={project.screens} {distribution}/>
+     <RoutingOverview screens={project.screens} {distribution} drawingHeader={routingViewHeader}/>
     {/if}
     <div hidden={showRoutingModel}>
      {#key screen.id}
       {#if mode==='signal'}
-       <Signal {screen} onchange={signal=>update({signal})}/>
+       <Signal {screen} drawingHeader={showRoutingModel?undefined:routingViewHeader} onchange={signal=>update({signal})}/>
       {:else if distribution}
-       <Power {screen} {distribution} onchange={powerRouting=>update({powerRouting})}/>
+       <Power {screen} {distribution} drawingHeader={showRoutingModel?undefined:routingViewHeader} onchange={powerRouting=>update({powerRouting})}/>
       {/if}
      {/key}
     </div>

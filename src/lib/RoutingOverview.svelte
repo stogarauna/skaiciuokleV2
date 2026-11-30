@@ -1,4 +1,5 @@
 <script lang="ts">
+ import type {Snippet} from 'svelte';
  import type {Screen} from './project';
  import type {StageboxPlan} from './stagebox';
  import {signalOutputs,signalLineSummary} from './signal-output';
@@ -9,6 +10,7 @@
  import RouteMarkers from './RouteMarkers.svelte';
  import DrawingViewport from './DrawingViewport.svelte';
 
+ export let drawingHeader: Snippet | undefined = undefined;
  export let screens:Screen[];
  export let distribution:StageboxPlan|null;
  type Part={column:number;row:number;plan:RouteMap};
@@ -49,8 +51,8 @@
 </script>
 
 <section class="overview" aria-label={label}>
- <h2>Visas modelis</h2>
  <DrawingViewport {label} aspect={box.width/box.height}>
+  <svelte:fragment slot="drawingHeader">{@render drawingHeader?.()}</svelte:fragment>
   <svg class="model" viewBox={`${box.x} ${box.y} ${box.width} ${box.height}`} role="img" aria-label={label}>
    <RouteMarkers {colors} {markerId}/>
    {#each walls as {screen,parts} (screen.id)}
@@ -78,7 +80,6 @@
 
 <style>
  .overview{display:grid;gap:.75rem;min-width:0}
- h2{margin:0;font-size:17px}
  .model{display:block;width:100%;height:auto;background:#10151d}
  dl{margin:0;display:grid;gap:.35rem;font-size:.82rem}
  dl div{display:flex;align-items:baseline;flex-wrap:wrap;justify-content:space-between;gap:.25rem 1rem;padding:.55rem .75rem;background:#1b2530;border:1px solid var(--line);border-radius:6px}
