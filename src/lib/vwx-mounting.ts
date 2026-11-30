@@ -73,7 +73,7 @@ export function vwxMounting(screen:Screen,model:VwxDrawing,scene:VwxScene,catalo
  const walls=new Set(screen.vwxSource?.wallIds);
  for(const panel of scene.panels)if(panel.layerId===screen.vwxSource?.layerId)walls.delete(panel.wallId);
  let truss:TrussLength;
- if(!manual&&!screen.vwxSource&&!chosen.length)truss=configuredTruss(screen);
+ if(!manual&&!screen.vwxSource&&!chosen.length)truss=configuredTruss(screen,true);
  else if(!manual&&walls.size)truss={source:'vwx',metres:null,issue:'Modelyje nerastos visos šio ekrano sekcijos. Patikrinkite parinktą brėžinį.'};
  else if(!chosen.length||chosen.length!==ids.size||chosen.some(p=>p.m===undefined))
   truss={source:'vwx',metres:null,issue:'Trūksta santvaros segmentų arba jų ilgių. Patikrinkite šio ekrano komplektaciją.'};

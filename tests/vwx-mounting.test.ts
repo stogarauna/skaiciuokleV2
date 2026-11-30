@@ -4,6 +4,7 @@ import {makeScreen} from '../src/lib/project.ts';
 import {defaultMounting,mountingSummary} from '../src/lib/mounting.ts';
 import {emptyDrawings} from '../src/lib/drawing-project.ts';
 import {mountingDrawingReader,vwxMounting} from '../src/lib/vwx-mounting.ts';
+import {projectTrusses,riggingRows,trussStockRows} from '../src/lib/rigging-summary.ts';
 import type {VwxScene,VwxObject,VwxVec3} from '../src/lib/vwx-types.ts';
 
 const screen={...makeScreen({name:'P4',widthM:.5,heightM:.5,resX:104,resY:104,power:100,weightKg:5,frame1Kg:4,frameHalfKg:2}),cols:7,vwxSource:{layerId:'video',wallIds:['led']}};
@@ -47,4 +48,27 @@ test('resolve a saved screen in its own drawing when a different drawing is acti
  assert.equal((await reader(drawings,screen.vwxSource,[]))?.model.hash,model.hash);
  assert.equal((await reader(drawings,undefined,[model.hash]))?.model.hash,model.hash);
  assert.deepEqual(reads,['other','rig']);
+});
+
+test('report keeps hardware tied to width and groups actual VWX segments by length',async()=>{
+ const drawings={...emptyDrawings(),vwxModels:[model],activeVwx:model.hash};
+ // A second 1 m screen selects one of the same physical segments.
+ const second={...screen,id:'second',name:'DJ',cols:2,mounting:{...defaultMounting(),vwxTrusses:{rig:['a']}}};
+ const project={version:1 as const,name:'Test',screens:[screen,second],drawings};
+ const map=await projectTrusses(project,mountingDrawingReader(async()=>scene));
+ assert.deepEqual(riggingRows(project,map),[
+  [screen.name,'3,5 m','3 × 1 m + 1 × 0,5 m','7 × 2 m','7 vnt.','2 × 2 m','4 m'],
+  ['DJ','1 m','1 × 1 m','2 × 2 m','2 vnt.','2 m','2 m']
+ ]);
+ assert.deepEqual(trussStockRows(project,map),[['Global Truss F45 · 2 m','2 vnt.']]);
+});
+test('a project with a VWX file never substitutes width for missing truss geometry',async()=>{
+ const loose={...screen,vwxSource:undefined,panel:{...screen.panel,name:'P2 XR'}};
+ const project={version:1 as const,name:'Test',screens:[loose],drawings:{...emptyDrawings(),vwxModels:[model]}};
+ for(const read of [async()=>scene,async()=>{throw Error('missing');}]){
+  const map=await projectTrusses(project,mountingDrawingReader(read));
+  assert.equal(map.get(loose.id)?.metres,null);
+  assert.deepEqual(riggingRows(project,map)[0].slice(2),['7 × 0,5 m','7 × 2 m','7 vnt.','—','Nenustatytas']);
+  assert.deepEqual(trussStockRows(project,map),[]);
+ }
 });

@@ -43,10 +43,11 @@ export function hangingFrameWeight(s:Screen,length:0.5|1){
  return catalogWeight!==undefined?catalogWeight:frameWeight(model.name,length);
 }
 export type TrussLength={metres:number|null;source:'width'|'manual'|'vwx'|'confirmed'|'bounds';issue?:string;pointIssue?:string};
-export const trussSourceLabels={width:'Pagal ekrano plotį',manual:'Įvesta ranka',vwx:'Pagal VWX segmentus',confirmed:'VWX segmentai su įvestais ilgiais',bounds:'Pagal VWX gabaritą (apytiksliai)'};
-export function configuredTruss(s:Screen):TrussLength{
+export const trussSourceLabels={width:'Įvertis pagal ekrano plotį',manual:'Įvesta ranka',vwx:'Pagal VWX segmentus',confirmed:'VWX segmentai su įvestais ilgiais',bounds:'Pagal VWX gabaritą (apytiksliai)'};
+export function configuredTruss(s:Screen,hasVwx=false):TrussLength{
  if(s.vwxSource||Object.keys(s.mounting?.vwxTrusses??{}).length)
   return {metres:null,source:'vwx',issue:'Nenustatytas VWX santvaros ilgis. Patikrinkite brėžinį ir parinktus segmentus.'};
+ if(hasVwx)return {metres:null,source:'vwx',issue:'Parinkite šio ekrano santvaros segmentus VWX brėžinyje.'};
  if(s.mounting?.manualTrussM!==undefined)return {metres:s.mounting.manualTrussM,source:'manual'};
  return {metres:hangingPlan(s).width,source:'width'};
 }

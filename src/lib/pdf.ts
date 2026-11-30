@@ -1,5 +1,6 @@
 import {supportLoads,supportScopeNote} from './support-loads.ts';
-import {configuredTruss,mountingSummary,trussSourceLabels,type TrussLength} from './mounting.ts';
+import {riggingColumns,riggingRows,trussStockRows,type ReportTruss} from './rigging-summary.ts';
+import {configuredTruss,mountingSummary,trussSourceLabels} from './mounting.ts';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { stats, type Project } from './project.ts';
@@ -9,7 +10,7 @@ import {signalOutputs,signalLineSummary} from './signal-output.ts';
 import {appendSignalPage,drawSignalMap} from './pdf-signal.ts';
 import {appendPowerPage} from './pdf-power.ts';
 const f=(n:number,d=2)=>new Intl.NumberFormat('lt-LT',{maximumFractionDigits:d}).format(n).replace(/\u00a0/g,' ');
-export function createProjectPDF(project:Project,fontBase64:string,date=new Date(),trusses:ReadonlyMap<string,TrussLength>=new Map()):jsPDF {
+export function createProjectPDF(project:Project,fontBase64:string,date=new Date(),trusses:ReadonlyMap<string,ReportTruss>=new Map()):jsPDF {
  const doc=new jsPDF({orientation:'landscape',unit:'mm',format:'a4',compress:true});
  doc.addFileToVFS('OpenSans.ttf',fontBase64);doc.addFont('OpenSans.ttf','OpenSans','normal');doc.setFont('OpenSans');
  doc.setProperties({title:project.name,subject:'LED ekranų brėžinys ir suvestinė',creator:'LED Studija'});
@@ -63,8 +64,9 @@ export function createProjectPDF(project:Project,fontBase64:string,date=new Date
  const mountingIssues:string[][]=[];
  const hangingScreens=screens.filter(screen=>screen.mounting?.mode!=='standing');
  for(const screen of screens){
-  const summary=mountingSummary(screen,project.equipmentWeights,trusses.get(screen.id));
+  const summary=mountingSummary(screen,project.equipmentWeights,trusses.get(screen.id)??configuredTruss(screen,!!project.drawings?.vwxModels?.length));
   for(const line of summary.lines){
+   if(line.unit==='m')continue; // Physical VWX segments are counted once across screens below.
    let name=line.name;
    // Cabinets and hanging frames must be picked by their compatible model.
    if(name==='LED panelės'||name.startsWith('Pakabinimo rėmai')){
@@ -77,6 +79,7 @@ export function createProjectPDF(project:Project,fontBase64:string,date=new Date
   for(const issue of summary.issues)mountingIssues.push([`${screen.name} · ${issue}`,'']);
  }
  const quantityRows=Array.from(equipment.values(),item=>[item.name,`${f(item.quantity)} ${item.unit}`]);
+ quantityRows.push(...trussStockRows(project,trusses));
  const signalLines=outputPlans.map(signalLineSummary);
  const signalCount=signalLines.reduce((sum,lines)=>sum+lines.count,0);
  const signalIncomplete=signalLines.some(lines=>!lines.complete);
@@ -89,8 +92,18 @@ export function createProjectPDF(project:Project,fontBase64:string,date=new Date
  );
  const routingIncomplete=signalIncomplete||distribution.incomplete;
  if(routingIncomplete)quantityRows.push(['Komutacija nepilna. Žr. ekranų brėžinius.','']);
+ let equipmentY=chartY+chartH+4;
+ if(hangingScreens.length){
+  autoTable(doc,{
+   startY:equipmentY,head:[riggingColumns],body:riggingRows(project,trusses),
+   margin:{top:12,left:12,right:12,bottom:14},rowPageBreak:'avoid',
+   styles:{font:'OpenSans',fontStyle:'normal',fontSize:8,cellPadding:1.5},
+   headStyles:{fillColor:[35,65,72]},columnStyles:{5:{cellWidth:52}}
+  });
+  equipmentY=(doc as unknown as {lastAutoTable:{finalY:number}}).lastAutoTable.finalY+4;
+ }
  autoTable(doc,{
-  startY:chartY+chartH+4,head:[['Reikalinga įranga ir jungtys','Kiekis']],body:[...quantityRows,...mountingIssues],
+  startY:equipmentY,head:[['Reikalinga įranga ir jungtys','Kiekis']],body:[...quantityRows,...mountingIssues],
   margin:{top:12,left:12,right:12,bottom:14},
   styles:{font:'OpenSans',fontStyle:'normal',fontSize:9,cellPadding:1.25},
   headStyles:{fillColor:[35,65,72]},columnStyles:{1:{halign:'right',cellWidth:42}},
@@ -98,7 +111,7 @@ export function createProjectPDF(project:Project,fontBase64:string,date=new Date
  });
  let rigY=(doc as unknown as {lastAutoTable:{finalY:number}}).lastAutoTable.finalY+6;
  for(const screen of hangingScreens){
-  const truss=trusses.get(screen.id)??configuredTruss(screen);
+  const truss=trusses.get(screen.id)??configuredTruss(screen,!!project.drawings?.vwxModels?.length);
   const summary=mountingSummary(screen,project.equipmentWeights,truss);
   const load=supportLoads(screen,project.equipmentWeights,truss);
   doc.setFont('OpenSans');doc.setFontSize(7);

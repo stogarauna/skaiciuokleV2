@@ -6,15 +6,17 @@
  import {downloadDXF} from '$lib/dxf';
  import {createPixelMap,pixelMapDimensions,type PixelMapFormat} from '$lib/pixel-map';
  import UsagePreference from '$lib/UsagePreference.svelte';
+ import RiggingSummary from '$lib/RiggingSummary.svelte';
+ import {projectTrusses} from '$lib/rigging-summary';
  import Mounting from '$lib/Mounting.svelte';
- import {resolveEquipmentWeights,type EquipmentWeights,type TrussLength} from '$lib/mounting';
+ import {resolveEquipmentWeights,type EquipmentWeights} from '$lib/mounting';
  import Power from '$lib/Power.svelte';
  import {defaultPowerSettings} from '$lib/power';
  import Signal from '$lib/Signal.svelte';
  import PlanImport from '$lib/PlanImport.svelte';
  import {drawingLayoutReference,drawingSources,type DrawingProject} from '$lib/drawing-project';
  import {decodeDrawingImage,readDrawingImage,readVwxScene,openProjectFile,projectPackage,retireDrawingImages,startDrawingCacheSession} from '$lib/drawing-files';
- import {mountingDrawingReader,vwxMounting} from '$lib/vwx-mounting';
+ import {mountingDrawingReader} from '$lib/vwx-mounting';
  import {frontDrawingHeight,layoutFromDrawing} from '$lib/drawing-layout';
  import Transport from '$lib/Transport.svelte';
  import BridleCalculator from '$lib/Bridle.svelte';
@@ -281,13 +283,7 @@
   try{
    const [{createProjectPDF,pdfFilename},response]=await Promise.all([import('$lib/pdf'),fetch('/fonts/OpenSans-Latin.base64')]);
    if(!response.ok)throw Error('Nepavyko įkelti PDF šrifto.');
-   const readDrawing=mountingDrawingReader(readVwxScene);
-   const trusses=new Map<string,TrussLength>();
-   for(const s of snapshot.screens){
-    if(s.mounting?.mode==='standing')continue;
-    const view=await readDrawing(snapshot.drawings,s.vwxSource,Object.keys(s.mounting?.vwxTrusses??{}));
-    if(view?.scene)trusses.set(s.id,vwxMounting(s,view.model,view.scene).truss);
-   }
+   const trusses=await projectTrusses(snapshot,mountingDrawingReader(readVwxScene));
    const doc=createProjectPDF(snapshot,await response.text(),new Date(),trusses);download(doc.output('blob'),pdfFilename(snapshot.name));}catch(e){message='Nepavyko sukurti PDF. Bandykite dar kartą.';console.error(e);}finally{pdfBusy=false;}}
  async function exportPixelMap(format:PixelMapFormat){
   if(!screen||pixelMapBusy)return;
@@ -448,7 +444,7 @@
     <div class="canvas-bottom"><span><i></i> {tool==='size'?(pending?'Pasirinkite greta esančią siaurą panelę toje pačioje eilėje. Esc atšaukia pasirinkimą.':'Spustelėkite plačią panelę, kad ją padalintumėte, arba dvi gretimas siauras paneles, kad jas sujungtumėte.') :tool==='edit'?'Spustelėkite panelę, kad ją išimtumėte arba grąžintumėte':mode==='project'?'Tempiant ekranų centrai pritraukiami prie gairių':'Ištiesinta išklotinė · lenkimą žr. skiltyje „Lenkimas“'}</span><ZoomControls percent={zoom} onchange={value=>zoom=value} /></div>
    </div>
    <div class="display-options"><label><input type="checkbox" bind:checked={numbers} /> Panelių numeracija</label><label><input type="checkbox" bind:checked={dimensions} /> Matmenys</label><span>{screen.mixed?'1 langelis = '+f(screen.panel.widthM)+' × '+f(screen.panel.heightM)+' m':'1 panelė = 1 tinklelio langelis'}</span></div>
-   <section class="project-summary"><div class="section-heading">VISO PROJEKTO SUVESTINĖ <span>{project.screens.length} ekran.</span></div><div class="summary-grid"><div><small>Panelės</small><strong>{f(totals.n,0)} <em>vnt.</em></strong></div><div><small>LED plotas</small><strong>{f(totals.area)} <em>m²</em></strong></div><div><small>Panelių svoris{totals.missingWeight?' · nepilnas':''}</small><strong>{f(totals.weight,1)} <em>kg</em></strong></div><div><small>Galia pagal katalogą{totals.missingPower?' · nepilna':''}</small><strong>{f(totals.power/1000)} <em>kW</em></strong></div></div></section>
+   <section class="project-summary"><div class="section-heading">VISO PROJEKTO SUVESTINĖ <span>{project.screens.length} ekran.</span></div><div class="summary-grid"><div><small>Panelės</small><strong>{f(totals.n,0)} <em>vnt.</em></strong></div><div><small>LED plotas</small><strong>{f(totals.area)} <em>m²</em></strong></div><div><small>Panelių svoris{totals.missingWeight?' · nepilnas':''}</small><strong>{f(totals.weight,1)} <em>kg</em></strong></div><div><small>Galia pagal katalogą{totals.missingPower?' · nepilna':''}</small><strong>{f(totals.power/1000)} <em>kW</em></strong></div></div><RiggingSummary {project}/></section>
    {/if}
    {/if}
   </main>

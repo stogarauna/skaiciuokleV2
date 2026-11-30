@@ -32,7 +32,7 @@
  $: void restore(drawings,source,selectionKey);
  $: parts=view?.scene?trussParts(view.scene):[];
  $: rig=view?.scene?vwxMounting(screen,view.model,view.scene,parts):undefined;
- $: truss=rig?.truss??configuredTruss(screen);
+ $: truss=rig?.truss??configuredTruss(screen,!!drawings?.vwxModels?.length);
  $: plan=hangingPlan(screen);
  $: summary=mountingSummary(screen,weights,truss);
  $: load=supportLoads(screen,weights,truss);
