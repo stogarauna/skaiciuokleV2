@@ -16,15 +16,15 @@ test('the nearest hanging centre has priority, including near beam crossings',()
 });
 
 test('project onto finite axes and capture real crossings',()=>{
- assert.deepEqual(centerSnap({x:4,y:2},3,[],[diagonal]),{kind:'beam',point:{x:3,y:3}});
- assert.deepEqual(centerSnap({x:104,y:1},5,[],[horizontal]),{kind:'beam',point:{x:100,y:0}});
- assert.deepEqual(centerSnap({x:3,y:1},5,[],[diagonal,horizontal]),{kind:'crossing',point:{x:0,y:0}});
+ assert.deepEqual(centerSnap({x:4,y:2},3,[],[diagonal]),{kind:'beam',point:{x:3,y:3},axes:[diagonal]});
+ assert.deepEqual(centerSnap({x:104,y:1},5,[],[horizontal]),{kind:'beam',point:{x:100,y:0},axes:[horizontal]});
+ assert.deepEqual(centerSnap({x:3,y:1},5,[],[diagonal,horizontal]),{kind:'crossing',point:{x:0,y:0},axes:[horizontal,diagonal]});
  assert.equal(centerSnap({x:0,y:0},12,[],[[{x:0,y:0},{x:0,y:0}]]),undefined);
 });
 
 test('Shift intersects the beam with the locked axis and rejects off-axis centres',()=>{
  const origin={x:0,y:30};
- assert.deepEqual(centerSnap({x:32,y:33},5,[{x:32,y:32}],[diagonal],origin),{kind:'beam',point:{x:30,y:30}});
+ assert.deepEqual(centerSnap({x:32,y:33},5,[{x:32,y:32}],[diagonal],origin),{kind:'beam',point:{x:30,y:30},axes:[diagonal]});
  assert.equal(centerSnap({x:32,y:33},5,[{x:32,y:32}],[horizontal],origin),undefined);
 });
 
@@ -37,8 +37,8 @@ test('separate VWX members keep distinct centrelines; isolated outlines have no 
  }]};
  const {beamAxes:axes}=vwxBeamGeometry(scene);
  assert.equal(axes.length,2);
- assert.deepEqual(centerSnap({x:250,y:96},10,[],axes),{kind:'beam',point:{x:250,y:100}});
- assert.deepEqual(centerSnap({x:1225,y:904},10,[],axes),{kind:'beam',point:{x:1225,y:900}});
+ assert.deepEqual(centerSnap({x:250,y:96},10,[],axes),{kind:'beam',point:{x:250,y:100},axes:[axes[0]]});
+ assert.deepEqual(centerSnap({x:1225,y:904},10,[],axes),{kind:'beam',point:{x:1225,y:900},axes:[axes[1]]});
  assert.equal(centerSnap({x:250,y:1550},12,[],axes),undefined);
 });
 
@@ -98,7 +98,7 @@ test('two capped ends stop 10 mm from opposite beam faces but snap to one reprod
  const {beamAxes,beamJunctions}=vwxBeamGeometry(jointScene([{x:0,from:110,to:1800},{x:.005,from:-1600,to:-110}]));
  assert.equal(beamJunctions.length,1);
  for(const raw of [{x:-46,y:-17},{x:30,y:8}]){
-  assert.deepEqual(centerSnap(raw,16,[],beamAxes,undefined,beamJunctions),{kind:'crossing',point:{x:0,y:0}});
+  assert.deepEqual(centerSnap(raw,16,[],beamAxes,undefined,beamJunctions),{kind:'crossing',point:{x:0,y:0},axes:beamJunctions[0].axes});
  }
  assert.deepEqual(centerSnap({x:1,y:0},16,[{x:2,y:3}],beamAxes,undefined,beamJunctions),{kind:'hoist',point:{x:2,y:3}});
  assert.notEqual(centerSnap({x:33,y:1},8,[],beamAxes,undefined,beamJunctions)?.kind,'crossing');
@@ -121,4 +121,29 @@ test('clear openings, extrapolation beyond both ends and disjoint elevations do 
   jointScene([{x:0,from:110,to:1800,z:1000}]),
   jointScene([])
  ])assert.deepEqual(vwxBeamGeometry(scene).beamJunctions,[]);
+});
+
+test('both beam axes stay selectable inside a capped joint and cross at its centre',()=>{
+ const {beamAxes,beamJunctions}=vwxBeamGeometry(jointScene([{x:0,from:110,to:1800},{x:0,from:-1600,to:-110}]));
+ for(const y of [-70,28,70]){
+  const hit=centerSnap({x:1,y},12,[],beamAxes,undefined,beamJunctions);
+  assert.equal(hit?.kind,'beam');assert.deepEqual(hit.point,{x:0,y});
+ }
+ const horizontalHit=centerSnap({x:40,y:1},12,[],beamAxes,undefined,beamJunctions);
+ assert.equal(horizontalHit?.kind,'beam');assert.deepEqual(horizontalHit.point,{x:40,y:0});
+ const raw={x:7,y:3};
+ assert.equal(centerSnap(raw,12,[],beamAxes,undefined,beamJunctions)?.axes?.length,2);
+ assert.deepEqual(centerSnap(raw,12,[],beamAxes,undefined,beamJunctions,'vertical')?.point,{x:0,y:3});
+ const h=centerSnap(raw,12,[],beamAxes,undefined,beamJunctions,'horizontal');
+ assert.ok(h&&Math.abs(h.point.x-7)<1e-8&&h.point.y===0);
+ assert.equal(centerSnap({x:300,y:0},12,[],beamAxes,undefined,beamJunctions,'vertical'),undefined);
+ const marks=[{x:6,y:3}];
+ assert.equal(centerSnap(raw,12,marks,beamAxes,undefined,beamJunctions,'vertical')?.kind,'hoist');
+});
+
+test('a one-sided continuation stops at the joint and clear gaps stay free',()=>{
+ const {beamAxes,beamJunctions}=vwxBeamGeometry(jointScene([{x:0,from:110,to:1600}]));
+ assert.equal(centerSnap({x:0,y:-30},12,[],beamAxes,undefined,beamJunctions,'vertical'),undefined);
+ const gap=vwxBeamGeometry(jointScene([{x:0,from:250,to:1800}]));
+ assert.equal(centerSnap({x:0,y:70},12,[],gap.beamAxes,undefined,gap.beamJunctions,'vertical'),undefined);
 });

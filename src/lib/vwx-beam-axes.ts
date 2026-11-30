@@ -44,13 +44,13 @@ function memberAxis(points:VwxVec3[],edges:readonly [number,number][]):BeamSecti
 
 // Compare finite members in their XY projection. A butt joint ends at the face of
 // the receiving beam, so the two measured centreline segments may never cross.
-function beamJunctions(sections:BeamSection[]):BeamJunction[]{
+function snapGeometry(sections:BeamSection[]){
  const members=sections.map(section=>{
   const [a,b]=section.axis,dx=b.x-a.x,dy=b.y-a.y,length=Math.hypot(dx,dy);
   const half=section.width/2;
   // Small drafting gaps are allowed at the receiving face, independently of zoom.
   const reach=half+Math.min(20,section.width*.1);
-  return {...section,a,length,ux:dx/length,uy:dy/length,reach,
+  return {...section,a,length,ux:dx/length,uy:dy/length,reach,start:0,end:length,
    left:Math.min(a.x,b.x)-reach,right:Math.max(a.x,b.x)+reach,
    bottom:Math.min(a.y,b.y)-reach,top:Math.max(a.y,b.y)+reach};
  }).sort((a,b)=>a.left-b.left);
@@ -68,7 +68,11 @@ function beamJunctions(sections:BeamSection[]):BeamJunction[]{
    const pastA=Math.max(0,-t,t-a.length),pastB=Math.max(0,-u,u-b.length);
    if(pastA>.001 && pastB>.001)continue;
    if(pastA*Math.abs(sin)>b.reach || pastB*Math.abs(sin)>a.reach)continue;
-   junctions.push({point:{x:a.a.x+t*a.ux,y:a.a.y+t*a.uy},captureRadius:.38*Math.min(a.width,b.width)});
+   // Make each axis selectable up to this verified joint. Only the snap geometry
+   // gains this continuation; the drawing and its physical member lengths stay finite.
+   a.start=Math.min(a.start,t);a.end=Math.max(a.end,t);
+   b.start=Math.min(b.start,u);b.end=Math.max(b.end,u);
+   junctions.push({point:{x:a.a.x+t*a.ux,y:a.a.y+t*a.uy},axes:[a.axis,b.axis],captureRadius:.38*Math.min(a.width,b.width)});
   }
  }
  // Opposing ends often differ by a few microns in VWX. Both should select the
@@ -85,7 +89,11 @@ function beamJunctions(sections:BeamSection[]):BeamJunction[]{
   if(match)match.captureRadius=Math.max(match.captureRadius,joint.captureRadius);
   else unique.push(joint);
  }
- return unique;
+ const beamAxes=members.map((m):AxisSegment=>[
+  m.start===0?m.axis[0]:{x:m.a.x+m.start*m.ux,y:m.a.y+m.start*m.uy},
+  m.end===m.length?m.axis[1]:{x:m.a.x+m.end*m.ux,y:m.a.y+m.end*m.uy}
+ ]);
+ return {beamAxes,beamJunctions:unique};
 }
 
 export function vwxBeamGeometry(scene:VwxScene){
@@ -126,5 +134,6 @@ export function vwxBeamGeometry(scene:VwxScene){
    }
   }
  }
- return {beamAxes:[...sections.map(s=>s.axis),...axes],beamJunctions:beamJunctions(sections)};
+ const {beamAxes,beamJunctions}=snapGeometry(sections);
+ return {beamAxes:[...beamAxes,...axes],beamJunctions};
 }

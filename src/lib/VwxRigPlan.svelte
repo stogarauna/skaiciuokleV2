@@ -8,7 +8,7 @@
  import type {Screen} from './project';
  import type {RigManualPoint} from './vwx-view';
  import {vwxRigDatumLayouts, type VwxRigAxis} from './vwx-rig-datum';
- import {centerSnap,lockedPoint,snapLabels,snapRadiusPx,type AxisSegment,type SnapKind} from './plan-snap';
+ import {centerSnap,lockedPoint,snapLabels,snapRadiusPx,type AxisSegment,type SnapHit,type SnapDirection} from './plan-snap';
  import {rememberMeasurement} from './measurement-undo';
  import VwxRigDatum from './VwxRigDatum.svelte';
  import RigOverlay from './RigOverlay.svelte';
@@ -43,7 +43,8 @@
  let history:MeasurementEdit[]=[];
  let chainId:string|undefined;
  let pointerSheet:RigXY|undefined,shiftHeld=false;
- let targetKind:SnapKind|undefined;
+ let targetHit:SnapHit|undefined;
+ let snapDirection:SnapDirection='both';
  $: centers=geometry.hoists.map(h=>h.p);
  $: beamAxes=[...geometry.beamAxes,...axes.map((a):AxisSegment=>a.orientation==='vertical'
   ?[{x:a.position,y:camera.cy-sheetHeight/camera.scale},{x:a.position,y:camera.cy+sheetHeight/camera.scale}]
@@ -103,7 +104,7 @@
  function finish(){
   const last=history.at(-1);
   if(last?.kind==='start'&&last.id===chainId)history=history.slice(0,-1);
-  origin=undefined;cursor=undefined;chainId=undefined;pointerSheet=undefined;targetKind=undefined;
+  origin=undefined;cursor=undefined;chainId=undefined;pointerSheet=undefined;targetHit=undefined;
  }
  export function finishEditing(){
   if(mode==='measure'&&origin){finish();return true;}
@@ -122,7 +123,7 @@
   const step=history.at(-1);
   if(!step||mode==='mark')return false;
   history=history.slice(0,-1);
-  pointerSheet=undefined;targetKind=undefined;
+  pointerSheet=undefined;targetHit=undefined;
   if(step.kind==='start'){
    finish();
   }else if(step.kind==='chain'){
@@ -162,20 +163,29 @@
   }
   return nearest;
  }
+ function snapCaption(hit:SnapHit){
+  if(hit.kind==='beam'&&hit.axes?.length){
+   const [a,b]=hit.axes[0],dx=Math.abs(b.x-a.x),dy=Math.abs(b.y-a.y);
+   if(dx<=.05*dy)return 'Vertikali sijos ašis';
+   if(dy<=.05*dx)return 'Horizontali sijos ašis';
+  }
+  return snapLabels[hit.kind];
+ }
  function target(sheet:RigXY,lock=false) {
   const raw=unprojectRig(sheet,camera);
   const screenScale=svg.getScreenCTM()?.a||1;
   const tolerance=snapRadiusPx/(camera.scale*screenScale);
   const lockOrigin=lock&&mode==='measure'?origin:undefined;
-  const hit=snap&&mode==='measure'?centerSnap(raw,tolerance,centers,beamAxes,lockOrigin,geometry.beamJunctions):undefined;
-  targetKind=hit?.kind;
+  const hit=snap&&mode==='measure'?centerSnap(raw,tolerance,centers,beamAxes,lockOrigin,geometry.beamJunctions,snapDirection):undefined;
+  targetHit=hit;
   if(hit)return hit.point;
   if(lockOrigin)return lockedPoint(raw,lockOrigin);
+  if(mode==='measure'&&snapDirection!=='both')return raw;
   return snap?snapRigPoint(raw,tolerance,geometry):raw;
  }
  // Recompute the same target for hover and click when a view or modifier changes.
  $: if(pointerSheet && svg && !drag?.panning){
-  camera;geometry;centers;beamAxes;snap;mode;origin;
+  camera;geometry;centers;beamAxes;snap;snapDirection;mode;origin;
   cursor=target(pointerSheet,shiftHeld);
  }
  function zoom(factor:number,center={x:sheetWidth/2,y:sheetHeight/2}) {
@@ -255,7 +265,7 @@
    const dx=e.key==='ArrowLeft'?-step:e.key==='ArrowRight'?step:0;
    const dy=e.key==='ArrowDown'?-step:e.key==='ArrowUp'?step:0;
    const p=cursor??{x:camera.cx,y:camera.cy};
-   pointerSheet=undefined;targetKind=undefined;cursor={x:p.x+dx,y:p.y+dy};
+   pointerSheet=undefined;targetHit=undefined;cursor={x:p.x+dx,y:p.y+dy};
   }
  }
 </script>
@@ -279,7 +289,12 @@
    <button type="button" disabled={!origin} on:click={finish}>Naujas matavimas (Esc)</button>
   {/if}
   <label><input type="checkbox" bind:checked={snap}/> Prilipti prie geometrijos</label>
-  {#if mode==='measure'}<small>Shift – tiesi linija</small>{/if}
+  {#if mode==='measure'}
+   {#if snap}<label>Sijos ašis <select aria-label="Sijos ašis" bind:value={snapDirection}>
+    <option value="both">Abi</option><option value="vertical">Vertikali</option><option value="horizontal">Horizontali</option>
+   </select></label>{/if}
+   <small>Shift – tiesi linija</small>
+  {/if}
  </div>
  <VwxRigDatum bind:this={datumControls} enabled={sheetVisible&&mode==='datum'} {axes} {marks} onchange={changeAxes} bind:excludedIds={excludedDatumIds}/>
  <!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions (This drawing editor is keyboard-operable with arrows, Enter, Escape and zoom keys.) -->
@@ -337,12 +352,17 @@
    {#if origin||cursor}
     <g data-preview="true" fill="none" stroke="#c13b34" stroke-width="1.2">
      {#if pending}<path d={pending.path+pending.extensions} stroke-dasharray="4 2"/><text x={pending.x} y={pending.y} font-family="Arial" font-size="11" fill="#ae271e" stroke="white" stroke-width="2" paint-order="stroke">{pending.label}</text>{/if}
-     {#if cursor && snap && targetKind && mode==='measure'}
+     {#if cursor && snap && targetHit && mode==='measure'}
       {@const pos=projectRig(cursor,camera)}
-      <g data-snap={targetKind} transform={'translate('+pos.x+' '+pos.y+')'} pointer-events="none">
+      <g data-snap={targetHit.kind} transform={'translate('+pos.x+' '+pos.y+')'} pointer-events="none">
+       {#each targetHit.axes??[] as [a,b]}
+        <g transform={'rotate('+Math.atan2(a.y-b.y,b.x-a.x)*180/Math.PI+')'} data-axis-guide>
+         <path d="M-19 0H19" stroke="white" stroke-width="4"/><path d="M-19 0H19" stroke="#007363" stroke-width="1.8"/>
+        </g>
+       {/each}
        <circle r="7" stroke="white" stroke-width="4"/><circle r="7" stroke="#007363" stroke-width="2"/>
        <path d="M-4 0H4 M0 -4V4" stroke="#007363"/>
-       <text x={pos.x>sheetWidth-155?-12:12} y={pos.y<19?18:-10} text-anchor={pos.x>sheetWidth-155?'end':'start'} font-family="Arial" font-size="12" font-weight="bold" fill="#005a4e" stroke="white" stroke-width="3" paint-order="stroke">{snapLabels[targetKind]}</text>
+       <text x={pos.x>sheetWidth-155?-12:12} y={pos.y<19?18:-10} text-anchor={pos.x>sheetWidth-155?'end':'start'} font-family="Arial" font-size="12" font-weight="bold" fill="#005a4e" stroke="white" stroke-width="3" paint-order="stroke">{snapCaption(targetHit)}</text>
       </g>
      {:else if cursor}<circle cx={projectRig(cursor,camera).x} cy={projectRig(cursor,camera).y} r="4"/>{/if}
      {#if origin}<circle cx={projectRig(origin,camera).x} cy={projectRig(origin,camera).y} r="3" fill="#b62823"/>{/if}
