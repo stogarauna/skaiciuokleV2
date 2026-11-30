@@ -5,13 +5,22 @@
  export let scene:VwxScene;
  export let screen:Screen;
  export let trusses:string[],points:string[];
+ export let loadOverview:()=>Promise<Set<string>>;
  let overview=false,canvas:HTMLCanvasElement,width=0;
+ let overviewIds=new Set<string>();
  const camera=presetCamera('front');
  $: walls=new Set(screen.vwxSource?.wallIds);
  $: cabinets=scene.panels.filter(p=>p.layerId===screen.vwxSource?.layerId&&walls.has(p.wallId));
  $: all=overview||!cabinets.length;
- $: chosen=new Set([...trusses,...points]);
- $: projection={...scene,panels:all?scene.panels:cabinets,objects:scene.objects.filter(o=>o.kind!=='context'&&(all||chosen.has(o.id)))};
+ $: overviewRequest=all?loadOverview():null;
+ $: if(overviewRequest)void showOverview(overviewRequest);
+ async function showOverview(request:Promise<Set<string>>){
+  overviewIds=new Set();
+  const ids=await request;
+  if(request===overviewRequest)overviewIds=ids;
+ }
+ $: chosen=all?overviewIds:new Set([...trusses,...points]);
+ $: projection={...scene,panels:all?scene.panels:cabinets,objects:scene.objects.filter(o=>o.kind!=='context'&&chosen.has(o.id))};
  $: labels=Object.fromEntries(scene.objects.filter(o=>o.kind==='hoist').map((o,i)=>[o.id,'T'+(i+1)]));
  $: height=Math.max(220,Math.min(460,width*.55));
  function render(el:HTMLCanvasElement,w:number,h:number,view:VwxScene,names:Record<string,string>){

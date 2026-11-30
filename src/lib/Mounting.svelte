@@ -5,11 +5,12 @@
  import type {Screen} from './project';
  import {configuredTruss,defaultMounting,catalogWeights,equipmentFields,equipmentKeys,hangingPlan,hangingFrameWeight,selectedSlingLength,mountingSummary,trussSourceLabels,type Mounting,type EquipmentWeights} from './mounting';
  import {readVwxScene} from './drawing-files';
- import {mountingDrawingReader,trussParts,vwxMounting} from './vwx-mounting';
+ import {mountingDrawingReader,mountingOverviewObjects,trussParts,vwxMounting} from './vwx-mounting';
  import VwxTrusses from './VwxTrusses.svelte';
  import type {DrawingProject} from './drawing-project';
  export let drawings:DrawingProject|undefined=undefined;
  export let screen:Screen;
+ export let screens:Screen[];
  export let weights:EquipmentWeights=catalogWeights();
  export let onchange:(m:Mounting)=>void;
  const readDrawing=mountingDrawingReader(readVwxScene);
@@ -66,7 +67,8 @@
   {/if}
  {/if}
  {#if loading}<p role="status">Skaitomas VWX brėžinys…</p>
- {:else if view?.scene&&rig}<VwxTrusses {screen} model={view.model} scene={view.scene} {rig} mounting={m} {onchange}/>
+ {:else if view?.scene&&rig}<VwxTrusses {screen} model={view.model} scene={view.scene} {rig} mounting={m} {onchange}
+  loadOverview={mountingOverviewObjects.bind(null,screens,drawings,view.model,readDrawing)}/>
  {:else if view}<p class="warning">Nepavyko perskaityti „{view.model.name}“. Įkelkite brėžinį iš naujo.</p>{/if}
  {#if m.mode==='hanging'}
   <details><summary>Pakabinimo komplektacija <small>{plan.attachments} strop. · {plan.attachments} šek.</small></summary>

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {makeScreen} from '../src/lib/project.ts';
 import {defaultMounting,mountingSummary} from '../src/lib/mounting.ts';
 import {emptyDrawings} from '../src/lib/drawing-project.ts';
-import {mountingDrawingReader,vwxMounting} from '../src/lib/vwx-mounting.ts';
+import {mountingDrawingReader,mountingOverviewObjects,vwxMounting} from '../src/lib/vwx-mounting.ts';
 import {projectTrusses,riggingRows,trussStockRows} from '../src/lib/rigging-summary.ts';
 import type {VwxScene,VwxObject,VwxVec3} from '../src/lib/vwx-types.ts';
 
@@ -15,6 +15,22 @@ function segment(id:string,x:number,name='FD44-200'):VwxObject{
 const scene:VwxScene={fileName:'rig',layers:[],panels:[{id:'p',model:'LED',layerId:'video',wallId:'led',
  front:[[0,0,1000],[3500,0,1000],[3500,0,0],[0,0,0]],back:[]}],objects:[segment('a',0),segment('b',2000),...([300,3300].map((x,i):VwxObject=>({id:'h'+i,kind:'hoist',name:'Video',layerId:'video',position:[x,100,1450]})))]};
 const model={hash:'rig',name:'rig.vwx'};
+test('the overview combines hanging rigs in the current drawing and follows manual edits',async()=>{
+ const other={hash:'other',name:'other.vwx'};
+ const drawings={...emptyDrawings(),vwxModels:[model,other],activeVwx:model.hash};
+ const drawing={...scene,objects:[...scene.objects,segment('side',6000),segment('venue',16000)]};
+ const read=mountingDrawingReader(async()=>drawing);
+ const manual=(id:string,hash:string,ids:string[])=>({...screen,id,mounting:{...defaultMounting(),vwxTrusses:{[hash]:ids}}});
+ const side=manual('DJ',model.hash,['b','side']);
+ const standing=manual('floor',model.hash,['venue']);
+ standing.mounting.mode='standing';
+ const foreign=manual('other screen',other.hash,['venue']);
+ const visible=await mountingOverviewObjects([screen,side,standing,foreign],drawings,model,read);
+ assert.deepEqual(visible,new Set(['a','b','side','h0','h1']));
+ const edited=await mountingOverviewObjects([manual(screen.id,model.hash,[]),side],drawings,model,read);
+ assert.deepEqual(edited,new Set(['b','side','h1']));
+ assert.deepEqual(await mountingOverviewObjects([standing,foreign],drawings,model,read),new Set());
+});
 test('a 3.5 m wall uses four metres of F45 for mass and seven screen attachment sets',()=>{
  const {truss}=vwxMounting(screen,model,scene);
  assert.deepEqual(truss,{source:'vwx',metres:4});

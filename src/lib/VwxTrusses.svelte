@@ -9,6 +9,7 @@
  export let model:VwxDrawing;
  export let scene:VwxScene;
  export let rig:VwxMounting;
+ export let loadOverview:()=>Promise<Set<string>>;
  export let mounting:Mounting;
  export let onchange:(m:Mounting)=>void;
  $: ({selected,chosen,detected,parts,manual}=rig);
@@ -40,7 +41,7 @@
  {#if detected.uncovered.length}
   <p class="warning" role="status"><strong>Patikrinkite santvaros komplektaciją.</strong> Pasirinktuose segmentuose nerasta atramos šiems taškams: {detected.uncovered.join(', ')}.</p>
  {/if}
- <MountingFront {scene} {screen} trusses={selected} points={detected.pointIds}/>
+ <MountingFront {scene} {screen} {loadOverview} trusses={selected} points={detected.pointIds}/>
  {#if parts.length}
   <details><summary>Segmentų pasirinkimas ir ilgiai · {chosen.length} iš {parts.length}{manual?' · rankinis pasirinkimas':''}</summary>
    {#if manual}<button type="button" class="secondary" on:click={()=>select()}>Grįžti prie automatinio parinkimo</button>{/if}

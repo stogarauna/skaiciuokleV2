@@ -95,3 +95,16 @@ export function vwxMounting(screen:Screen,model:VwxDrawing,scene:VwxScene,catalo
  return {manual,detected,selected,chosen,parts,truss};
 }
 export type VwxMounting=ReturnType<typeof vwxMounting>;
+
+export async function mountingOverviewObjects(screens:Screen[],drawings:DrawingProject|undefined,model:VwxDrawing,readDrawing:ReturnType<typeof mountingDrawingReader>){
+ const ids=new Set<string>();
+ for(const screen of screens){
+  if(screen.mounting?.mode==='standing')continue;
+  const view=await readDrawing(drawings,screen.vwxSource,Object.keys(screen.mounting?.vwxTrusses??{}));
+  if(!view?.scene||view.model.hash!==model.hash)continue;
+  const rig=vwxMounting(screen,view.model,view.scene);
+  for(const part of rig.chosen)ids.add(part.o.id);
+  for(const id of rig.detected.pointIds)ids.add(id);
+ }
+ return ids;
+}
