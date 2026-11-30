@@ -19,7 +19,7 @@ export async function projectTrusses(project:Project,readDrawing:ReturnType<type
   const byId=new Map(rig.chosen.map(p=>[p.o.id,p]));
   const segments=rig.selected.map(id=>{
    const p=byId.get(id);
-   return {key:view.model.hash+'/'+id,metres:p?.m??null,estimated:p?.nominal===undefined&&p?.entered===undefined};
+   return {key:view.model.hash+'/'+id,metres:p?.m??null,estimated:p?.estimated??false};
   });
   trusses.set(screen.id,{...rig.truss,segments});
  }

@@ -24,8 +24,9 @@ test('a 3.5 m wall uses four metres of F45 for mass and seven screen attachment 
  assert.equal(summary.lines.find(l=>l.name==='Stropai 2 m')?.quantity,7);
  assert.equal(summary.incomplete,false);
 });
-test('manual selection, unknown, missing and geometrically estimated lengths are distinct',()=>{
- const manual=(ids:string[],s=scene)=>vwxMounting({...screen,mounting:{...defaultMounting(),vwxTrusses:{rig:ids}}},model,s).truss;
+test('manual selection, unknown, missing and geometrically estimated Prolyte lengths are distinct',()=>{
+ const prolyte={...defaultMounting(),truss:'truss30' as const};
+ const manual=(ids:string[],s=scene)=>vwxMounting({...screen,mounting:{...prolyte,vwxTrusses:{rig:ids}}},model,s).truss;
  assert.equal(manual(['b']).metres,2);
  assert.equal(manual([]).metres,null);
  assert.equal(manual(['a','missing']).metres,null);
@@ -34,11 +35,43 @@ test('manual selection, unknown, missing and geometrically estimated lengths are
  const approx=manual(['b'],{...scene,objects:[segment('b',2000,'unknown')]});
  assert.equal(approx.source,'bounds');
  assert.equal(approx.metres,2);
- const measured={...screen,mounting:{...defaultMounting(),vwxTrusses:{rig:['b']},vwxSegmentMetres:{rig:{b:1.95}}}};
+ const measured={...screen,mounting:{...prolyte,vwxTrusses:{rig:['b']},vwxSegmentMetres:{rig:{b:1.95}}}};
  const confirmed=vwxMounting(measured,model,unknown).truss;
  assert.equal(confirmed.source,'confirmed');
  assert.equal(confirmed.metres,1.95);
  assert.equal(mountingSummary(screen).incomplete,true);
+});
+
+test('F45 reports and weighs individual stock lengths for VWX symbols with extra millimetres',async()=>{
+ function stockObject(id:string,mm:number){
+  const o=segment(id,0,'Santvara');
+  for(const corner of o.corners!)if(corner[0]===2000)corner[0]=mm;
+  return o;
+ }
+ const objects=[stockObject('a',2008),stockObject('b',1992),stockObject('c',1008)];
+ const selected={...defaultMounting(),vwxTrusses:{rig:objects.map(o=>o.id)}};
+ const wall={...screen,mounting:selected};
+ const drawing={...scene,objects};
+ const project={version:1 as const,name:'Test',screens:[wall],drawings:{...emptyDrawings(),vwxModels:[model]}};
+ const trusses=await projectTrusses(project,mountingDrawingReader(async()=>drawing));
+ const truss=trusses.get(wall.id)!;
+ assert.equal(truss.source,'vwx');
+ assert.deepEqual(riggingRows(project,trusses)[0].slice(-2),['2 × 2 m + 1 m','5 m']);
+ assert.deepEqual(trussStockRows(project,trusses),[['Global Truss F45 · 2 m','2 vnt.'],['Global Truss F45 · 1 m','1 vnt.']]);
+ const beam=mountingSummary(wall,undefined,truss).lines.find(line=>line.unit==='m')!;
+ assert.ok(Math.abs(beam.quantity*beam.kg!-71.1)<1e-9);
+ function resolve(o:VwxObject,saved?:number){
+  const mounting={...selected,vwxTrusses:{rig:[o.id]},vwxSegmentMetres:{rig:saved===undefined?{}:{[o.id]:saved}}};
+  return vwxMounting({...wall,mounting},model,{...scene,objects:[o]}).truss;
+ }
+ assert.equal(resolve(stockObject('half',508)).metres,0.5);
+ const unknown=stockObject('unknown',1500);
+ assert.equal(resolve(unknown).metres,null);
+ assert.equal(resolve(unknown,1.5).metres,null);
+ assert.equal(resolve(unknown,1).metres,1);
+ assert.equal(resolve(unknown,2.008).metres,2);
+ assert.equal(resolve({...unknown,name:'F45-050',corners:undefined}).metres,0.5);
+ assert.equal(resolve({...unknown,name:'F45 3 m'}).metres,null);
 });
 test('resolve a saved screen in its own drawing when a different drawing is active',async()=>{
  const other={hash:'other',name:'other.vwx'};

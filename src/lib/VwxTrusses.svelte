@@ -4,7 +4,7 @@
  import type {VwxDrawing} from './drawing-project';
  import type {VwxScene} from './vwx-types';
  import type {Mounting} from './mounting';
- import type {VwxMounting} from './vwx-mounting';
+ import {f45SegmentLengths,type VwxMounting} from './vwx-mounting';
  export let screen:Screen;
  export let model:VwxDrawing;
  export let scene:VwxScene;
@@ -18,11 +18,11 @@
   else delete next[model.hash];
   onchange({...mounting,vwxTrusses:next});
  }
- function measure(id:string,input:HTMLInputElement){
+ function measure(id:string,input:HTMLInputElement|HTMLSelectElement){
   if(!input.reportValidity())return;
   const lengths={...mounting.vwxSegmentMetres?.[model.hash]};
   if(input.value==='')delete lengths[id];
-  else lengths[id]=input.valueAsNumber;
+  else lengths[id]=Number(input.value);
   onchange({...mounting,vwxSegmentMetres:{...mounting.vwxSegmentMetres,[model.hash]:lengths}});
  }
  const fmt=new Intl.NumberFormat('lt-LT',{maximumFractionDigits:3});
@@ -46,10 +46,17 @@
    {#if manual}<button type="button" class="secondary" on:click={()=>select()}>Grįžti prie automatinio parinkimo</button>{/if}
    <div class="parts">{#each parts as {o,m,nominal,entered},i (o.id)}
     <label><input type="checkbox" checked={selected.includes(o.id)} on:change={()=>select(selected.includes(o.id)?selected.filter(x=>x!==o.id):[...selected,o.id])}/>
-     {i+1}. {o.name} · {m===undefined?'Ilgis nenustatytas':fmt.format(m)+' m ('+(nominal?'pagal pavadinimą':entered!==undefined?'įvesta ranka':'pagal gabaritą')+')'} · {scene.layers.find(l=>l.id===o.layerId)?.name}
+     {i+1}. {o.name} · {m===undefined?'Ilgis nenustatytas':fmt.format(m)+' m ('+(nominal?'pagal pavadinimą':entered!==undefined?'įvesta ranka':mounting.truss==='trussF45'?'pagal F45 katalogą':'pagal gabaritą')+')'} · {scene.layers.find(l=>l.id===o.layerId)?.name}
      · X {fmt.format(o.position[0]/1000)} / Y {fmt.format(o.position[1]/1000)} m</label>
     {#if selected.includes(o.id)&&nominal===undefined}
-     <label class="measure">Išmatuotas {i+1} segmento ilgis, m<input type="number" min="0.001" max="1000" step="any" value={entered??''} on:change={e=>measure(o.id,e.currentTarget)}/></label>
+     {#if mounting.truss==='trussF45'}
+      <label class="measure">{i+1} segmento ilgis<select value={entered??''} on:change={e=>measure(o.id,e.currentTarget)}>
+       <option value="">Automatiškai</option>
+       {#each f45SegmentLengths as length}<option value={length}>{fmt.format(length)} m</option>{/each}
+      </select></label>
+     {:else}
+      <label class="measure">Išmatuotas {i+1} segmento ilgis, m<input type="number" min="0.001" max="1000" step="any" value={entered??''} on:change={e=>measure(o.id,e.currentTarget)}/></label>
+     {/if}
     {/if}
    {/each}</div>
   </details>

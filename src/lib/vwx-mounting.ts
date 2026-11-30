@@ -1,5 +1,5 @@
 import type {DrawingProject,VwxDrawing} from './drawing-project.ts';
-import {configuredTruss,type TrussLength} from './mounting.ts';
+import {configuredTruss,defaultMounting,type TrussLength} from './mounting.ts';
 import type {Screen} from './project.ts';
 import {overhead} from './vwx-overhead.ts';
 import type {VwxScene,VwxObject} from './vwx-types.ts';
@@ -38,8 +38,15 @@ export function mountingDrawingReader(read:SceneReader){
  };
 }
 
+export const f45SegmentLengths=[0.5,1,2] as const;
+// Some VWX symbols include an extra 8 mm in their geometry. Match a single inventory piece.
+function f45Length(metres:number|undefined){
+ if(metres===undefined)return;
+ return f45SegmentLengths.find(length=>Math.abs(metres*1000-length*1000)<=10);
+}
+
 function nominalLength(name:string){
- const code=/^(?:FD44|F34)-(100|200)$/i.exec(name.trim());
+ const code=/^(?:FD44|F34|F45)-(0?50|100|200)$/i.exec(name.trim());
  if(code)return Number(code[1])/100;
  const values=[...name.matchAll(/(?:^|[\s_-])(\d+(?:[.,]\d+)?)\s*(mm|cm|m)(?=$|[\s_/-])/gi)];
  if(values.length!==1)return;
@@ -61,9 +68,14 @@ export function trussParts(scene:VwxScene){
 }
 export function vwxMounting(screen:Screen,model:VwxDrawing,scene:VwxScene,catalog=trussParts(scene)){
  const overrides=screen.mounting?.vwxSegmentMetres?.[model.hash];
+ const isF45=(screen.mounting??defaultMounting()).truss==='trussF45';
  const parts=catalog.map(p=>{
-  const entered=p.nominal===undefined?overrides?.[p.o.id]:undefined;
-  return {...p,entered,m:entered??p.m};
+  const nominal=isF45?f45Length(p.nominal):p.nominal;
+  const saved=nominal===undefined?overrides?.[p.o.id]:undefined;
+  const entered=isF45?f45Length(saved):saved;
+  const m=nominal??entered??(isF45?f45Length(p.m):p.m);
+  const estimated=m!==undefined&&!isF45&&nominal===undefined&&entered===undefined;
+  return {o:p.o,nominal,entered,m,estimated};
  });
  const manual=screen.mounting?.vwxTrusses?.[model.hash];
  const detected=overhead(scene,screen,model.settings,manual);
@@ -77,7 +89,7 @@ export function vwxMounting(screen:Screen,model:VwxDrawing,scene:VwxScene,catalo
  else if(!manual&&walls.size)truss={source:'vwx',metres:null,issue:'Modelyje nerastos visos šio ekrano sekcijos. Patikrinkite parinktą brėžinį.'};
  else if(!chosen.length||chosen.length!==ids.size||chosen.some(p=>p.m===undefined))
   truss={source:'vwx',metres:null,issue:'Trūksta santvaros segmentų arba jų ilgių. Patikrinkite šio ekrano komplektaciją.'};
- else truss={source:chosen.some(p=>p.nominal===undefined&&p.entered===undefined)?'bounds':chosen.some(p=>p.entered!==undefined)?'confirmed':'vwx',metres:chosen.reduce((sum,p)=>sum+p.m!,0)};
+ else truss={source:chosen.some(p=>p.estimated)?'bounds':chosen.some(p=>p.entered!==undefined)?'confirmed':'vwx',metres:chosen.reduce((sum,p)=>sum+p.m!,0)};
  if(chosen.length&&detected.uncovered.length)truss.pointIssue='Patikrinkite taškų padėtį ant pasirinktų segmentų: '+detected.uncovered.join(', ')+'.';
  else if(chosen.length&&detected.pointIds.length<2)truss.pointIssue='VWX plane reikia bent dviejų šiam ekranui priskirtų kabinimo taškų.';
  return {manual,detected,selected,chosen,parts,truss};
