@@ -51,25 +51,28 @@ export function configuredTruss(s:Screen,hasVwx=false):TrussLength{
  if(s.mounting?.manualTrussM!==undefined)return {metres:s.mounting.manualTrussM,source:'manual'};
  return {metres:hangingPlan(s).width,source:'width'};
 }
+export type WeightGroup='panels'|'trusses'|'frames'|'slings'|'shackles';
+type WeightLine={group:WeightGroup;name:string;quantity:number;unit:string;kg:number|null};
+
 export function mountingSummary(s:Screen,weights:EquipmentWeights=catalogWeights(),truss=configuredTruss(s)){
  const m=s.mounting??defaultMounting(),t=stats(s),plan=hangingPlan(s);
- const lines=s.mixed?cabinetCounts(s).map(({panel,count})=>({
-  name:'LED panelės · '+panel.name,quantity:count,unit:'vnt.',kg:panel.weightKg
- })): [{name:'LED panelės',quantity:t.n,unit:'vnt.',kg:s.panel.weightKg}];
+ const lines:WeightLine[]=s.mixed?cabinetCounts(s).map(({panel,count}):WeightLine=>({
+  group:'panels',name:'LED panelės · '+panel.name,quantity:count,unit:'vnt.',kg:panel.weightKg
+ })): [{group:'panels',name:'LED panelės',quantity:t.n,unit:'vnt.',kg:s.panel.weightKg}];
  const issues:string[]=[];
  if(m.mode==='hanging'){
  const sling=selectedSlingLength(m);
  if(truss.issue)issues.push(truss.issue);
  if(!plan.supported)issues.push('Ekrano plotis nesidalija iš 0,5 m. Reikia patikslinti pakabinimo rėmų komplektaciją.');
  lines.push(
- {name:m.truss==='truss30'?'Prolyte H30V':'Global Truss F45',quantity:truss.metres??0,unit:'m',kg:weights[m.truss]},
- {name:'Šekeliai',quantity:plan.attachments,unit:'vnt.',kg:weights.shackle},
- {name:`Stropai ${sling} m`,quantity:plan.attachments,unit:'vnt.',kg:weights[`sling${sling}`]},
- {name:'Pakabinimo rėmai 1 m',quantity:plan.fullFrames,unit:'vnt.',kg:hangingFrameWeight(s,1)},
- {name:'Pakabinimo rėmai 0,5 m',quantity:plan.halfFrames,unit:'vnt.',kg:hangingFrameWeight(s,.5)});
+ {group:'trusses',name:equipmentFields[m.truss].name,quantity:truss.metres??0,unit:'m',kg:weights[m.truss]},
+ {group:'shackles',name:'Šekeliai',quantity:plan.attachments,unit:'vnt.',kg:weights.shackle},
+ {group:'slings',name:`Stropai ${sling} m`,quantity:plan.attachments,unit:'vnt.',kg:weights[`sling${sling}`]},
+ {group:'frames',name:'Pakabinimo rėmai 1 m',quantity:plan.fullFrames,unit:'vnt.',kg:hangingFrameWeight(s,1)},
+ {group:'frames',name:'Pakabinimo rėmai 0,5 m',quantity:plan.halfFrames,unit:'vnt.',kg:hangingFrameWeight(s,.5)});
  }
  const active=lines.filter(l=>l.quantity>0);
- return {lines:active,total:active.reduce((sum,l)=>sum+l.quantity*(l.kg??0),0),incomplete:issues.length>0||active.some(l=>l.kg===null),mode:m.mode,issues};
+ return {lines:active,total:active.reduce((sum,l)=>sum+l.quantity*(l.kg??0),0),incomplete:issues.length>0||active.some(l=>l.kg===null),mode:m.mode,issues,framesSupported:plan.supported};
 }
 export function validateMounting(m:Mounting){
  const isRecord=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);

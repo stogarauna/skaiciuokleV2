@@ -3,9 +3,10 @@
  import {supportLoads} from './support-loads';
  import SupportLoads from './SupportLoads.svelte';
  import type {Screen} from './project';
- import {configuredTruss,defaultMounting,catalogWeights,equipmentFields,equipmentKeys,hangingPlan,hangingFrameWeight,selectedSlingLength,mountingSummary,trussSourceLabels,type Mounting,type EquipmentWeights} from './mounting';
+ import {configuredTruss,defaultMounting,catalogWeights,hangingPlan,selectedSlingLength,mountingSummary,trussSourceLabels,type Mounting,type EquipmentWeights} from './mounting';
  import {readVwxScene} from './drawing-files';
  import {mountingDrawingReader,mountingOverviewObjects,trussParts,vwxMounting} from './vwx-mounting';
+ import {projectTrusses,projectHangingWeight} from './rigging-summary';
  import VwxTrusses from './VwxTrusses.svelte';
  import type {DrawingProject} from './drawing-project';
  export let drawings:DrawingProject|undefined=undefined;
@@ -36,7 +37,16 @@
  $: truss=rig?.truss??configuredTruss(screen,!!drawings?.vwxModels?.length);
  $: plan=hangingPlan(screen);
  $: summary=mountingSummary(screen,weights,truss);
+ $: estimatedScreen=m.mode==='hanging'&&(truss.source==='bounds'||truss.source==='width');
  $: load=supportLoads(screen,weights,truss);
+ const weightGroups=[['panels','LED panelės'],['trusses','Santvaros'],['frames','Pakabinimo rėmai'],['slings','Stropai'],['shackles','Šekeliai']] as const;
+ let showProjectWeight=false;
+ $: riggingProject={screens,drawings};
+ $: projectTrussLengths=drawings?.vwxModels?.length?projectTrusses(riggingProject,readDrawing):undefined;
+ function projectWeight(project:typeof riggingProject,equipment:EquipmentWeights,lengths:typeof projectTrussLengths){
+  return lengths?lengths.then(map=>projectHangingWeight(project,equipment,map)):projectHangingWeight(project,equipment,new Map());
+ }
+ $: weight=projectWeight(riggingProject,weights,projectTrussLengths);
  const f=(n:number)=>new Intl.NumberFormat('lt-LT',{maximumFractionDigits:3}).format(n);
  function setManualLength(input:HTMLInputElement){
   if(!input.reportValidity())return;
@@ -44,6 +54,7 @@
  }
 </script>
 <section class="mounting" aria-label={'Montavimas ir svoris · '+screen.name}>
+ {#key screen.id}
  <h2>{screen.name}</h2>
  <div class="controls">
   <label class="field">Montavimo būdas<select value={m.mode} on:change={e=>onchange({...m,mode:e.currentTarget.value as Mounting['mode']})}><option value="hanging">Kabinamas</option><option value="standing">Statomas</option></select></label>
@@ -56,7 +67,7 @@
   {#if m.mode==='hanging'}
    <div><dt>Santvaros ilgis</dt><dd>{truss.metres===null?'—':(truss.source==='bounds'?'≈ ':'')+f(truss.metres)+' m'}</dd><small>{trussSourceLabels[truss.source]}</small></div>
   {/if}
-  <div><dt>{m.mode==='hanging'?'Bendras kabinimo svoris':'Panelių svoris'}</dt><dd>{truss.source==='bounds'&&m.mode==='hanging'?'≈ ':''}{f(summary.total)} kg</dd>{#if summary.incomplete}<small class="warning">Nepilna suma</small>{/if}</div>
+  <div><dt>{m.mode==='hanging'?'Pasirinkto ekrano kabinamas svoris':'Panelių svoris'}</dt><dd>{estimatedScreen?'≈ ':''}{f(summary.total)} kg</dd>{#if summary.incomplete}<small class="warning">Nepilna suma</small>{/if}</div>
  </dl>
  {#if m.mode==='hanging'}
   {#each summary.issues as issue}<p class="warning">{issue}</p>{/each}
@@ -75,7 +86,7 @@
    <dl class="spec-list"><div><dt>Ekrano plotis</dt><dd>{f(plan.width)} m</dd></div><div><dt>Pakabinimo rėmai</dt><dd>{[plan.fullFrames && `${plan.fullFrames} × 1 m`,plan.halfFrames && `${plan.halfFrames} × 0,5 m`].filter(Boolean).join(' + ')||'—'}</dd></div><div><dt>Stropai / šekeliai</dt><dd>{plan.attachments} / {plan.attachments} vnt.</dd></div></dl>
   </details>
  {/if}
- <details><summary>Svorio suvestinė</summary>
+ <details><summary>Svorio suvestinė · {screen.name} <small>{estimatedScreen?'≈ ':''}{f(summary.total)} kg{summary.incomplete?' · nepilna suma':''}</small></summary>
   <dl class="spec-list">{#each summary.lines as line}<div><dt>{line.name} · {f(line.quantity)} {line.unit}</dt><dd>{line.kg===null?'Svoris nenurodytas':f(line.quantity*line.kg)+' kg'}</dd></div>{/each}</dl>
   <p class="help">{m.mode==='hanging'?'Į svorį įtrauktos panelės, santvara, pakabinimo rėmai, stropai ir šekeliai. Varikliai, grandinės ir kabeliai skaičiuojami atskirai.':'Rodomas panelių svoris. Statymo atramos ir pagrindo rėmai skaičiuojami atskirai.'}</p>
  </details>
@@ -83,18 +94,25 @@
   <details><summary>Taškų apkrovos · vienodų tarpų modelis <small>{load.peak===null?'Apkrovos neskaičiuojamos':'Didžiausia '+f(load.peak)+' kg'}</small></summary>
    <SupportLoads {load} onchange={supportCount=>onchange({...m,supportCount})} onoffset={supportOffset=>onchange({...m,supportOffset})}/>
   </details>
-  <details><summary>Įrangos vienetiniai svoriai · visam projektui</summary>
-   <dl class="spec-list">
-    {#each equipmentKeys as key}<div><dt>{equipmentFields[key].name}</dt><dd>{weights[key]===null?'Nenurodyta':f(weights[key])+' '+equipmentFields[key].unit}</dd></div>{/each}
-    {#each ([1,0.5] as const) as length}
-     {#if length===1?plan.fullFrames:plan.halfFrames}
-      {@const weight=hangingFrameWeight(screen,length)}
-      <div><dt>{f(length)} m pakabinimo rėmas</dt><dd>{weight===null?'Nenurodyta':f(weight)+' kg/vnt.'}</dd></div>
-     {/if}
-    {/each}
-   </dl>
-  </details>
  {/if}
+ {/key}
+ {#await weight}
+  <p role="status">Skaičiuojamas viso projekto kabinamas svoris…</p>
+ {:then result}
+  <details class="project-weight" bind:open={showProjectWeight}>
+   <summary>Viso projekto kabinamas svoris <strong>{result.missing.size&&result.total===0?'Svoris nenustatytas':(result.estimated?'≈ ':'')+f(result.total)+' kg'}</strong>{#if result.missing.size}<small class="warning">Nepilna suma</small>{/if}</summary>
+   {#if result.count}
+    <p class="help">Kabinami ekranai · {result.count}</p>
+    <dl class="spec-list">{#each weightGroups as [group,label]}
+     <div><dt>{label}</dt><dd>{#if result.missing.has(group)}{result.groups[group]>0?f(result.groups[group])+' kg · nepilna suma':'Trūksta duomenų'}{:else}{f(result.groups[group])} kg{/if}</dd></div>
+    {/each}</dl>
+    <p class="help">Variklių, grandinių ir kabelių svoris skaičiuojamas atskirai.</p>
+    {#if result.estimated}<p class="help">Dalis santvarų ilgių įvertinta pagal ekrano plotį arba VWX gabaritus.</p>{/if}
+   {:else}<p class="help">Projekte nėra kabinamų ekranų.</p>{/if}
+  </details>
+ {:catch}
+  <p class="warning" role="status">Nepavyko suskaičiuoti viso projekto kabinamo svorio. Patikrinkite VWX brėžinį.</p>
+ {/await}
 </section>
 <style>
  .mounting{background:#1b222c;border:1px solid #354352;border-radius:10px;padding:clamp(14px,2vw,22px);margin-bottom:20px}
@@ -105,5 +123,6 @@
  dt,.help,small{font-size:.79rem;color:#b1c0cd}.metrics dd{margin:.2rem 0;font-size:1.36rem;font-weight:700;font-variant-numeric:tabular-nums}
  .warning{color:#ffca7c;font-size:.85rem}
  details{border-top:1px solid #354352}summary{cursor:pointer;font-size:.88rem;font-weight:600;color:#98e7d9;padding:.72rem 0}
+ .project-weight summary strong{margin-left:.65rem;color:#edf4fa;font-size:1rem;font-variant-numeric:tabular-nums}
  summary small{font-weight:400;margin-left:.4rem}.spec-list{margin:0 0 .8rem}.spec-list div{padding:.55rem 0}.length{max-width:14rem;margin:0 0 .8rem}
 </style>

@@ -399,7 +399,7 @@
    {:else if mode==='geometry'}
     {#key screen.id}<Geometry {screen} {catalog} onchange={angle=>update({curvature:{angleDeg:angle}})} />{/key}
    {:else if mode==='mounting'}
-    {#key screen.id}<Mounting {screen} screens={project.screens} drawings={project.drawings} weights={equipmentWeights} onchange={mounting=>update({mounting})} />{/key}
+    <Mounting {screen} screens={project.screens} drawings={project.drawings} weights={equipmentWeights} onchange={mounting=>update({mounting})} />
    {:else}
    <div class="canvas-frame">
     <div class="canvas-toolbar"><div class="tool-group"><button title="Pasirinkti ir perkelti ekraną" aria-label="Pasirinkti" class:tool-active={tool==='select'} on:click={()=>tool='select'}>↖</button><button title="Įjungti arba išjungti paneles" aria-label="Redaguoti paneles" class:tool-active={tool==='edit'} on:click={()=>tool='edit'}>▧</button>

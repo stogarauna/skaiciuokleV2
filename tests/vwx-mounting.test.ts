@@ -1,10 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {makeScreen} from '../src/lib/project.ts';
-import {defaultMounting,mountingSummary} from '../src/lib/mounting.ts';
+import {catalogWeights,defaultMounting,mountingSummary} from '../src/lib/mounting.ts';
 import {emptyDrawings} from '../src/lib/drawing-project.ts';
 import {mountingDrawingReader,mountingOverviewObjects,vwxMounting} from '../src/lib/vwx-mounting.ts';
-import {projectTrusses,riggingRows,trussStockRows} from '../src/lib/rigging-summary.ts';
+import {projectHangingWeight,projectTrusses,riggingRows,trussStockRows} from '../src/lib/rigging-summary.ts';
 import type {VwxScene,VwxObject,VwxVec3} from '../src/lib/vwx-types.ts';
 
 const screen={...makeScreen({name:'P4',widthM:.5,heightM:.5,resX:104,resY:104,power:100,weightKg:5,frame1Kg:4,frameHalfKg:2}),cols:7,vwxSource:{layerId:'video',wallIds:['led']}};
@@ -119,5 +119,48 @@ test('a project with a VWX file never substitutes width for missing truss geomet
   assert.equal(map.get(loose.id)?.metres,null);
   assert.deepEqual(riggingRows(project,map)[0].slice(2),['7 × 0,5 m','7 × 2 m','7 vnt.','—','Nenustatytas']);
   assert.deepEqual(trussStockRows(project,map),[]);
+ }
+});
+
+test('the project weighs each suspended screen and its hardware, and a shared VWX segment only once',async()=>{
+ const drawings={...emptyDrawings(),vwxModels:[model]};
+ const second={...screen,id:'second',cols:2,mounting:{...defaultMounting(),vwxTrusses:{rig:['b']},slingLength:1 as const}};
+ const floor={...screen,id:'floor',mounting:{...defaultMounting(),mode:'standing' as const}};
+ const project={screens:[screen,second,floor],drawings};
+ const trusses=await projectTrusses(project,mountingDrawingReader(async()=>scene));
+ const weights={...catalogWeights(),shackle:0.7};
+ const result=projectHangingWeight(project,weights,trusses);
+ const expected=(screen.rows*7+second.rows*2)*5+4*14.22+4*4+2+7*1.8+2*1.1+9*.7;
+ assert.ok(Math.abs(result.total-expected)<1e-9);
+ assert.equal(result.groups.trusses,56.88);
+ assert.equal(result.groups.frames,18);
+ assert.equal(result.count,2);
+ assert.equal(result.missing.size,0);
+ assert.equal(result.estimated,false);
+ assert.equal(mountingSummary(second,weights,trusses.get(second.id)).lines.find(l=>l.group==='trusses')?.quantity,2);
+ const conflict={...second,mounting:{...second.mounting,truss:'truss30' as const}};
+ const uncertain=projectHangingWeight({...project,screens:[screen,conflict]},weights,trusses);
+ assert.deepEqual([...uncertain.missing],['trusses']);
+ assert.equal(uncertain.groups.trusses,2*14.22);
+});
+
+test('project weights honour manual lengths, width estimates, missing values and standing-only projects',()=>{
+ const manual={...screen,vwxSource:undefined,mounting:{...defaultMounting(),manualTrussM:5}};
+ const estimated={...manual,id:'estimate',mounting:undefined};
+ const weights=catalogWeights();
+ const total=projectHangingWeight({screens:[manual,estimated]},weights,new Map());
+ assert.ok(Math.abs(total.total-mountingSummary(manual,weights).total-mountingSummary(estimated,weights).total)<1e-9);
+ assert.equal(total.estimated,true);
+ const incomplete=projectHangingWeight({screens:[screen]}, {...weights,shackle:null},new Map());
+ assert.equal(incomplete.missing.has('shackles'),true);
+ assert.equal(incomplete.missing.has('trusses'),true);
+ assert.equal(incomplete.groups.trusses,0);
+ assert.equal(incomplete.groups.panels,screen.cols*screen.rows*5);
+ const floor={...manual,mounting:{...manual.mounting,mode:'standing' as const}};
+ for(const screens of [[],[floor]]){
+  const result=projectHangingWeight({screens},weights,new Map());
+  assert.equal(result.total,0);
+  assert.equal(result.count,0);
+  assert.equal(result.missing.size,0);
  }
 });
