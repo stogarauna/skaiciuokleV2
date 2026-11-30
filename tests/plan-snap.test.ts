@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {centerSnap,type AxisSegment} from '../src/lib/plan-snap.ts';
-import {vwxBeamAxes} from '../src/lib/vwx-beam-axes.ts';
+import {vwxBeamGeometry} from '../src/lib/vwx-beam-axes.ts';
 import {rasterBeamAxis} from '../src/lib/raster-beam-snap.ts';
 import type {VwxScene} from '../src/lib/vwx-types.ts';
 
@@ -35,7 +35,7 @@ test('separate VWX members keep distinct centrelines; isolated outlines have no 
    [0,1500,0],[2500,1500,0],[0,1600,0],[2500,1600,0]],
   edges:[[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[8,9],[10,11]]
  }]};
- const axes=vwxBeamAxes(scene);
+ const {beamAxes:axes}=vwxBeamGeometry(scene);
  assert.equal(axes.length,2);
  assert.deepEqual(centerSnap({x:250,y:96},10,[],axes),{kind:'beam',point:{x:250,y:100}});
  assert.deepEqual(centerSnap({x:1225,y:904},10,[],axes),{kind:'beam',point:{x:1225,y:900}});
@@ -78,4 +78,47 @@ test('an empty raster, a single line and short ticks offer no beam centre',()=>{
  for(const image of [raster(()=>false),raster((_x,y)=>y===40),raster((x,y)=>x>=56&&x<=66&&(y===35||y===45))]){
   assert.equal(rasterBeamAxis(image,{x:61,y:40},12),undefined);
  }
+});
+
+function jointScene(ends:{x:number;from:number;to:number;z?:number}[],angle=0):VwxScene{
+ const roof:NonNullable<VwxScene['roofGeometry']>[number]={id:'roof',layerId:'roof',vertices:[],edges:[]};
+ function rectangle(x0:number,y0:number,x1:number,y1:number,z:number){
+  const first=roof.vertices.length;
+  for(const [x,y] of [[x0,y0],[x1,y0],[x1,y1],[x0,y1]]){
+   roof.vertices.push([x*Math.cos(angle)-y*Math.sin(angle),x*Math.sin(angle)+y*Math.cos(angle),z]);
+  }
+  for(let i=0;i<4;i++)roof.edges.push([first+i,first+(i+1)%4]);
+ }
+ rectangle(-2000,-100,2000,100,0);
+ for(const end of ends)rectangle(end.x-80,end.from,end.x+80,end.to,end.z??0);
+ return {fileName:'Roof joint',layers:[],objects:[],panels:[],roofGeometry:[roof]};
+}
+
+test('two capped ends stop 10 mm from opposite beam faces but snap to one reproducible centre',()=>{
+ const {beamAxes,beamJunctions}=vwxBeamGeometry(jointScene([{x:0,from:110,to:1800},{x:.005,from:-1600,to:-110}]));
+ assert.equal(beamJunctions.length,1);
+ for(const raw of [{x:-46,y:-17},{x:30,y:8}]){
+  assert.deepEqual(centerSnap(raw,16,[],beamAxes,undefined,beamJunctions),{kind:'crossing',point:{x:0,y:0}});
+ }
+ assert.deepEqual(centerSnap({x:1,y:0},16,[{x:2,y:3}],beamAxes,undefined,beamJunctions),{kind:'hoist',point:{x:2,y:3}});
+ assert.notEqual(centerSnap({x:33,y:1},8,[],beamAxes,undefined,beamJunctions)?.kind,'crossing');
+ assert.notEqual(centerSnap({x:2,y:9},16,[],beamAxes,{x:300,y:9},beamJunctions)?.kind,'crossing');
+});
+
+test('one-sided T joints also work in rotated roof plans',()=>{
+ const angle=Math.PI/5;
+ const {beamAxes,beamJunctions}=vwxBeamGeometry(jointScene([{x:600,from:110,to:2000}],angle));
+ const expected={x:600*Math.cos(angle),y:600*Math.sin(angle)};
+ const hit=centerSnap({x:expected.x+3,y:expected.y-1},5,[],beamAxes,undefined,beamJunctions);
+ assert.equal(hit?.kind,'crossing');
+ assert.ok(Math.hypot(hit!.point.x-expected.x,hit!.point.y-expected.y)<1e-8);
+});
+
+test('clear openings, extrapolation beyond both ends and disjoint elevations do not create joints',()=>{
+ for(const scene of [
+  jointScene([{x:0,from:180,to:1800},{x:0,from:-1800,to:-180}]),
+  jointScene([{x:2250,from:110,to:1800}]),
+  jointScene([{x:0,from:110,to:1800,z:1000}]),
+  jointScene([])
+ ])assert.deepEqual(vwxBeamGeometry(scene).beamJunctions,[]);
 });

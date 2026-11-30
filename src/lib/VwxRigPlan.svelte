@@ -167,7 +167,7 @@
   const screenScale=svg.getScreenCTM()?.a||1;
   const tolerance=snapRadiusPx/(camera.scale*screenScale);
   const lockOrigin=lock&&mode==='measure'?origin:undefined;
-  const hit=snap&&mode==='measure'?centerSnap(raw,tolerance,centers,beamAxes,lockOrigin):undefined;
+  const hit=snap&&mode==='measure'?centerSnap(raw,tolerance,centers,beamAxes,lockOrigin,geometry.beamJunctions):undefined;
   targetKind=hit?.kind;
   if(hit)return hit.point;
   if(lockOrigin)return lockedPoint(raw,lockOrigin);
@@ -288,7 +288,7 @@
   on:lostpointercapture={()=>drag=undefined} on:pointerleave={()=>{cursor=undefined;pointerSheet=undefined;}}
   on:wheel|nonpassive={wheel} on:keydown={key} on:keyup={updateShift}>
   <svg data-vwx-rig-plan bind:this={svg} viewBox={'0 0 '+sheetWidth+' '+sheetHeight} role="img" aria-label="Kabinimo taškai ir matmenys iš viršaus">
-   <title>{scene.fileName} · Kabinimo planas iš viršaus</title>
+   <desc>{scene.fileName} · Kabinimo planas iš viršaus</desc>
    <rect width={sheetWidth} height={sheetHeight} fill="white"/>
    <g transform={'translate('+sheetWidth/2+' '+sheetHeight/2+') scale('+camera.scale+' '+(-camera.scale)+') translate('+(-camera.cx)+' '+(-camera.cy)+')'} stroke-linejoin="round">
     <path d={geometry.paths.context} fill="none" stroke="#c3cbd1" stroke-width=".8" vector-effect="non-scaling-stroke"/>
