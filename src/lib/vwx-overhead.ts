@@ -58,5 +58,5 @@ export function overhead(scene:VwxScene,screen:Screen,settings?:VwxViewSettings,
  const points=[...scene.objects.filter(o=>o.kind==='hoist').map(o=>({id:o.id,x:o.position[0],y:o.position[1]})),...(settings?.rigPlanManualPoints??[])]
   .filter(p=>(owners[p.id]===screen.id||nearby.has(p.id))&&!excluded.has(p.id)).sort((a,b)=>along(a.x-b.x,a.y-b.y));
  const gaps=points.slice(1).map((p,i)=>Math.hypot(p.x-points[i].x,p.y-points[i].y)/1000);
- return {ids,gaps,assigned,linked:!!first};
+ return {ids,gaps,pointIds:points.map(p=>p.id),assigned,linked:!!first};
 }

@@ -1,5 +1,6 @@
 <script lang="ts">
  import {overhead} from './vwx-overhead';
+ import MountingFront from './MountingFront.svelte';
  import type {Screen} from './project';
  export let screen:Screen;
  import {readVwxScene} from './drawing-files';
@@ -38,6 +39,7 @@
   {@const selected=manual??detected.ids}
   {@const parts=scene.objects.filter(o=>o.kind==='truss').map(o=>({o,nominal:nominal(o.name),m:nominal(o.name)??length(o)}))}
   {@const chosen=parts.filter(p=>selected.includes(p.o.id))}
+  <MountingFront {scene} {screen} trusses={selected} points={detected.pointIds}/>
   {#if detected.gaps.length}<p>{detected.assigned?'Priskirtų':'Pagal padėtį siūlomų'} kabinimo taškų tarpai plane · {detected.gaps.map(g=>fmt.format(g)+' m').join(' / ')}</p>{/if}
   {#if parts.length}
    <p>{manual?'Rankinis segmentų pasirinkimas':detected.ids.length?'Pagal padėtį virš ekrano pasiūlyti segmentai':detected.linked?'Virš ekrano tinkamų segmentų neaptikta.':'Automatiniam parinkimui reikia ekrano, susieto su šio VWX modelio panelėmis.'}</p>
