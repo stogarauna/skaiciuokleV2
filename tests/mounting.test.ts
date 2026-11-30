@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {makeScreen,parseProject,type Screen} from '../src/lib/project.ts';
 import {defaultMounting,emptyWeights,mountingSummary,frameWeight,catalogWeights,hangingPlan,resolveEquipmentWeights,type Mounting} from '../src/lib/mounting.ts';
 import {supportLoads} from '../src/lib/support-loads.ts';
-const make=(cols:number):Screen & {mounting:Mounting}=>({...makeScreen({name:'P2 YESTECH',resX:192,resY:192,widthM:.5,heightM:.5,power:145,weightKg:6.7}),cols,mounting:{...defaultMounting(),mode:'hanging' as const}});
+const make=(cols:number):Screen & {mounting:Mounting}=>({...makeScreen({name:'P2 YESTECH',resX:192,resY:192,widthM:.5,heightM:.5,power:145,weightKg:6.7}),cols,mounting:{...defaultMounting(),mode:'hanging' as const,truss:'truss30',slingLength:1}});
 test('3m and 3.5m screens follow confirmed hanging rules',()=>{
  const a=make(6),b=make(7);
  assert.deepEqual(hangingPlan(a),{width:3,fullFrames:3,halfFrames:0,attachments:6,supported:true});
@@ -88,4 +88,28 @@ test('mixed bill of materials uses actual weights and the frame for each width',
  assert.equal(summary.incomplete,false);
  assert.equal(supportLoads(s).ready,false);
  assert.match(supportLoads(s).issues.join(' '),/netolygiai/);
+});
+
+test('new defaults and legacy choices use their respective equipment rates',()=>{
+ const s=make(7),fresh={...s,mounting:undefined},defaults=defaultMounting();
+ assert.deepEqual([defaults.mode,defaults.truss,defaults.slingLength],['hanging','trussF45',2]);
+ const rows=mountingSummary(fresh).lines;
+ assert.equal(rows.find(l=>l.name==='Global Truss F45')?.quantity,3.5);
+ assert.equal(rows.find(l=>l.name==='Stropai 2 m')?.quantity,7);
+ delete s.mounting.slingLength;
+ assert.equal(mountingSummary(s).lines.find(l=>l.name==='Stropai 1 m')?.quantity,7);
+ s.mounting.mode='standing';
+ assert.equal(mountingSummary(s).lines.length,1);
+});
+test('manual measured truss length survives save, changes only the truss weight and can be cleared',()=>{
+ const s=make(7);
+ s.mounting={...defaultMounting(),manualTrussM:4};
+ const saved=parseProject(JSON.parse(JSON.stringify({version:1,name:'X',screens:[s]}))).screens[0];
+ const summary=mountingSummary(saved);
+ assert.equal(summary.lines.find(l=>l.unit==='m')?.quantity,4);
+ assert.equal(summary.lines.find(l=>l.name==='Stropai 2 m')?.quantity,7);
+ assert.equal(supportLoads(saved).ready,false);
+ delete s.mounting.manualTrussM;
+ assert.ok(Math.abs(summary.total-mountingSummary(s).total-0.5*14.22)<1e-8);
+ for(const manualTrussM of [0,NaN,-1,Infinity])assert.throws(()=>parseProject({version:1,name:'X',screens:[{...s,mounting:{...s.mounting,manualTrussM}}]}));
 });

@@ -39,7 +39,7 @@ test('excluding a known point or removing an object cannot inflate a mounting co
 
 test('transferring a count preserves screen geometry and equipment choices, and enforces existing model limits',()=>{
  const original={...makeScreen({name:'LED',resX:100,resY:100,widthM:.5,heightM:.5,power:100,weightKg:5}),
-  mounting:{...defaultMounting(),truss:'trussF45' as const,slingLength:3 as const,supportOffset:.5 as const}};
+  mounting:{...defaultMounting(),mode:'standing' as const,truss:'trussF45' as const,slingLength:3 as const,supportOffset:.5 as const}};
  const result=withDrawingSupportCount(original,8);
  assert.deepEqual(result,{...original,mounting:{...original.mounting,mode:'hanging',supportCount:8}});
  for(const count of [0,1,2.5,9,Infinity])assert.throws(()=>withDrawingSupportCount(original,count),/2–8/);

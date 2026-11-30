@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {makeScreen,parseProject,type Screen} from '../src/lib/project.ts';
 import {defaultMounting,catalogWeights,type Mounting} from '../src/lib/mounting.ts';
 import {supportLoads,supportShares,continuousBeamShares} from '../src/lib/support-loads.ts';
-const screen=():Screen & {mounting:Mounting}=>({...makeScreen({name:'Test',resX:192,resY:192,widthM:.5,heightM:.5,power:100,weightKg:0}),mounting:{...defaultMounting(),mode:'hanging',frame1Kg:0,frameHalfKg:0}});
+const screen=():Screen & {mounting:Mounting}=>({...makeScreen({name:'Test',resX:192,resY:192,widthM:.5,heightM:.5,power:100,weightKg:0}),mounting:{...defaultMounting(),mode:'hanging',truss:'truss30',slingLength:1,frame1Kg:0,frameHalfKg:0}});
 const weights={...catalogWeights(),truss30:250,shackle:0,sling1:0};
 test('continuous beam matches DashMaster reference at zero overhang within its coefficient rounding',()=>{
  for(let n=2;n<=8;n++){

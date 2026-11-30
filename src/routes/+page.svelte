@@ -7,13 +7,14 @@
  import {createPixelMap,pixelMapDimensions,type PixelMapFormat} from '$lib/pixel-map';
  import UsagePreference from '$lib/UsagePreference.svelte';
  import Mounting from '$lib/Mounting.svelte';
- import {resolveEquipmentWeights,type EquipmentWeights} from '$lib/mounting';
+ import {resolveEquipmentWeights,type EquipmentWeights,type TrussLength} from '$lib/mounting';
  import Power from '$lib/Power.svelte';
  import {defaultPowerSettings} from '$lib/power';
  import Signal from '$lib/Signal.svelte';
  import PlanImport from '$lib/PlanImport.svelte';
  import {drawingLayoutReference,drawingSources,type DrawingProject} from '$lib/drawing-project';
- import {decodeDrawingImage,readDrawingImage,openProjectFile,projectPackage,retireDrawingImages,startDrawingCacheSession} from '$lib/drawing-files';
+ import {decodeDrawingImage,readDrawingImage,readVwxScene,openProjectFile,projectPackage,retireDrawingImages,startDrawingCacheSession} from '$lib/drawing-files';
+ import {mountingDrawingReader,vwxMounting} from '$lib/vwx-mounting';
  import {frontDrawingHeight,layoutFromDrawing} from '$lib/drawing-layout';
  import Transport from '$lib/Transport.svelte';
  import BridleCalculator from '$lib/Bridle.svelte';
@@ -277,7 +278,17 @@
    const active=snapshot.screens.find(s=>s.id===screen?.id);
    if(active&&!active.powerRouting)active.powerRouting={...defaultPowerSettings};
   }
-  try{const [{createProjectPDF,pdfFilename},response]=await Promise.all([import('$lib/pdf'),fetch('/fonts/OpenSans-Latin.base64')]);if(!response.ok)throw Error('Nepavyko įkelti PDF šrifto.');const doc=createProjectPDF(snapshot,await response.text());download(doc.output('blob'),pdfFilename(snapshot.name));}catch(e){message='Nepavyko sukurti PDF. Bandykite dar kartą.';console.error(e);}finally{pdfBusy=false;}}
+  try{
+   const [{createProjectPDF,pdfFilename},response]=await Promise.all([import('$lib/pdf'),fetch('/fonts/OpenSans-Latin.base64')]);
+   if(!response.ok)throw Error('Nepavyko įkelti PDF šrifto.');
+   const readDrawing=mountingDrawingReader(readVwxScene);
+   const trusses=new Map<string,TrussLength>();
+   for(const s of snapshot.screens){
+    if(s.mounting?.mode==='standing')continue;
+    const view=await readDrawing(snapshot.drawings,s.vwxSource,Object.keys(s.mounting?.vwxTrusses??{}));
+    if(view?.scene)trusses.set(s.id,vwxMounting(s,view.model,view.scene).truss);
+   }
+   const doc=createProjectPDF(snapshot,await response.text(),new Date(),trusses);download(doc.output('blob'),pdfFilename(snapshot.name));}catch(e){message='Nepavyko sukurti PDF. Bandykite dar kartą.';console.error(e);}finally{pdfBusy=false;}}
  async function exportPixelMap(format:PixelMapFormat){
   if(!screen||pixelMapBusy)return;
   const target=screen;
@@ -393,7 +404,7 @@
    {:else if mode==='geometry'}
     {#key screen.id}<Geometry {screen} {catalog} onchange={angle=>update({curvature:{angleDeg:angle}})} />{/key}
    {:else if mode==='mounting'}
-    {#key screen.id}<Mounting {screen} model={project.drawings?.vwxModels?.find(m=>m.hash===project.drawings?.activeVwx)??project.drawings?.vwxModels?.[0]} weights={equipmentWeights} onchange={mounting=>update({mounting})} />{/key}
+    {#key screen.id}<Mounting {screen} drawings={project.drawings} weights={equipmentWeights} onchange={mounting=>update({mounting})} />{/key}
    {:else}
    <div class="canvas-frame">
     <div class="canvas-toolbar"><div class="tool-group"><button title="Pasirinkti ir perkelti ekraną" aria-label="Pasirinkti" class:tool-active={tool==='select'} on:click={()=>tool='select'}>↖</button><button title="Įjungti arba išjungti paneles" aria-label="Redaguoti paneles" class:tool-active={tool==='edit'} on:click={()=>tool='edit'}>▧</button>

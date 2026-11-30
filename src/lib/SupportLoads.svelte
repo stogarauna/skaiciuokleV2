@@ -1,12 +1,8 @@
 <script lang="ts">
- import type {Screen} from './project';
- import type {EquipmentWeights} from './mounting';
  import {supportLoads,supportModelNote,supportScopeNote} from './support-loads';
- export let screen:Screen;
- export let weights:EquipmentWeights;
+ export let load:ReturnType<typeof supportLoads>;
  export let onchange:(count:number)=>void;
  export let onoffset:(offset:0.5|1)=>void;
- $: load=supportLoads(screen,weights);
  $: maximum=Math.max(...load.points.map(p=>p.share));
  const f=(n:number,d=2)=>new Intl.NumberFormat('lt-LT',{maximumFractionDigits:d}).format(n);
 </script>

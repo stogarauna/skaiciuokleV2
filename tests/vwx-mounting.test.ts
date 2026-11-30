@@ -1,0 +1,50 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {makeScreen} from '../src/lib/project.ts';
+import {defaultMounting,mountingSummary} from '../src/lib/mounting.ts';
+import {emptyDrawings} from '../src/lib/drawing-project.ts';
+import {mountingDrawingReader,vwxMounting} from '../src/lib/vwx-mounting.ts';
+import type {VwxScene,VwxObject,VwxVec3} from '../src/lib/vwx-types.ts';
+
+const screen={...makeScreen({name:'P4',widthM:.5,heightM:.5,resX:104,resY:104,power:100,weightKg:5,frame1Kg:4,frameHalfKg:2}),cols:7,vwxSource:{layerId:'video',wallIds:['led']}};
+function segment(id:string,x:number,name='FD44-200'):VwxObject{
+ const corners:VwxVec3[]=[[x,0,1200],[x+2000,0,1200],[x+2000,0,1500],[x,0,1500],[x,300,1200],[x+2000,300,1200],[x+2000,300,1500],[x,300,1500]];
+ return {id,kind:'truss',name,layerId:'video',position:[x,0,1200],corners};
+}
+const scene:VwxScene={fileName:'rig',layers:[],panels:[{id:'p',model:'LED',layerId:'video',wallId:'led',
+ front:[[0,0,1000],[3500,0,1000],[3500,0,0],[0,0,0]],back:[]}],objects:[segment('a',0),segment('b',2000),...([300,3300].map((x,i):VwxObject=>({id:'h'+i,kind:'hoist',name:'Video',layerId:'video',position:[x,100,1450]})))]};
+const model={hash:'rig',name:'rig.vwx'};
+test('a 3.5 m wall uses four metres of F45 for mass and seven screen attachment sets',()=>{
+ const {truss}=vwxMounting(screen,model,scene);
+ assert.deepEqual(truss,{source:'vwx',metres:4});
+ const summary=mountingSummary(screen,undefined,truss);
+ const line=summary.lines.find(l=>l.name==='Global Truss F45')!;
+ assert.equal(line.quantity*line.kg!,56.88);
+ assert.equal(summary.lines.find(l=>l.name==='Stropai 2 m')?.quantity,7);
+ assert.equal(summary.incomplete,false);
+});
+test('manual selection, unknown, missing and geometrically estimated lengths are distinct',()=>{
+ const manual=(ids:string[],s=scene)=>vwxMounting({...screen,mounting:{...defaultMounting(),vwxTrusses:{rig:ids}}},model,s).truss;
+ assert.equal(manual(['b']).metres,2);
+ assert.equal(manual([]).metres,null);
+ assert.equal(manual(['a','missing']).metres,null);
+ const unknown={...scene,objects:[{...segment('b',2000,'unknown'),corners:undefined}]};
+ assert.equal(manual(['b'],unknown).metres,null);
+ const approx=manual(['b'],{...scene,objects:[segment('b',2000,'unknown')]});
+ assert.equal(approx.source,'bounds');
+ assert.equal(approx.metres,2);
+ const measured={...screen,mounting:{...defaultMounting(),vwxTrusses:{rig:['b']},vwxSegmentMetres:{rig:{b:1.95}}}};
+ const confirmed=vwxMounting(measured,model,unknown).truss;
+ assert.equal(confirmed.source,'confirmed');
+ assert.equal(confirmed.metres,1.95);
+ assert.equal(mountingSummary(screen).incomplete,true);
+});
+test('resolve a saved screen in its own drawing when a different drawing is active',async()=>{
+ const other={hash:'other',name:'other.vwx'};
+ const drawings={...emptyDrawings(),activeVwx:other.hash,vwxModels:[other,model]};
+ const reads:string[]=[];
+ const reader=mountingDrawingReader(async m=>{reads.push(m.hash);return m===model?scene:{...scene,panels:[]};});
+ assert.equal((await reader(drawings,screen.vwxSource,[]))?.model.hash,model.hash);
+ assert.equal((await reader(drawings,undefined,[model.hash]))?.model.hash,model.hash);
+ assert.deepEqual(reads,['other','rig']);
+});

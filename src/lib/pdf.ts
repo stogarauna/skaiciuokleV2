@@ -1,5 +1,5 @@
 import {supportLoads,supportScopeNote} from './support-loads.ts';
-import {mountingSummary} from './mounting.ts';
+import {configuredTruss,mountingSummary,trussSourceLabels,type TrussLength} from './mounting.ts';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { stats, type Project } from './project.ts';
@@ -9,7 +9,7 @@ import {signalOutputs,signalLineSummary} from './signal-output.ts';
 import {appendSignalPage,drawSignalMap} from './pdf-signal.ts';
 import {appendPowerPage} from './pdf-power.ts';
 const f=(n:number,d=2)=>new Intl.NumberFormat('lt-LT',{maximumFractionDigits:d}).format(n).replace(/\u00a0/g,' ');
-export function createProjectPDF(project:Project,fontBase64:string,date=new Date()):jsPDF {
+export function createProjectPDF(project:Project,fontBase64:string,date=new Date(),trusses:ReadonlyMap<string,TrussLength>=new Map()):jsPDF {
  const doc=new jsPDF({orientation:'landscape',unit:'mm',format:'a4',compress:true});
  doc.addFileToVFS('OpenSans.ttf',fontBase64);doc.addFont('OpenSans.ttf','OpenSans','normal');doc.setFont('OpenSans');
  doc.setProperties({title:project.name,subject:'LED ekranų brėžinys ir suvestinė',creator:'LED Studija'});
@@ -61,9 +61,9 @@ export function createProjectPDF(project:Project,fontBase64:string,date=new Date
  }
  const equipment=new Map<string,{name:string;quantity:number;unit:string}>();
  const mountingIssues:string[][]=[];
- const hangingScreens=screens.filter(screen=>screen.mounting?.mode==='hanging');
+ const hangingScreens=screens.filter(screen=>screen.mounting?.mode!=='standing');
  for(const screen of screens){
-  const summary=mountingSummary(screen,project.equipmentWeights);
+  const summary=mountingSummary(screen,project.equipmentWeights,trusses.get(screen.id));
   for(const line of summary.lines){
    let name=line.name;
    // Cabinets and hanging frames must be picked by their compatible model.
@@ -98,26 +98,33 @@ export function createProjectPDF(project:Project,fontBase64:string,date=new Date
  });
  let rigY=(doc as unknown as {lastAutoTable:{finalY:number}}).lastAutoTable.finalY+6;
  for(const screen of hangingScreens){
-  const load=supportLoads(screen,project.equipmentWeights);
+  const truss=trusses.get(screen.id)??configuredTruss(screen);
+  const summary=mountingSummary(screen,project.equipmentWeights,truss);
+  const load=supportLoads(screen,project.equipmentWeights,truss);
   doc.setFont('OpenSans');doc.setFontSize(7);
   const notes=doc.splitTextToSize([...load.issues,'Modelis: tiesi vienodo standumo santvara, tolygi apkrova, vienodo aukščio taškai vienodais tarpais.',supportScopeNote].join(' '),273) as string[];
-  const title=doc.splitTextToSize(`${screen.name} · Santvaros kabinimo taškų apkrovos`,273).slice(0,2) as string[];
+  const title=doc.splitTextToSize(`${screen.name} · Kabinimo suvestinė`,273).slice(0,2) as string[];
   const topOffset=title.length*5;
-  const blockHeight=topOffset+27+notes.length*3.5;
+  const noteOffset=load.ready?28:6;
+  const blockHeight=topOffset+noteOffset+notes.length*3.5;
   if(rigY+blockHeight>194){doc.addPage();rigY=14;}
   doc.setTextColor(36,67,79);doc.setFontSize(11);doc.text(title,12,rigY);
   const diagramY=rigY+topOffset;
   doc.setFontSize(8);
-  doc.text(`Bendra apkrova: ${load.total===null?'nenurodyta':f(load.total)+' kg'} · Vieta nuo kairiojo galo`,12,diagramY);
-  doc.setDrawColor(80,130,140);doc.setLineWidth(1);doc.line(30,diagramY+17,267,diagramY+17);
-  for(const [index,point] of load.points.entries()){
-   const x=load.width>0?30+237*point.x/load.width:30+237*index/(load.count-1);
-   doc.setLineWidth(.4);doc.line(x,diagramY+14,x,diagramY+17);
-   doc.text(point.name,x,diagramY+8,{align:'center'});
-   doc.text(point.kg===null?'—':f(point.kg)+' kg',x,diagramY+13,{align:'center'});
-   doc.text(f(point.x)+' m',x,diagramY+22,{align:'center'});
+  const beam=summary.lines.find(line=>line.unit==='m');
+  const beamKg=beam&&beam.kg!==null?' · '+f(beam.quantity*beam.kg)+' kg':'';
+  doc.text(`${beam?.name??'Santvara'}: ${truss.metres===null?'nenustatyta':f(truss.metres,3)+' m'}${beamKg} · ${trussSourceLabels[truss.source]} · Bendras svoris: ${truss.source==='bounds'?'≈ ':''}${f(summary.total)} kg${summary.incomplete?' (nepilna suma)':''}`,12,diagramY);
+  if(load.ready){
+   doc.setDrawColor(80,130,140);doc.setLineWidth(1);doc.line(30,diagramY+17,267,diagramY+17);
+   for(const [index,point] of load.points.entries()){
+    const x=load.width>0?30+237*point.x/load.width:30+237*index/(load.count-1);
+    doc.setLineWidth(.4);doc.line(x,diagramY+14,x,diagramY+17);
+    doc.text(point.name,x,diagramY+8,{align:'center'});
+    doc.text(point.kg===null?'—':f(point.kg)+' kg',x,diagramY+13,{align:'center'});
+    doc.text(f(point.x)+' m',x,diagramY+22,{align:'center'});
+   }
   }
-  doc.setFontSize(7);doc.setTextColor(80,95,105);doc.text(notes,12,diagramY+27);
+  doc.setFontSize(7);doc.setTextColor(80,95,105);doc.text(notes,12,diagramY+noteOffset);
   rigY+=blockHeight+7;
  }
  if(distribution.feeds.length||distribution.incomplete){

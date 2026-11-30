@@ -1,4 +1,4 @@
-import {hangingPlan,mountingSummary,type EquipmentWeights} from './mounting.ts';
+import {configuredTruss,hangingPlan,mountingSummary,type EquipmentWeights} from './mounting.ts';
 import type {Screen} from './project.ts';
 import {cabinetPositions} from './mixed-panels.ts';
 // DashMaster.xlsx, “15. Beam Even Load Distribution”, K7:R19.
@@ -30,13 +30,15 @@ export function continuousBeamShares(width:number,count:number,offset:number):nu
  }
  return reactions;
 }
-export function supportLoads(screen:Screen,weights?:EquipmentWeights){
+export function supportLoads(screen:Screen,weights?:EquipmentWeights,truss=configuredTruss(screen)){
  const count=screen.mounting?.supportCount??2,offset=screen.mounting?.supportOffset??0.5;
  if(!supportShares[count])throw Error('Pasirinkite nuo 2 iki 8 kabinimo taškų.');
- const summary=mountingSummary(screen,weights),width=hangingPlan(screen).width;
+ const summary=mountingSummary(screen,weights,truss),screenWidth=hangingPlan(screen).width,width=truss.metres??0;
  const issues:string[]=[];
+ if(truss.pointIssue)issues.push(truss.pointIssue);
  if(summary.mode!=='hanging')issues.push('Pasirinkite kabinamą ekraną.');
- if(width<=0)issues.push('Ekrane nėra aktyvių panelių.');
+ if(screenWidth<=0)issues.push('Ekrane nėra aktyvių panelių.');
+ if(truss.metres!==null&&Math.abs(width-screenWidth)>.001)issues.push('Santvaros ilgis skiriasi nuo ekrano pločio. Taškų apkrovoms reikia ekrano svorio padėties ant santvaros.');
  if(summary.incomplete)issues.push('Trūksta komplektacijos duomenų arba naudojamų dalių svorių.');
  if(screen.removed.length)issues.push('Šis tolygios apkrovos modelis netaikomas ekranui su išimtomis panelėmis.');
  if(screen.mixed&&!screen.removed.length&&!summary.incomplete){
@@ -51,7 +53,7 @@ export function supportLoads(screen:Screen,weights?:EquipmentWeights){
  if(screen.vwxSource?.folded)issues.push('Ekrano sekcijos VWX modelyje išdėstytos keliomis kryptimis. Tiesios santvaros apkrovų modelis joms netaikomas.');
  if(screen.curvature?.angleDeg)issues.push('Šis tiesios santvaros modelis netaikomas lenktam ekranui.');
  const geometryValid=Number.isFinite(offset)&&offset>=0&&width>2*offset;
- if(!geometryValid)issues.push('Santvara per trumpa pasirinktam atstumui nuo kraštų. Sumažinkite atstumą arba padidinkite plotį.');
+ if(truss.metres!==null&&!geometryValid)issues.push('Santvara per trumpa pasirinktam atstumui nuo kraštų. Sumažinkite atstumą arba padidinkite plotį.');
  const shares=geometryValid?continuousBeamShares(width,count,offset):[];
  if(shares.some(v=>v<=1e-10))issues.push('Šiai schemai reikia neigiamos arba nulinės taško reakcijos: ne visi pakabinimo taškai liktų įtempti. Keiskite taškų skaičių arba atstumą nuo kraštų.');
  const ready=issues.length===0,total=ready?summary.total:null;
