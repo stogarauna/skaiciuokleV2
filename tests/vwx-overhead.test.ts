@@ -24,3 +24,33 @@ test('only horizontal segments above the linked wall; assigned points ordered al
  assert.deepEqual(connected.pointIds,['first','second']);
  assert.deepEqual(overhead(scene,screen,undefined,['top']).pointIds,['first']);
 });
+
+test('a rotated 4 m screen may need a 5 m or 7 m truss to reach its hoists',()=>{
+ const angle=Math.PI/7;
+ const world=(x:number,y:number,z:number):VwxVec3=>[3000+x*Math.cos(angle)-y*Math.sin(angle),5000+x*Math.sin(angle)+y*Math.cos(angle),z];
+ const screen={id:'s',vwxSource:{layerId:'v',wallIds:['wall']}} as Screen;
+ function segment(x:number,length:number):VwxObject{
+  const end=x+length;
+  return {id:'truss'+x,name:'FD44-'+length/10,kind:'truss',layerId:'v',position:world(x,0,5050),
+   corners:[[x,-200,5050],[end,-200,5050],[end,-200,5450],[x,-200,5450],[x,200,5050],[end,200,5050],[end,200,5450],[x,200,5450]].map(([a,b,c])=>world(a,b,c))};
+ }
+ const panel={id:'panel',model:'LED',layerId:'v',wallId:'wall',front:[world(0,0,5000),world(4000,0,5000),world(4000,0,1000),world(0,0,1000)],back:[]};
+ const hoist=(id:string,x:number,y=0):VwxObject=>({id,kind:'hoist',name:'Video',layerId:'v',position:world(x,y,5250)});
+ for(const end of [5000,7000]){
+  const segments=[segment(0,2000),segment(2000,2000)];
+  if(end===7000)segments.push(segment(4000,2000));
+  segments.push(segment(end-1000,1000));
+  const scene:VwxScene={fileName:'rig',layers:[],panels:[panel],objects:[
+   ...segments,hoist('left',300),hoist('outer',end-100),hoist('beyond',end+50),hoist('beside',350,220)]};
+  const result=overhead(scene,screen);
+  assert.deepEqual(result.ids.sort(),segments.map(s=>s.id).sort());
+  assert.deepEqual(result.pointIds,['left','outer']);
+  assert.deepEqual(result.uncovered,[]);
+  const trimmed=overhead(scene,screen,undefined,segments.slice(0,-1).map(s=>s.id));
+  assert.deepEqual(trimmed.uncovered,['T2']);
+  const assignments={hiddenLayers:[],hiddenClasses:[],hiddenKinds:[],hiddenObjects:[],measurements:[],rigPlanScreenAssignments:{outer:'s',beside:'s',beyond:'s'}};
+  assert.deepEqual(overhead(scene,screen,assignments).uncovered,['T3','T4']);
+  scene.objects.push(hoist('inGap',2500));
+  assert.deepEqual(overhead(scene,screen,{...assignments,rigPlanScreenAssignments:{inGap:'s'}},['truss0','truss'+(end-1000)]).uncovered,['T5']);
+ }
+});

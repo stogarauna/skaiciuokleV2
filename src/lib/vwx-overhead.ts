@@ -2,8 +2,6 @@ import type {Screen} from './project.ts';
 import type {VwxScene,VwxObject} from './vwx-types.ts';
 import type {VwxViewSettings} from './vwx-view.ts';
 
-
-
 function beam(o:VwxObject){
  const c=o.corners;
  if(!c)return;
@@ -64,22 +62,40 @@ export function overhead(scene:VwxScene,screen:Screen,settings?:VwxViewSettings,
  }
  const owners=settings?.rigPlanScreenAssignments??{},excluded=new Set(settings?.excludedRigPoints);
  const selected=new Set(selection??ids);
- const beams=scene.objects.filter(o=>o.kind==='truss'&&selected.has(o.id)).map(beam).filter(b=>b!==undefined);
+ const selectedSegments=segments.filter(s=>selected.has(s.o.id));
+ const autoSegments=segments.filter(s=>included.has(s.o.id));
+ // Test each oriented segment separately. A point can be between the ends of
+ // the entire run but still lie in a missing section or beside a parallel beam.
+ function covers(segment:(typeof segments)[number],x:number,y:number,z?:number){
+  const b=segment.b;
+  const run=Math.hypot(b.dx,b.dy),ux=b.dx/run,uy=b.dy/run;
+  const lateral=Math.abs((x-b.mid[0])*uy-(y-b.mid[1])*ux);
+  const axial=Math.abs((x-b.mid[0])*ux+(y-b.mid[1])*uy);
+  const c=segment.o.corners!;
+  const halfWidth=Math.max(...c.map(p=>Math.abs((p[0]-b.mid[0])*uy-(p[1]-b.mid[1])*ux)));
+  const halfLength=Math.max(...c.map(p=>Math.abs((p[0]-b.mid[0])*ux+(p[1]-b.mid[1])*uy)));
+  // 1 mm compensates for rounding in the imported model. Hoists can be above the beam.
+  return axial<=halfLength+1&&lateral<=halfWidth+1&&(z===undefined||(z>=Math.min(...c.map(p=>p[2]))-1&&z<=b.mid[2]+1800));
+ }
  const assigned=Object.values(owners).includes(screen.id);
  const nearby=new Set<string>();
-
- if(!assigned)for(const o of scene.objects){
-  if(o.kind!=='hoist'||owners[o.id]||excluded.has(o.id))continue;
-  if(beams.some(b=>{
-   const x=o.position[0]-b.mid[0],y=o.position[1]-b.mid[1],z=o.position[2]-b.mid[2];
-   const n=Math.hypot(b.dx,b.dy);
-   const lateral=Math.abs(x*b.dy-y*b.dx)/n;
-   const pastEnd=Math.abs(x*b.dx+y*b.dy)/n-n/2;
-   return lateral<=350&&pastEnd<=100&&z>=-350&&z<=1800;
-  }))nearby.add(o.id);
+ const uncovered:string[]=[];
+ const hoists=scene.objects.filter(o=>o.kind==='hoist');
+ const manual=settings?.rigPlanManualPoints??[];
+ function inspect(id:string,label:string,x:number,y:number,z?:number){
+  if(excluded.has(id)||(owners[id]&&owners[id]!==screen.id))return;
+  const supported=selectedSegments.some(s=>covers(s,x,y,z));
+  if(owners[id]===screen.id){
+   if(!supported)uncovered.push(label);
+  }else if(!assigned&&z!==undefined){
+   if(supported)nearby.add(id);
+   else if(selection&&autoSegments.some(s=>covers(s,x,y,z)))uncovered.push(label);
+  }
  }
+ hoists.forEach((o,i)=>inspect(o.id,'T'+(i+1),...o.position));
+ manual.forEach((p,i)=>inspect(p.id,'R'+(i+1),p.x,p.y));
  const points=[...scene.objects.filter(o=>o.kind==='hoist').map(o=>({id:o.id,x:o.position[0],y:o.position[1]})),...(settings?.rigPlanManualPoints??[])]
   .filter(p=>(owners[p.id]===screen.id||nearby.has(p.id))&&!excluded.has(p.id)).sort((a,b)=>along(a.x-b.x,a.y-b.y));
  const gaps=points.slice(1).map((p,i)=>Math.hypot(p.x-points[i].x,p.y-points[i].y)/1000);
- return {ids,gaps,pointIds:points.map(p=>p.id),assigned,linked:!!first};
+ return {ids,gaps,uncovered,pointIds:points.map(p=>p.id),assigned,linked:!!first};
 }

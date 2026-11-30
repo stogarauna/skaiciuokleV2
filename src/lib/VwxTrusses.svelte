@@ -45,6 +45,11 @@
   <MountingFront {scene} {screen} trusses={selected} points={detected.pointIds}/>
   {#if mounting.mode==='hanging'}<p><strong>Kabinimo taškai · {detected.pointIds.length}</strong>
    {#if detected.pointIds.length<2} · Nepilna schema. Reikia bent 2 taškų. Patikrinkite šio ekrano taškus „Brėžinių“ plane iš viršaus.{/if}</p>{/if}
+  {#if detected.uncovered.length}
+   <p class="geometry-warning" role="status"><strong>Patikrinkite santvaros komplektaciją.</strong>
+    Pasirinktuose segmentuose nerasta atramos šiems taškams: {detected.uncovered.join(', ')}.
+    Patikrinkite galinius segmentus ir taškų priskyrimą.</p>
+  {/if}
   {#if detected.gaps.length}<p>{detected.assigned?'Priskirtų':'Pagal padėtį siūlomų'} kabinimo taškų tarpai plane · {detected.gaps.map(g=>fmt.format(g)+' m').join(' / ')}</p>{/if}
   {#if parts.length}
    <p>{manual?'Rankinis segmentų pasirinkimas':detected.ids.length?'Pagal padėtį virš ekrano pasiūlyti segmentai':detected.linked?'Virš ekrano tinkamų segmentų neaptikta.':'Automatiniam parinkimui reikia ekrano, susieto su šio VWX modelio panelėmis.'}</p>
@@ -63,4 +68,4 @@
   {:else}<p>Šiame modelyje santvarų objektų neatpažinta.</p>{/if}
  {:catch}<p>Nepavyko nuskaityti modelio. Įkelkite VWX iš naujo „Brėžinių“ skiltyje.</p>{/await}
 </details>
-<style>.parts{display:grid;gap:.35rem;max-height:18rem;overflow:auto}summary{color:#66ddc8;cursor:pointer;padding:.6rem 0}</style>
+<style>.geometry-warning{color:#ffca7c}.parts{display:grid;gap:.35rem;max-height:18rem;overflow:auto}summary{color:#66ddc8;cursor:pointer;padding:.6rem 0}</style>
