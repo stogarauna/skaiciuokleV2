@@ -12,4 +12,9 @@ test('only horizontal segments above the linked wall; assigned points ordered al
  const screen={id:'s',vwxSource:{layerId:'l',wallIds:['w']}} as Screen;
  const r=overhead(scene,screen,{hiddenLayers:[],hiddenClasses:[],hiddenKinds:[],hiddenObjects:[],measurements:[],rigPlanManualPoints:[{id:'b',x:1200,y:0},{id:'a',x:200,y:0}],rigPlanScreenAssignments:{a:'s',b:'s'}});
  assert.deepEqual(r.ids,['top']);assert.deepEqual(r.gaps,[1]);
+ const hoist=(id:string,x:number,name:string):VwxObject=>({id,name,kind:'hoist',layerId:'l',position:[x,50,1250]});
+ scene.objects.push(hoist('first',250,'Video'),hoist('second',1450,'Video'),hoist('lighting',1400,'Lights'));
+ assert.deepEqual(overhead(scene,screen).pointIds,['first','second']);
+ scene.objects.push(hoist('ambiguous',1480,'Video'));
+ assert.deepEqual(overhead(scene,screen).pointIds,['first']);
 });

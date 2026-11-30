@@ -2,6 +2,8 @@ import type {Screen} from './project.ts';
 import type {VwxScene,VwxObject} from './vwx-types.ts';
 import type {VwxViewSettings} from './vwx-view.ts';
 
+import {vwxRigPointRoles} from './vwx-screen-rig.ts';
+
 function beam(o:VwxObject){
  const c=o.corners;
  if(!c)return;
@@ -47,14 +49,23 @@ export function overhead(scene:VwxScene,screen:Screen,settings?:VwxViewSettings,
  const beams=scene.objects.filter(o=>o.kind==='truss'&&selected.has(o.id)).map(beam).filter(b=>b!==undefined);
  const assigned=Object.values(owners).includes(screen.id);
  const nearby=new Set<string>();
+ const endCandidates=new Set<string>();
+ const roles=vwxRigPointRoles(scene);
  if(!assigned)for(const o of scene.objects){
-  if(o.kind!=='hoist'||owners[o.id])continue;
+  if(o.kind!=='hoist'||owners[o.id]||excluded.has(o.id))continue;
   if(beams.some(b=>{
    const x=o.position[0]-b.mid[0],y=o.position[1]-b.mid[1],z=o.position[2]-b.mid[2];
    const n=Math.hypot(b.dx,b.dy);
-   return Math.abs(x*b.dy-y*b.dx)/n<=350&&Math.abs(x*b.dx+y*b.dy)/n<=n/2+100&&z>=-350&&z<=1800;
+   const lateral=Math.abs(x*b.dy-y*b.dx)/n;
+   const pastEnd=Math.abs(x*b.dx+y*b.dy)/n-n/2;
+   // A CAD motor insertion may be on the continuation of the truss axis.
+   if(roles.get(o.id)==='video'&&lateral<=100&&Math.abs(z)<=150&&pastEnd>100&&pastEnd<=Math.min(1000,n/2))
+    endCandidates.add(o.id);
+   return lateral<=350&&pastEnd<=100&&z>=-350&&z<=1800;
   }))nearby.add(o.id);
  }
+ for(const id of nearby)endCandidates.delete(id);
+ if(nearby.size===1&&endCandidates.size===1)for(const id of endCandidates)nearby.add(id);
  const points=[...scene.objects.filter(o=>o.kind==='hoist').map(o=>({id:o.id,x:o.position[0],y:o.position[1]})),...(settings?.rigPlanManualPoints??[])]
   .filter(p=>(owners[p.id]===screen.id||nearby.has(p.id))&&!excluded.has(p.id)).sort((a,b)=>along(a.x-b.x,a.y-b.y));
  const gaps=points.slice(1).map((p,i)=>Math.hypot(p.x-points[i].x,p.y-points[i].y)/1000);
