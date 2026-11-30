@@ -393,7 +393,7 @@
    {:else if mode==='geometry'}
     {#key screen.id}<Geometry {screen} {catalog} onchange={angle=>update({curvature:{angleDeg:angle}})} />{/key}
    {:else if mode==='mounting'}
-    {#key screen.id}<Mounting {screen} weights={equipmentWeights} onchange={mounting=>update({mounting})} />{/key}
+    {#key screen.id}<Mounting {screen} model={project.drawings?.vwxModels?.find(m=>m.hash===project.drawings?.activeVwx)??project.drawings?.vwxModels?.[0]} weights={equipmentWeights} onchange={mounting=>update({mounting})} />{/key}
    {:else}
    <div class="canvas-frame">
     <div class="canvas-toolbar"><div class="tool-group"><button title="Pasirinkti ir perkelti ekraną" aria-label="Pasirinkti" class:tool-active={tool==='select'} on:click={()=>tool='select'}>↖</button><button title="Įjungti arba išjungti paneles" aria-label="Redaguoti paneles" class:tool-active={tool==='edit'} on:click={()=>tool='edit'}>▧</button>

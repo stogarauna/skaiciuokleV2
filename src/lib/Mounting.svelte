@@ -3,6 +3,9 @@
  import SupportLoads from './SupportLoads.svelte';
  import type {Screen} from './project';
  import {defaultMounting,catalogWeights,equipmentFields,equipmentKeys,hangingPlan,hangingFrameWeight,selectedSlingLength,mountingSummary,type Mounting,type EquipmentWeights} from './mounting';
+ import VwxTrusses from './VwxTrusses.svelte';
+ import type {VwxDrawing} from './drawing-project';
+ export let model:VwxDrawing|undefined=undefined;
  export let screen:Screen;
  export let weights:EquipmentWeights=catalogWeights();
  export let onchange:(m:Mounting)=>void;
@@ -23,7 +26,8 @@
  <label class="field">Santvaros tipas<select value={m.truss} on:change={e=>onchange({...m,truss:e.currentTarget.value as Mounting['truss']})}><option value="truss30">Prolyte H30V</option><option value="trussF45">Global Truss F45</option></select></label>
  <label class="field">Stropų ilgis<select value={slingLength} on:change={e=>onchange({...m,slingLength:+e.currentTarget.value as 1|2|3})}><option value={1}>1 m</option><option value={2}>2 m</option><option value={3}>3 m</option></select></label>
  <p class="help">Kiekiai skaičiuojami pagal ištiesinto ekrano plotį. Vienam 1 m rėmui skiriami 2 stropai ir 2 šekeliai, o vienam 0,5 m rėmui – 1 stropas ir 1 šekelis.</p>
- <dl class="spec-list"><div><dt>Ekrano ir santvaros ilgis</dt><dd>{f(plan.width)} m</dd></div><div><dt>Pakabinimo rėmai</dt><dd>{[plan.fullFrames && `${plan.fullFrames} × 1 m`,plan.halfFrames && `${plan.halfFrames} × 0,5 m`].filter(Boolean).join(' + ') || '—'}</dd></div><div><dt>Stropai / šekeliai</dt><dd>{plan.attachments} / {plan.attachments} vnt.</dd></div></dl>
+ <dl class="spec-list"><div><dt>Santvaros ilgis pagal ekrano plotį</dt><dd>{f(plan.width)} m</dd></div><div><dt>Pakabinimo rėmai</dt><dd>{[plan.fullFrames && `${plan.fullFrames} × 1 m`,plan.halfFrames && `${plan.halfFrames} × 0,5 m`].filter(Boolean).join(' + ') || '—'}</dd></div><div><dt>Stropai / šekeliai</dt><dd>{plan.attachments} / {plan.attachments} vnt.</dd></div></dl>
+ {#if model}<VwxTrusses {model} mounting={m} {onchange}/>{/if}
  {#each summary.issues as issue}<p class="help">{issue}</p>{/each}
  <details open>
   <summary>Įrangos svoriai – visam projektui</summary>
