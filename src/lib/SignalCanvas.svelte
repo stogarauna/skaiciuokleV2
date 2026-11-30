@@ -1,7 +1,9 @@
 <script lang="ts">
  import type {Screen} from './project';
  import {physicalPanelNumber, type SignalOutputPart} from './signal-output';
- import {cellCenterX, routeBounds, signalPartKey, type Cell, type RouteMap, type SignalPartPositions, type SignalSettings} from './signal';
+ import {cellCenterX, unassignedCells, signalPartKey, type Cell, type RouteMap, type SignalPartPositions, type SignalSettings} from './signal';
+ import RouteLayer from './RouteLayer.svelte';
+ import RouteMarkers from './RouteMarkers.svelte';
  import ZoomControls from './ZoomControls.svelte';
 
  export let screen: Screen;
@@ -14,7 +16,7 @@
  export let activePart: number;
  export let focusedPort: number | null;
  export let selected: number[] = [];
- export let colors: string[];
+ export let colors: readonly string[];
  export let onselect: (part: number) => void;
  export let onlayout: (positions: SignalPartPositions | undefined) => void;
  export let onpanel: ((part: number, cell: Cell) => void) | undefined = undefined;
@@ -184,7 +186,7 @@
   if (gesture.mode === 'panels') {
    if (gesture.dragging || Math.hypot(event.clientX - gesture.client.x,event.clientY - gesture.client.y) >= 5) {
     const box = boxBetween(gesture.start, finish);
-    const hits = tiles.map(tile => ({part:tile.part.number,cells:unassigned(tile.part.plan).filter(({c,r,span=1}) => {
+    const hits = tiles.map(tile => ({part:tile.part.number,cells:unassignedCells(tile.part.plan).filter(({c,r,span=1}) => {
      const x = tile.x + c;
      const y = tile.y + r * height;
      return x < box.x + box.width && x + span > box.x &&
@@ -248,10 +250,6 @@
   return cells.map(cell => `${cellCenterX(cell)},${(cell.r + 0.56) * height}`).join(' ');
  }
 
- function unassigned(plan: RouteMap) {
-  const assigned = new Set(plan.ports.flatMap(port => port.cells.map(cell => `${cell.c},${cell.r}`)));
-  return plan.cells.filter(cell => !assigned.has(`${cell.c},${cell.r}`));
- }
 </script>
 
 {#if editable && !onpanel}
@@ -271,13 +269,7 @@
   role={editable || onpanel ? 'group' : 'img'} aria-label={onpanel ? 'Rankinis panelių jungimas' : editable ? 'Ekrano dalių drobė' : drawingLabel}
   on:pointerdown={event => start(event)} on:pointermove={move} on:pointerup={end}
   on:pointercancel={() => gesture = undefined} on:lostpointercapture={() => gesture = undefined}>
-  <defs>
-   {#each colors as paint, index}
-    <marker id={`route-arrow-${circuitPrefix}-${index}`} markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto">
-     <path d="M0 0 L4 2 L0 4 Z" fill={paint} />
-    </marker>
-   {/each}
-  </defs>
+  <RouteMarkers {colors} markerId={circuitPrefix}/>
   {#each tiles as tile (tile.key)}
    {@const part = tile.part}
    {@const picked = selected.includes(part.number)}
@@ -296,46 +288,8 @@
       <text x={tile.width - 0.12} y="-0.27" text-anchor="end" fill="#a3b4c7" font-size="0.32">{format.format(part.width)} × {format.format(part.height)} px · {plan.ports.length || '—'} port.</text>
      {/if}
     {/if}
-     {#each unassigned(plan) as {c, r, span=1}}
-      <rect x={c + 0.025} y={r * height + 0.025} width={span - 0.05} height={height - 0.05} rx="0.055" fill="#324459" />
-      {#if onpanel}<text x={c + 0.11} y={r * height + Math.min(0.22, height * 0.34)}
-       fill="#cbd5e1" font-size={Math.min(0.17, height * 0.25)}>{physicalPanelNumber(screen, part, {c, r})}</text>{/if}
-     {/each}
-    {#each plan.ports as port (port.number)}
-     {@const start = port.cells[0]}
-     {@const paint = colors[(port.number - 1) % colors.length]}
-     <g opacity={activePart !== part.number || focusedPort === null || focusedPort === port.number ? 1 : 0.23}>
-      {#each port.cells as {c, r, span=1}}
-       <rect x={c + 0.025} y={r * height + 0.025} width={span - 0.05} height={height - 0.05}
-        rx="0.055" fill={paint} fill-opacity="0.12" stroke={paint} stroke-opacity="0.48" stroke-width="0.016" />
-       <text x={c + 0.11} y={r * height + Math.min(0.22, height * 0.34)}
-        fill="#cbd5e1" font-size={Math.min(0.17, height * 0.25)}>{physicalPanelNumber(screen, part, {c, r})}</text>
-      {/each}
-      {#if port.cells.length > 1}
-       <polyline points={route(port.cells, height)} fill="none" stroke={paint} stroke-width="0.047" stroke-linecap="round" stroke-linejoin="round" />
-       {#each port.cells.slice(1) as cell, index}
-        {@const previous = port.cells[index]}
-        <line x1={(cellCenterX(previous) + cellCenterX(cell)) / 2 - (cellCenterX(cell) - cellCenterX(previous)) * 0.1}
-         y1={((previous.r + cell.r) / 2 + 0.56 - (cell.r - previous.r) * 0.1) * height}
-         x2={(cellCenterX(previous) + cellCenterX(cell)) / 2} y2={((previous.r + cell.r) / 2 + 0.56) * height}
-         stroke={paint} stroke-width="0.047" marker-end={`url(#route-arrow-${circuitPrefix}-${(port.number - 1) % colors.length})`} />
-       {/each}
-       {#if onpanel && focusedPort === port.number}
-        {@const end = port.cells[port.cells.length - 1]}
-        <circle cx={cellCenterX(end)} cy={(end.r + 0.56) * height} r="0.075" fill={paint} stroke="#f8fafc" stroke-width="0.028" />
-       {/if}
-      {/if}
-      <rect x={cellCenterX(start) - 0.25} y={(start.r + 0.56) * height - 0.12} width="0.5" height="0.24" rx="0.09" fill={paint} />
-      <text x={cellCenterX(start)} y={(start.r + 0.56) * height} text-anchor="middle"
-       dominant-baseline="central" fill="#10151d" font-size="0.135" font-weight="800">{circuitPrefix}{port.number}</text>
-      {#if circuitPrefix === 'P' && focusedPort === port.number}
-       {@const box = routeBounds(port.cells)}
-       <rect x={box.left + 0.004} y={box.top * height + 0.004}
-        width={box.columns - 0.008} height={box.rows * height - 0.008}
-        fill="none" stroke={paint} stroke-width="0.035" stroke-dasharray="0.12 0.07" pointer-events="none" />
-      {/if}
-     </g>
-    {/each}
+    <RouteLayer {screen} {part} {plan} {height} {colors} {circuitPrefix} markerId={circuitPrefix}
+     {focusedPort} active={activePart===part.number} manual={!!onpanel}/>
     {#if onpanel}
      {#each plan.cells as cell}
       <rect class="panel-hit" x={cell.c + 0.025} y={cell.r * height + 0.025} width={(cell.span??1) - 0.05} height={height - 0.05}

@@ -1,4 +1,5 @@
 <script lang="ts">
+ import {powerColors as colors} from './route-colors';
  import {physicalPanelNumber} from './signal-output';
  import Stageboxes from './Stageboxes.svelte';
  import {outletLimitW, outletsPerPhase, phaseLimitW, stageboxPowerSettings, type OutletAssignment, type StageboxPlan} from './stagebox';
@@ -12,7 +13,6 @@
 
  let focused: number | null = null;
  let error = '';
- const colors = ['#facc6b', '#5eead4', '#f9a8d4', '#93c5fd', '#a3e635', '#fdba74', '#c4b5fd', '#67e8f9'];
  const format = new Intl.NumberFormat('lt-LT', {maximumFractionDigits: 2});
  $: settings = stageboxPowerSettings(screen);
  $: plan = powerPlan(screen, settings);

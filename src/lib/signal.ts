@@ -162,6 +162,11 @@ export interface RouteMap {
  ports: PanelRoute[];
 }
 
+export function unassignedCells(plan: RouteMap) {
+ const assigned = new Set(plan.ports.flatMap(port => port.cells.map(cellKey)));
+ return plan.cells.filter(cell => !assigned.has(cellKey(cell)));
+}
+
 function routingAxes(settings: BlockRoutingSettings) {
  const edge = signalEntryEdge(settings);
  const sideEntry = edge === 'left' || edge === 'right';

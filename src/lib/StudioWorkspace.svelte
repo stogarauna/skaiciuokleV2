@@ -12,6 +12,7 @@
  import {resolveEquipmentWeights,type EquipmentWeights} from '$lib/mounting';
  import Power from '$lib/Power.svelte';
  import {defaultPowerSettings} from '$lib/power';
+ import RoutingOverview from '$lib/RoutingOverview.svelte';
  import Signal from '$lib/Signal.svelte';
  import PlanImport from '$lib/PlanImport.svelte';
  import {drawingLayoutReference,drawingSources,type DrawingProject} from '$lib/drawing-project';
@@ -42,6 +43,8 @@
   power:'Maitinimo komutacija',geometry:'Forma ir lenkimas',mounting:'Montavimas ir svoris',importPlan:'Brėžiniai'
  };
  let mode:WorkspaceMode='screen';let tool:'select'|'edit'|'size'='select';let numbers=true;let dimensions=true;let zoom=100;
+ let showRoutingModel=false;
+ $: if(mode!=='signal'&&mode!=='power')showRoutingModel=false;
  let pdfBusy=false;
  let pixelMapBusy=false;
  let drawingsVisited=false,drawingBusy=false,drawingRevision=0,fileBusy=false,opening=false,openRequest=0;
@@ -352,6 +355,10 @@
   <main class="editor">
    <div class="editor-heading">
     <div><span class="eyebrow">{betaTitle?'ADMINISTRAVIMAS':'DARBO APLINKA'}</span><h1>{betaTitle||modeTitles[mode]}{#if !betaTitle&&(mode==='screen'||mode==='project')}<span>2D</span>{/if}</h1></div>
+    {#if !betaTitle&&screen&&(mode==='signal'||mode==='power')}
+     <button type="button" class="secondary drawing-action" aria-pressed={showRoutingModel}
+      on:click={()=>showRoutingModel=!showRoutingModel}>{showRoutingModel?'Rodyti pasirinktą ekraną':'Rodyti visą modelį'}</button>
+    {/if}
     {#if betaTitle}
      <a class="button secondary" href="/admin#beta-versijos">← Beta versijos</a>
     {:else}
@@ -388,14 +395,19 @@
       {#if redoStack.length}<button class="secondary" type="button" on:click={redo}>↷ Pakartoti</button>{/if}
      </div>
     </div>
-   {:else if mode==='signal'}
-    {#if screen}
-     {#key screen.id}<Signal {screen} onchange={signal=>update({signal})} />{/key}
+   {:else if mode==='signal'||mode==='power'}
+    {#if showRoutingModel}
+     <RoutingOverview screens={project.screens} {distribution}/>
     {/if}
-   {:else if mode==='power'}
-    {#if screen&&distribution}
-     {#key screen.id}<Power {screen} {distribution} onchange={powerRouting=>update({powerRouting})} />{/key}
-    {/if}
+    <div hidden={showRoutingModel}>
+     {#key screen.id}
+      {#if mode==='signal'}
+       <Signal {screen} onchange={signal=>update({signal})}/>
+      {:else if distribution}
+       <Power {screen} {distribution} onchange={powerRouting=>update({powerRouting})}/>
+      {/if}
+     {/key}
+    </div>
    {:else if mode==='geometry'}
     {#key screen.id}<Geometry {screen} {catalog} onchange={angle=>update({curvature:{angleDeg:angle}})} />{/key}
    {:else if mode==='mounting'}
