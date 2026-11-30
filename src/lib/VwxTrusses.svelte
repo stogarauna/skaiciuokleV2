@@ -17,6 +17,9 @@
   onchange({...mounting,vwxTrusses:{...mounting.vwxTrusses,[model.hash]:ids}});
  }
  function nominal(name:string){
+  // Length suffix in centimetres for these named straight truss series.
+  const modelCode=/^(?:FD44|F34)-(100|200)$/i.exec(name.trim());
+  if(modelCode)return Number(modelCode[1])/100;
   const values=[...name.matchAll(/(?:^|[\s_-])(\d+(?:[.,]\d+)?)\s*(mm|cm|m)(?=$|[\s_/-])/gi)];
   if(values.length!==1)return;
   const [,raw,unit]=values[0];

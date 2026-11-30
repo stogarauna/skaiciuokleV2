@@ -2,7 +2,7 @@ import type {Screen} from './project.ts';
 import type {VwxScene,VwxObject} from './vwx-types.ts';
 import type {VwxViewSettings} from './vwx-view.ts';
 
-import {vwxRigPointRoles} from './vwx-screen-rig.ts';
+
 
 function beam(o:VwxObject){
  const c=o.corners;
@@ -44,13 +44,30 @@ export function overhead(scene:VwxScene,screen:Screen,settings?:VwxViewSettings,
    return Math.abs(mx*y-my*x)/w<=550 && s+b.len/2>25 && s-b.len/2<w-25;
   }))ids.push(o.id);
  }
+ // Follow the straight truss beyond the wall footprint, matching actual end faces.
+ const segments=scene.objects.filter(o=>o.kind==='truss').flatMap(o=>{
+  const b=beam(o);
+  if(!b)return [];
+  const ends=[-1,1].map(sign=>[b.mid[0]+sign*b.dx/2,b.mid[1]+sign*b.dy/2,b.mid[2]]);
+  return [{o,b,ends}];
+ });
+ const included=new Set(ids);
+ const pending=segments.filter(s=>included.has(s.o.id));
+ for(let i=0;i<pending.length;i++){
+  const a=pending[i];
+  for(const s of segments){
+   if(included.has(s.o.id)||a.o.layerId!==s.o.layerId)continue;
+   if(Math.abs(a.b.dx*s.b.dx+a.b.dy*s.b.dy)<.998*a.b.len*s.b.len)continue;
+   if(!a.ends.some(p=>s.ends.some(q=>Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2])<=30)))continue;
+   included.add(s.o.id);ids.push(s.o.id);pending.push(s);
+  }
+ }
  const owners=settings?.rigPlanScreenAssignments??{},excluded=new Set(settings?.excludedRigPoints);
  const selected=new Set(selection??ids);
  const beams=scene.objects.filter(o=>o.kind==='truss'&&selected.has(o.id)).map(beam).filter(b=>b!==undefined);
  const assigned=Object.values(owners).includes(screen.id);
  const nearby=new Set<string>();
- const endCandidates=new Set<string>();
- const roles=vwxRigPointRoles(scene);
+
  if(!assigned)for(const o of scene.objects){
   if(o.kind!=='hoist'||owners[o.id]||excluded.has(o.id))continue;
   if(beams.some(b=>{
@@ -58,14 +75,9 @@ export function overhead(scene:VwxScene,screen:Screen,settings?:VwxViewSettings,
    const n=Math.hypot(b.dx,b.dy);
    const lateral=Math.abs(x*b.dy-y*b.dx)/n;
    const pastEnd=Math.abs(x*b.dx+y*b.dy)/n-n/2;
-   // A CAD motor insertion may be on the continuation of the truss axis.
-   if(roles.get(o.id)==='video'&&lateral<=100&&Math.abs(z)<=150&&pastEnd>100&&pastEnd<=Math.min(1000,n/2))
-    endCandidates.add(o.id);
    return lateral<=350&&pastEnd<=100&&z>=-350&&z<=1800;
   }))nearby.add(o.id);
  }
- for(const id of nearby)endCandidates.delete(id);
- if(nearby.size===1&&endCandidates.size===1)for(const id of endCandidates)nearby.add(id);
  const points=[...scene.objects.filter(o=>o.kind==='hoist').map(o=>({id:o.id,x:o.position[0],y:o.position[1]})),...(settings?.rigPlanManualPoints??[])]
   .filter(p=>(owners[p.id]===screen.id||nearby.has(p.id))&&!excluded.has(p.id)).sort((a,b)=>along(a.x-b.x,a.y-b.y));
  const gaps=points.slice(1).map((p,i)=>Math.hypot(p.x-points[i].x,p.y-points[i].y)/1000);

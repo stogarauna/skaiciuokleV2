@@ -14,7 +14,13 @@ test('only horizontal segments above the linked wall; assigned points ordered al
  assert.deepEqual(r.ids,['top']);assert.deepEqual(r.gaps,[1]);
  const hoist=(id:string,x:number,name:string):VwxObject=>({id,name,kind:'hoist',layerId:'l',position:[x,50,1250]});
  scene.objects.push(hoist('first',250,'Video'),hoist('second',1450,'Video'),hoist('lighting',1400,'Lights'));
- assert.deepEqual(overhead(scene,screen).pointIds,['first','second']);
- scene.objects.push(hoist('ambiguous',1480,'Video'));
  assert.deepEqual(overhead(scene,screen).pointIds,['first']);
+ const extension=segment('extension',0,1200);
+ extension.corners!.forEach(p=>p[0]+=1000);
+ scene.objects=scene.objects.filter(o=>o.id!=='lighting');
+ scene.objects.push(extension);
+ const connected=overhead(scene,screen);
+ assert.deepEqual(connected.ids,['top','extension']);
+ assert.deepEqual(connected.pointIds,['first','second']);
+ assert.deepEqual(overhead(scene,screen,undefined,['top']).pointIds,['first']);
 });
