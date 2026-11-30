@@ -8,7 +8,7 @@ export interface PowerSettings {
  edge: 'left' | 'right' | 'top' | 'bottom';
 }
 
-export const defaultPowerSettings: Readonly<PowerSettings> = {limitW: 3600, direction: 'rows', edge: 'left'};
+export const defaultPowerSettings: Readonly<PowerSettings> = {limitW: 3600, direction: 'columns', edge: 'left'};
 
 export function validPowerLimit(value: unknown): value is number {
  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
@@ -19,12 +19,11 @@ export function validatePowerSettings(value: unknown): value is PowerSettings {
  const {limitW, direction, edge} = value as PowerSettings;
  return validPowerLimit(limitW) && (
   (direction === 'rows' && (edge === 'left' || edge === 'right'))
-  || (direction === 'columns' && (edge === 'top' || edge === 'bottom'))
+  || (direction === 'columns' && ['left','right','top','bottom'].includes(edge))
  );
 }
 
-function contiguousLines(cells: Cell[], byRows: boolean, reverse: boolean) {
- const track = ({c, r}: Cell) => byRows ? r : c;
+function contiguousLines(cells: Cell[], byRows: boolean, reverse: boolean, track: (cell: Cell) => number) {
  const depth = ({c, r}: Cell) => byRows ? c : r;
  const sorted = [...cells].sort((a, b) => track(a) - track(b) || (depth(a) - depth(b)) * (reverse ? -1 : 1));
  const lines: Cell[][] = [];
@@ -80,9 +79,8 @@ function splitPowerLine(line:Cell[],limit:number,watts:(cell:Cell)=>number) {
  return pieces;
 }
 
-function powerCircuits(lines: Cell[][], limit: number, byRows: boolean, watts:(cell:Cell)=>number) {
+function powerCircuits(lines: Cell[][], limit: number, byRows: boolean, watts:(cell:Cell)=>number, track:(cell:Cell)=>number) {
  const ports: PanelRoute[] = [];
- const track = ({c, r}: Cell) => byRows ? r : c;
  const alongGap=(a:Cell,b:Cell)=>byRows
   ? Math.max(0,a.c-b.c-(b.span??1)+1,b.c-a.c-(a.span??1)+1)
   : Math.abs(a.r-b.r);
@@ -149,9 +147,11 @@ export function powerPlan(screen: Screen, settings = screen.powerRouting ?? defa
  const byPosition=new Map(cells.map((cell,i)=>[cell,powers[i]!]));
  const watts=(cell:Cell)=>byPosition.get(cell)!;
  const byRows = settings.direction === 'rows';
- const reverse = settings.edge === 'right' || settings.edge === 'bottom';
- const lines = !missingPower && !overLimit ? contiguousLines(cells,byRows,reverse) : [];
- const {ports,splitLines}=powerCircuits(lines,settings.limitW,byRows,watts);
+ const reverse = byRows ? settings.edge === 'right' : settings.edge === 'bottom';
+ // Number vertical circuits from the selected side, including the width of mixed cabinets.
+ const track = ({c,r,span=1}:Cell) => byRows ? r : settings.edge === 'right' ? screen.cols-c-span : c;
+ const lines = !missingPower && !overLimit ? contiguousLines(cells,byRows,reverse,track) : [];
+ const {ports,splitLines}=powerCircuits(lines,settings.limitW,byRows,watts,track);
  return {
   cells,panelWatts,panelsPerCircuit,splitLines,totalWatts,missingPower,overLimit,
   ports: ports.map(port=>{

@@ -3,8 +3,8 @@ import {cabinetPositions} from './mixed-panels.ts';
 
 // 1 Gb/s at 93.6% utilisation. This table's 10/12-bit mode uses 16 bits per channel.
 const signalModes = [
- {id: '50-8', hz: 50, depth: '8', channelBits: 8},
  {id: '60-8', hz: 60, depth: '8', channelBits: 8},
+ {id: '50-8', hz: 50, depth: '8', channelBits: 8},
  {id: '30-8', hz: 30, depth: '8', channelBits: 8},
  {id: '50-10-12', hz: 50, depth: '10 / 12', channelBits: 16},
  {id: '60-10-12', hz: 60, depth: '10 / 12', channelBits: 16},
@@ -46,8 +46,8 @@ export interface SignalSettings {
 export const defaultSignalSettings: Readonly<SignalSettings> = {
  portCapacity: signalPresets[0].capacity,
  preset: signalPresets[0].id,
- direction: 'rows',
- corner: 'bottom-left'
+ direction: 'columns',
+ corner: 'top-left'
 };
 
 export function validPortCapacity(value: unknown): value is number {

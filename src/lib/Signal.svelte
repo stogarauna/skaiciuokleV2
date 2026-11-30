@@ -16,7 +16,7 @@
  let manualSelection: {key: string; index: number} | null = null;
  let manualError = '';
  let panelBlock: {part: number; cells: Cell[]; corner: SignalSettings['corner']} | null = null;
- let blockDirection: SignalSettings['direction'] = 'rows';
+ let blockDirection: SignalSettings['direction'] = screen.signal?.direction ?? defaultSignalSettings.direction;
  let lastBlock: {key: string; index: number; route: Cell[]; count: number} | null = null;
  const colors = ['#5eead4', '#facc6b', '#93c5fd', '#f9a8d4', '#a3e635', '#c4b5fd', '#fdba74', '#67e8f9'];
  const color = (port: number) => colors[(port - 1) % colors.length];

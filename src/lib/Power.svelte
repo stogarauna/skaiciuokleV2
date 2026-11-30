@@ -59,7 +59,7 @@
 
  function chooseDirection(direction: PowerSettings['direction']) {
   if (direction === settings.direction) return;
-  update({direction, edge: direction === 'rows' ? 'left' : 'top'});
+  update({direction, edge: 'left'});
  }
 </script>
 
@@ -85,10 +85,9 @@
   <label class="field">
    Jungimo pradžios pusė
    <select value={settings.edge} on:change={event => update({edge: event.currentTarget.value as PowerSettings['edge']})}>
-    {#if settings.direction === 'rows'}
      <option value="left">Kairėje</option>
      <option value="right">Dešinėje</option>
-    {:else}
+    {#if settings.direction === 'columns'}
      <option value="top">Viršuje</option>
      <option value="bottom">Apačioje</option>
     {/if}

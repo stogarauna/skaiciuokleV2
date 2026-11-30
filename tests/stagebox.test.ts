@@ -7,7 +7,7 @@ import {outletLimitW, phaseLimitW, stageboxPlan} from '../src/lib/stagebox.ts';
 const panel = {name:'P4',widthM:.5,heightM:.5,resX:104,resY:104,weightKg:8,power:150};
 
 test('six fully loaded circuits share a 32 A feed and a seventh requires another feed', () => {
- const screen = {...makeScreen(panel),cols:24,rows:7,powerRouting:{...defaultPowerSettings,limitW:5000}};
+ const screen = {...makeScreen(panel),cols:7,rows:24,powerRouting:{...defaultPowerSettings,limitW:5000}};
  const distribution = stageboxPlan([screen]);
  assert.equal(distribution.feeds.length,2);
  assert.equal(distribution.boxCount,2);
@@ -18,7 +18,7 @@ test('six fully loaded circuits share a 32 A feed and a seventh requires another
 
 test('linked boxes for one screen share its phase budget', () => {
  const routing = {...defaultPowerSettings,limitW:1500};
- const main = {...makeScreen(panel),cols:10,rows:7,powerRouting:routing};
+ const main = {...makeScreen(panel),cols:7,rows:10,powerRouting:routing};
  const distribution = stageboxPlan([main]);
  assert.equal(distribution.feeds.length,1);
  assert.equal(distribution.boxCount,2);

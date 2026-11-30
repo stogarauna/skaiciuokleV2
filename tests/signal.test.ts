@@ -5,9 +5,21 @@ import {defaultSignalSettings, fitPortRoute, signalPlan, signalPresets, snakePan
 
 const panel = {name: 'P2', widthM: 0.5, heightM: 0.5, resX: 192, resY: 192, weightKg: null, power: null};
 
+const horizontal50Hz = {preset:'50-8',portCapacity:780_000,direction:'rows',corner:'bottom-left'} as const;
+
+test('new screens use 8-bit 60 Hz with top-left vertical full-height signal blocks', () => {
+ const screen = makeScreen(panel);
+ assert.equal(defaultSignalSettings.preset,'60-8');
+ assert.equal(defaultSignalSettings.portCapacity,650_000);
+ const plan = signalPlan(screen);
+ assert.deepEqual(plan.ports.map(p=>p.cells[0]),[0,3,6].map(c=>({c,r:0})));
+ assert.ok(plan.ports.every(p=>p.rows===screen.rows));
+ assert.deepEqual(plan.ports[0].cells.slice(0,5),Array.from({length:5},(_,r)=>({c:0,r})));
+});
+
 test('8-bit 50 Hz splits the screen into full-height rectangles starting at the bottom', () => {
  const screen = makeScreen(panel);
- const plan = signalPlan(screen);
+ const plan = signalPlan(screen,horizontal50Hz);
  assert.equal(plan.panelsPerPort, 21);
  assert.deepEqual(plan.ports.map(port => [port.columns, port.rows, port.pixels, port.remaining]), [
   [4, 5, 737_280, 42_720], [4, 5, 737_280, 42_720]
@@ -63,17 +75,17 @@ test('each entry edge produces rectangles whose first panels are on that screen 
 test('stepped edges retain efficient rectangles and a hole no longer blocks routing', () => {
  const screen = makeScreen(panel);
  screen.removed = ['0,0', '1,0', '2,0', '3,0'];
- const plan = signalPlan(screen);
+ const plan = signalPlan(screen,horizontal50Hz);
  assert.deepEqual(plan.ports.map(port => [port.columns, port.rows]), [[4, 4], [4, 5]]);
  assert.deepEqual(plan.ports.map(port => port.cells[0]), [{c: 0, r: 4}, {c: 4, r: 4}]);
  screen.removed.push('6,3');
- const repaired = signalPlan(screen);
+ const repaired = signalPlan(screen,horizontal50Hz);
  assert.equal(repaired.issue, null);
  const routed = repaired.ports.flatMap(port => port.cells.map(({c, r}) => `${c},${r}`));
  assert.equal(routed.length, 35);
  assert.equal(new Set(routed).size, 35);
  assert.ok(!routed.includes('6,3'));
- assert.ok(repaired.ports.every(port => port.pixels <= defaultSignalSettings.portCapacity));
+ assert.ok(repaired.ports.every(port => port.pixels <= horizontal50Hz.portCapacity));
 });
 
 test('when a single full-depth track exceeds the port capacity, a different edge can fit', () => {
@@ -94,7 +106,7 @@ test('23 by 8 P3 panels route in full-width two-row blocks within the pixel limi
  screen.cols = 23;
  screen.rows = 8;
  const settings = {
-  ...defaultSignalSettings, entryEdge: 'left', corner: 'top-left', maxTracksPerPort: 2
+  ...horizontal50Hz, entryEdge: 'left', corner: 'top-left', maxTracksPerPort: 2
  } as const;
  const plan = signalPlan(screen, settings);
  assert.deepEqual(plan.ports.map(port => [port.columns, port.rows, port.pixels]),
@@ -125,7 +137,7 @@ test('project JSON preserves signal settings and accepts projects from before th
 
 test('a stepped 128 px screen snakes along rows or columns with the depicted diagonal bend', () => {
  const screen = {...makeScreen({...panel, resX:128, resY:128}), cols:5, rows:5, removed:['0,0','1,0','0,1']};
- const horizontal = signalPlan(screen, {...defaultSignalSettings, entryEdge:'left', corner:'top-left'});
+ const horizontal = signalPlan(screen, {...defaultSignalSettings, direction:'rows', entryEdge:'left', corner:'top-left'});
  assert.deepEqual(horizontal.ports.map(port=>[port.cells.length,port.pixels]), [[22,409600]]);
  assert.equal(horizontal.ports[0].activePixels,360448);
  assert.deepEqual(horizontal.ports[0].cells.slice(0,9), [
@@ -141,7 +153,7 @@ test('a stepped 128 px screen snakes along rows or columns with the depicted dia
 
 test('a gap within a line is bridged, and irregular routes respect capacity and track limits', () => {
  const screen = {...makeScreen({...panel, resX:128, resY:128}), cols:5, rows:2, removed:['3,0']};
- const settings = {...defaultSignalSettings, entryEdge:'left', corner:'top-left'} as const;
+ const settings = {...defaultSignalSettings, direction:'rows', entryEdge:'left', corner:'top-left'} as const;
  const full = signalPlan(screen,settings);
  assert.equal(full.ports.length,1);
  assert.deepEqual(full.ports[0].cells.slice(2,5),[{c:2,r:0},{c:4,r:0},{c:4,r:1}]);
@@ -155,7 +167,7 @@ test('a gap within a line is bridged, and irregular routes respect capacity and 
 
 test('automatic routing splits a stepped shape when the footprint exceeds the port limit', () => {
  const screen = {...makeScreen({...panel, resX:128, resY:128}), cols:5, rows:5, removed:['0,0','1,0','0,1']};
- const options = {...defaultSignalSettings, entryEdge:'left', corner:'top-left', preset:undefined, portCapacity:23*16384} as const;
+ const options = {...defaultSignalSettings, direction:'rows', entryEdge:'left', corner:'top-left', preset:undefined, portCapacity:23*16384} as const;
  const plan = signalPlan(screen,options);
  assert.equal(plan.ports.length,2);
  assert.equal(plan.ports.flatMap(port=>port.cells).length,22);
