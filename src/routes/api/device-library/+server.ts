@@ -1,3 +1,4 @@
+import {canUseBeta} from '$lib/server/admin-auth';
 import {json} from '@sveltejs/kit';
 import {randomUUID} from 'node:crypto';
 import {cleanSharedDevice,sharedDevices} from '$lib/device-library';
@@ -5,14 +6,15 @@ import {canWriteCatalog,CatalogChanged,readCatalog,writeCatalog} from '$lib/serv
 import type {RequestHandler} from './$types';
 
 const headers={'cache-control':'no-store'};
-export const GET:RequestHandler=async ({fetch})=>{
+export const GET:RequestHandler=async ({fetch,locals})=>{
+ if(!canUseBeta(locals.user))return json({message:'Reikia administratoriaus prisijungimo.'},{status:403,headers});
  const {catalog,revision}=await readCatalog(fetch);
  return json({folders:catalog.rentmanFolders,devices:sharedDevices(catalog.signalDevices,catalog.wireflowPresetsInstalled),revision,writable:canWriteCatalog()},{headers});
 };
 
 export const POST:RequestHandler=async ({fetch,locals,request,url})=>{
  const fail=(message:string,status:number)=>json({message},{status,headers});
- if(locals.user?.role!=='admin'||request.headers.get('origin')!==url.origin)return fail('Biblioteką gali keisti tik administratoriai.',403);
+ if(!canUseBeta(locals.user)||request.headers.get('origin')!==url.origin)return fail('Biblioteką gali keisti tik administratoriai.',403);
  if(!canWriteCatalog())return fail('Katalogo saugykla nesukonfigūruota.',503);
  const body=await request.json().catch(()=>null);
  if(!body||typeof body!=='object'||!['add','update','remove','rentman'].includes(body.action)||typeof body.revision!=='string')

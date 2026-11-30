@@ -1,5 +1,6 @@
 <script lang="ts">
  import {equipmentFields,equipmentKeys} from '$lib/mounting';
+ import {betaTools} from '$lib/beta-tools';
  import PanelForm from './PanelForm.svelte';
  import type {ActionData,PageData} from './$types';
  export let data:PageData;
@@ -22,6 +23,14 @@
   <p class="intro">Nauji projektai naudoja katalogo duomenis. Esamuose projektuose katalogas užpildo trūkstamus montavimo įrangos svorius. Jau įrašyti svoriai ir panelių specifikacijos lieka projekto kopijoje.</p>
   {#if !data.writable}<p class="notice" role="alert">Katalogo saugykla nesukonfigūruota.</p>{/if}
   {#if form?.message}<p class="notice" class:success={'saved' in form} role={'saved' in form?'status':'alert'}>{form.message}</p>{/if}
+  {#if data.showBeta}
+   <section class="card" id="beta-versijos" aria-labelledby="beta-heading">
+    <h2 id="beta-heading">Beta versijos</h2>
+    <nav class="admin-actions" aria-labelledby="beta-heading">
+     {#each betaTools as tool}<a class="button secondary" href={'/admin/beta/'+tool.id}>{tool.name}</a>{/each}
+    </nav>
+   </section>
+  {/if}
   {#key data.revision}
    <section class="card" aria-labelledby="equipment-heading">
     <h2 id="equipment-heading">Montavimo įranga</h2>

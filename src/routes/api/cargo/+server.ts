@@ -1,9 +1,10 @@
+import {canUseBeta} from '$lib/server/admin-auth';
 import {json} from '@sveltejs/kit';
 import {readCatalog,writeCatalog,CatalogChanged} from '$lib/server/catalog';
 import {validBox} from '$lib/transport';
 import type {RequestHandler} from './$types';
 export const POST:RequestHandler=async({request,url,locals,fetch})=>{
- if(locals.user?.role!=='admin'||request.headers.get('origin')!==url.origin)return json({}, {status:403});
+ if(!canUseBeta(locals.user)||request.headers.get('origin')!==url.origin)return json({}, {status:403});
  const boxes=await request.json().catch(()=>null);
  if(!Array.isArray(boxes)||!boxes.length||boxes.length>200||!boxes.every(validBox)||new Set(boxes.map(b=>b.name)).size!==boxes.length)return json({}, {status:400});
  const {catalog,revision,etag}=await readCatalog(fetch,true);

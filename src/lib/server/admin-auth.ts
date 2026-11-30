@@ -10,7 +10,9 @@ const attempts=new Map<string,{count:number;until:number}>();
 const digest=(s:string)=>createHash('sha256').update(s).digest();
 const equal=(a:string,b:string)=>timingSafeEqual(digest(a),digest(b));
 const secret=()=>env.LED_ADMIN_SESSION_SECRET;
-const admins=()=>['admin1','admin2'].flatMap(username=>{const password=env[username==='admin1'?'LED_ADMIN1_PASSWORD':'LED_ADMIN2_PASSWORD'];return password?[{username,password}]:[];});
+const adminNames=['admin1','admin2'];
+export const canUseBeta=(user:Identity|null)=>user?.role==='admin'&&adminNames.includes(user.username);
+const admins=()=>adminNames.flatMap(username=>{const password=env[username==='admin1'?'LED_ADMIN1_PASSWORD':'LED_ADMIN2_PASSWORD'];return password?[{username,password}]:[];});
 export const adminConfigured=()=>Boolean(secret()&&secret()!.length>=32&&admins().length);
 function signature(payload:string,version:string){return createHmac('sha256',secret()!).update(payload+'\0'+version).digest('base64url');}
 export async function sessionUser(cookies:Cookies):Promise<Identity|null>{

@@ -2,15 +2,15 @@ import {error, fail, redirect} from '@sveltejs/kit';
 import {panelFields} from '$lib/catalog-fields';
 import {equipmentFields, equipmentKeys, type EquipmentWeights} from '$lib/mounting';
 import type {Panel} from '$lib/project';
-import {adminConfigured, isAdmin, signIn, signOut} from '$lib/server/admin-auth';
+import {adminConfigured, canUseBeta, isAdmin, signIn, signOut} from '$lib/server/admin-auth';
 import {canWriteCatalog, CatalogChanged, readCatalog, writeCatalog, type Catalog} from '$lib/server/catalog';
 import type {Actions, PageServerLoad, RequestEvent} from './$types';
 
-export const load:PageServerLoad=async ({cookies,fetch,setHeaders})=>{
+export const load:PageServerLoad=async ({cookies,fetch,setHeaders,locals})=>{
  setHeaders({'cache-control':'private, no-store','x-robots-tag':'noindex'});
  if(!await isAdmin(cookies))return {signedIn:false as const, configured:adminConfigured()};
  const {catalog,revision}=await readCatalog(fetch);
- return {signedIn:true as const,catalog,revision,writable:canWriteCatalog()};
+ return {signedIn:true as const,showBeta:canUseBeta(locals.user),catalog,revision,writable:canWriteCatalog()};
 };
 
 class InvalidField extends Error {}

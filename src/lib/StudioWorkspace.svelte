@@ -1,0 +1,504 @@
+<script lang="ts">
+ import {stageboxPlan} from '$lib/stagebox';
+ import PanelSpecs from '$lib/PanelSpecs.svelte';
+ import ScreenGrid from '$lib/ScreenGrid.svelte';
+ import {compatiblePair,enableMixed,disableMixed,autoPlaceMixed,mergeCabinets,splitCabinet,reconcileMixed,cabinetCounts} from '$lib/mixed-panels';
+ import {downloadDXF} from '$lib/dxf';
+ import {createPixelMap,pixelMapDimensions,type PixelMapFormat} from '$lib/pixel-map';
+ import UsagePreference from '$lib/UsagePreference.svelte';
+ import RiggingSummary from '$lib/RiggingSummary.svelte';
+ import {projectTrusses} from '$lib/rigging-summary';
+ import Mounting from '$lib/Mounting.svelte';
+ import {resolveEquipmentWeights,type EquipmentWeights} from '$lib/mounting';
+ import Power from '$lib/Power.svelte';
+ import {defaultPowerSettings} from '$lib/power';
+ import Signal from '$lib/Signal.svelte';
+ import PlanImport from '$lib/PlanImport.svelte';
+ import {drawingLayoutReference,drawingSources,type DrawingProject} from '$lib/drawing-project';
+ import {decodeDrawingImage,readDrawingImage,readVwxScene,openProjectFile,projectPackage,retireDrawingImages,startDrawingCacheSession} from '$lib/drawing-files';
+ import {mountingDrawingReader} from '$lib/vwx-mounting';
+ import {frontDrawingHeight,layoutFromDrawing} from '$lib/drawing-layout';
+ import Geometry from '$lib/Geometry.svelte';
+ import ZoomControls from '$lib/ZoomControls.svelte';
+ import {screenCentreOffset,snapScreenPosition,type CentreGuides} from '$lib/screen-alignment';
+ import {angleIssue,geometry} from '$lib/geometry';
+ import {onMount,tick} from 'svelte';
+ import {makeScreen,stats,parseProject,resolvePanelDepth,uid,type Panel,type Screen,type Project} from '$lib/project';
+ export let betaTitle='';
+ export let data:{panels:Panel[];equipmentWeights:EquipmentWeights;usage:'allowed'|'declined'|'undecided'|null;user:{username:string;role:'admin'|'user'}};
+ $: catalog=data.panels;
+ $: equipmentWeights=resolveEquipmentWeights(project.equipmentWeights,data.equipmentWeights);
+ const first=data.panels.find(p=>p.name==='P2 YESTECH')??data.panels[0];
+ let project:Project={version:1,name:'Naujas LED projektas',screens:first?[makeScreen(first)]:[]};
+ let selected=project.screens[0]?.id??'';
+ let ready=false;let saveState='';let message='';let showCatalog=false;let query='';
+ let failedRestore:Project|undefined;
+ let clearedProject:Project|undefined;
+ const viewTabs=[{id:'screen',label:'Ekranas'},{id:'project',label:'Projektas'}] as const;
+ const workTabs=[{id:'mounting',label:'Kabinimas'},{id:'geometry',label:'Lenkimas'},{id:'signal',label:'Komutacija'},{id:'power',label:'Maitinimas'},{id:'importPlan',label:'Brėžiniai'}] as const;
+ type WorkspaceMode=(typeof viewTabs)[number]['id']|(typeof workTabs)[number]['id'];
+ const modeTitles:Record<WorkspaceMode,string>={
+  screen:'Ekrano išklotinė',project:'Projekto vaizdas',signal:'Signalo komutacija',
+  power:'Maitinimo komutacija',geometry:'Forma ir lenkimas',mounting:'Montavimas ir svoris',importPlan:'Brėžiniai'
+ };
+ let mode:WorkspaceMode='screen';let tool:'select'|'edit'|'size'='select';let numbers=true;let dimensions=true;let zoom=100;
+ let pdfBusy=false;
+ let pixelMapBusy=false;
+ let drawingsVisited=false,drawingBusy=false,drawingRevision=0,fileBusy=false,opening=false,openRequest=0;
+ let layoutBusy=false;
+ $: if(mode==='importPlan')drawingsVisited=true;
+ let pending:{id:string;c:number;r:number}|null=null;
+ let specSize:'small'|'large'='small';
+ let units:'panels'|'meters'='panels';let targetW=4;let targetH=2.5;
+ let undoStack:string[]=[];let redoStack:string[]=[];let svg:SVGSVGElement;
+ type Point={x:number;y:number};
+ let drag:{id:string;pointerId:number;start:Point;origin:Point;offset:Point;targets:Point[];guides:CentreGuides;viewBox:string;moved:boolean}|null=null;
+ $: if(mode!=='project'||tool!=='select')drag=null;
+ const f=(n:number,d=2)=>new Intl.NumberFormat('lt-LT',{maximumFractionDigits:d}).format(n);
+ $: screen=project.screens.find(s=>s.id===selected)??project.screens[0];
+ $: distribution=mode==='power'?stageboxPlan(project.screens):null;
+ $: pair=screen?compatiblePair(screen.panel,catalog):undefined;
+ $: panelSpecs=screen?resolvePanelDepth(specSize==='large'&&screen.mixed?screen.mixed.large:screen.panel,catalog):null;
+ $: if(tool==='size'&&!screen?.mixed)tool='select';
+ $: if(pending&&(tool!=='size'||selected!==pending.id||!['screen','project'].includes(mode)))pending=null;
+ $: actualModels=screen?.mixed?cabinetCounts(screen):[];
+ $: result=screen?stats(screen):null;
+ $: mappingSize=screen?pixelMapDimensions(screen):null;
+ $: ratioRows=screen?Math.max(1,Math.min(100,Math.floor(5000/screen.cols),Math.round(screen.cols*screen.panel.widthM*9/(16*screen.panel.heightM)))):1;
+ $: ratioExact=screen?Math.abs(screen.cols*screen.panel.widthM*9-ratioRows*screen.panel.heightM*16)<1e-8:false;
+ $: totals=project.screens.reduce((a,s)=>{const t=stats(s);return {n:a.n+t.n,area:a.area+t.area,weight:a.weight+(t.weight??0),power:a.power+(t.power??0),missingWeight:a.missingWeight||(t.n>0&&t.weight===null),missingPower:a.missingPower||(t.n>0&&t.power===null)};},{n:0,area:0,weight:0,power:0,missingWeight:false,missingPower:false});
+ $: visible=mode==='project'?project.screens:screen?[{...screen,x:0,y:0}]:[];
+ $: bounds=visible.length?{minX:Math.min(...visible.map(s=>s.x)),minY:Math.min(...visible.map(s=>s.y)),maxX:Math.max(...visible.map(s=>s.x+s.cols*s.panel.widthM)),maxY:Math.max(...visible.map(s=>s.y+s.rows*s.panel.heightM))}:{minX:0,minY:0,maxX:4,maxY:3};
+ $: boxW=Math.max(5,bounds.maxX-bounds.minX+2.6)*100/zoom;
+ $: boxH=Math.max(4,bounds.maxY-bounds.minY+2.6)*100/zoom;
+ $: viewBox=drag?drag.viewBox:`${(bounds.minX+bounds.maxX-boxW)/2} ${(bounds.minY+bounds.maxY-boxH)/2} ${boxW} ${boxH}`;
+ $: filtered=catalog.filter(p=>p.name.toLowerCase().includes(query.toLowerCase()));
+ $: if(ready){persist(project);}
+ onMount(()=>{
+  try{
+   const saved=localStorage.getItem('led-studija-project-v1');
+   if(saved){project=parseProject(JSON.parse(saved),catalog);selected=project.screens[0]?.id??'';}
+  }catch{failedRestore=project;saveState='Nepavyko atkurti projekto';message='Nepavyko atkurti išsaugoto projekto. Galite atidaryti projekto JSON.';}
+  ready=true;
+  if(!failedRestore)return startDrawingCacheSession(()=>drawingSources(project.drawings));
+ });
+ function focusModal(node:HTMLElement){const previous=document.activeElement as HTMLElement;const get=()=>Array.from(node.querySelectorAll<HTMLElement>('button,input,select,[tabindex="0"]')).filter(e=>!e.hasAttribute('disabled'));get()[0]?.focus();const handler=(e:KeyboardEvent)=>{if(e.key==='Escape'){showCatalog=false;}if(e.key==='Tab'){const items=get();const first=items[0],last=items.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}};node.addEventListener('keydown',handler);return {destroy(){node.removeEventListener('keydown',handler);previous?.focus();}};}
+ function persist(p:Project){if(p===failedRestore)return;try{localStorage.setItem('led-studija-project-v1',JSON.stringify(p));saveState='Išsaugota šiame įrenginyje';}catch{saveState='Nepavyko išsaugoti';}}
+ function checkpoint(){undoStack=[...undoStack.slice(-39),JSON.stringify(project)];redoStack=[];}
+ function updateBeta(changes:Partial<Pick<Project,'fohDiagram'|'transport'|'bridle'>>){
+  if(!('bridle' in changes))checkpoint();
+  project={...project,...changes};
+ }
+ function saveDrawings(drawings:DrawingProject){
+  checkpoint();
+  project={...project,drawings};
+ }
+ type LayoutReference=NonNullable<ReturnType<typeof drawingLayoutReference>>;
+ function arrangedScreens(screens:Screen[],ref:LayoutReference,image:HTMLImageElement,drawings:DrawingProject){
+  const aspect=image.naturalWidth/image.naturalHeight;
+  const metresPerImageHeight=ref.view==='front'?frontDrawingHeight(drawings,screens,ref.pins,aspect):
+   drawings.scale>0?image.naturalHeight*drawings.scale:undefined;
+  const positions=layoutFromDrawing(screens,ref.pins,aspect,metresPerImageHeight);
+  if(!positions.size)throw Error('Nepavyko sutalpinti pažymėtų ekranų. Patikrinkite ekranų dydžius ir jiems priskirtas žymes.');
+  const result=screens.map(s=>{
+   const position=positions.get(s.id);
+   return position&&(s.x!==position.x||s.y!==position.y)?{...s,...position}:s;
+  });
+  return result.some((s,i)=>s!==screens[i])?result:screens;
+ }
+ function applyDrawingScreens(items:Screen[],action:'create'|'mounting',drawings:DrawingProject,images:Partial<Record<'front'|'plan',HTMLImageElement>>){
+  const replacements=new Map(items.map(s=>[s.id,s]));
+  const additions=items.filter(s=>!project.screens.some(old=>old.id===s.id));
+  let screens=[...project.screens.map(s=>replacements.get(s.id)??s),...additions];
+  if(screens.length>50)throw Error('Projekte leidžiama iki 50 ekranų.');
+  let layoutIssue='';
+  if(additions.length){
+   try{
+    const ref=drawingLayoutReference(drawings,screens);
+    const image=ref&&images[ref.view];
+    if(ref&&image&&additions.some(s=>ref.pins.has(s.id)))screens=arrangedScreens(screens,ref,image,drawings);
+   }catch(e){layoutIssue=e instanceof Error?e.message:'Nepavyko išdėstyti ekranų pagal brėžinį.';}
+  }
+  if(screens.some(s=>Math.abs(s.x)>1000||Math.abs(s.y)>1000))throw Error('Viršytos projekto ribos.');
+  checkpoint();
+  project={...project,drawings,screens};
+  selected=items[0].id;
+  if(action==='mounting'){mode='mounting';message='Kabinimo taškai perkelti.';}
+  else message='Projekte sukurta ekranų: '+additions.length+'.';
+  if(layoutIssue)message+=' '+layoutIssue;
+ }
+ async function arrangeProject(){
+  const snapshot=project,drawings=snapshot.drawings;
+  if(!drawings||layoutBusy||drag)return;
+  layoutBusy=true;
+  try{
+   const ref=drawingLayoutReference(drawings,snapshot.screens);
+   if(!ref){message='Skiltyje „Brėžiniai“ susiekite bent du projekto ekranus su priekinio vaizdo žymėmis arba su kabinimo taškais plane.';return;}
+   const picture=await decodeDrawingImage(ref.source,await readDrawingImage(ref.source));
+   try{
+    if(project!==snapshot||mode!=='project'||drag)return;
+    const screens=arrangedScreens(snapshot.screens,ref,picture.img,drawings);
+    if(screens!==snapshot.screens){checkpoint();project={...snapshot,screens};}
+    message=ref.view==='front'?'Ekranai išdėstyti pagal priekinį vaizdą.':'Ekranai išdėstyti pagal kabinimo taškus plane iš viršaus.';
+   }finally{URL.revokeObjectURL(picture.url);}
+  }catch(e){message=e instanceof Error?e.message:'Nepavyko išdėstyti ekranų pagal brėžinį.';}
+  finally{layoutBusy=false;}
+ }
+ function replaceProject(next:Project,preferred=selected){
+  drag=null;pending=null;
+  project=next;
+  selected=next.screens.some(s=>s.id===preferred)?preferred:next.screens[0]?.id??'';
+  drawingRevision++;
+  drawingsVisited=mode==='importPlan';drawingBusy=false;
+ }
+ function update(patch:Partial<Screen>){if(!screen)return;if(patch.panel&&screen.mounting)patch={...patch,mounting:{...screen.mounting,frame1Kg:undefined,frameHalfKg:undefined}};const candidate={...screen,...patch};const issue=angleIssue(candidate);if(issue){if(patch.panel){patch={...patch,curvature:{angleDeg:0}};message='Naujam modeliui lenkimas grąžintas į 0°. '+issue;}else{message=issue;return;}}checkpoint();project={...project,equipmentWeights:project.equipmentWeights??(patch.mounting?structuredClone(data.equipmentWeights):undefined),screens:project.screens.map(s=>s.id===screen.id?{...s,...patch}:s)};}
+ function replaceScreen(next:Screen){
+  const issue=angleIssue(next);
+  if(issue){message=issue;return;}
+  checkpoint();
+  project={...project,screens:project.screens.map(s=>s.id===next.id?next:s)};
+ }
+ function setMixed(enabled:boolean){
+  if(!screen)return;
+  try{
+   if(enabled&&pair){replaceScreen(enableMixed(screen,pair));}
+   else if(!enabled&&screen.mixed)replaceScreen(disableMixed(screen));
+   pending=null;specSize='small';
+  }catch(error){message=error instanceof Error?error.message:'Nepavyko pakeisti panelių išdėstymo.';}
+ }
+ function packMixed(){
+  if(!screen?.mixed)return;
+  try{replaceScreen(autoPlaceMixed(screen));pending=null;}
+  catch(error){message=error instanceof Error?error.message:'Nepavyko išdėstyti panelių.';}
+ }
+ function resize(cols:number,rows:number){
+  cols=Math.max(1,Math.min(100,Math.round(cols)||1));rows=Math.max(1,Math.min(100,Math.round(rows)||1));
+  if(cols*rows>5000){message='Ekrano tinklelyje gali būti iki 5 000 langelių.';return;}
+  const next=reconcileMixed({...screen,cols,rows,removed:screen.removed.filter(k=>{const [c,r]=k.split(',').map(Number);return c<cols&&r<rows;})});
+  pending=null;
+  update({cols,rows,removed:next.removed,mixed:next.mixed});
+ }
+ function metricSize(){resize(Math.ceil((targetW||0.5)/screen.panel.widthM),Math.ceil((targetH||0.5)/screen.panel.heightM));}
+ function editCell(id:string,c:number,r:number,span:number,off:boolean){
+  const target=project.screens.find(s=>s.id===id);if(!target)return;
+  selected=id;
+  if(tool==='edit'){
+   const keys=Array.from({length:span},(_,i)=>`${c+i},${r}`);
+   const removed=off?target.removed.filter(k=>!keys.includes(k)):[...target.removed,...keys];
+   replaceScreen(reconcileMixed({...target,removed}));return;
+  }
+  if(tool!=='size'||!target.mixed||off)return;
+  try{
+   if(span===2){replaceScreen(splitCabinet(target,c,r));pending=null;return;}
+   if(pending?.id===id&&pending.r===r){
+    if(pending.c===c){pending=null;return;}
+    if(Math.abs(pending.c-c)===1){replaceScreen(mergeCabinets(target,Math.min(pending.c,c),r));pending=null;return;}
+   }
+   pending={id,c,r};
+  }catch(error){message=error instanceof Error?error.message:'Nepavyko pakeisti panelių pločio.';pending=null;}
+ }
+ function add(panel:Panel){if(project.screens.length>=50){message='Projekte leidžiama iki 50 ekranų.';return;}checkpoint();const s=makeScreen(panel,project.screens.length);if(project.screens.length)s.x=Math.max(0,...project.screens.map(p=>p.x+p.cols*p.panel.widthM))+1;project={...project,screens:[...project.screens,s]};selected=s.id;showCatalog=false;}
+ function remove(){if(project.screens.length===1)return;checkpoint();project={...project,screens:project.screens.filter(s=>s.id!==selected)};selected=project.screens[0]?.id??'';}
+ function clearProjectContent(includeScreens:boolean){
+  if(!ready||drawingBusy||fileBusy||opening)return;
+  const hasScreens=includeScreens&&project.screens.length>0;
+  if(!project.drawings&&!hasScreens)return;
+  const question=project.drawings
+   ? hasScreens?'Išvalyti visus šio projekto ekranus, brėžinius ir jų žymėjimus?':'Išvalyti visus šio projekto brėžinius ir jų žymėjimus?'
+   :'Išvalyti visus šio projekto ekranus?';
+  if(!window.confirm(question))return;
+  checkpoint();
+  const {drawings,...rest}=project;
+  if(drawings)retireDrawingImages(drawingSources(drawings));
+  if(includeScreens)mode='screen';
+  replaceProject(includeScreens?{...rest,screens:[]}:rest);
+  clearedProject=project;
+  message=hasScreens?(drawings?'Ekranai ir brėžiniai išvalyti.':'Visi ekranai išvalyti.'):'Brėžiniai išvalyti.';
+ }
+ function undo(){if(!undoStack.length)return;redoStack=[...redoStack,JSON.stringify(project)];replaceProject(JSON.parse(undoStack.at(-1)!));undoStack=undoStack.slice(0,-1);}
+ function redo(){if(!redoStack.length)return;undoStack=[...undoStack,JSON.stringify(project)];replaceProject(JSON.parse(redoStack.at(-1)!));redoStack=redoStack.slice(0,-1);}
+ function download(content:Blob,name:string){const url=URL.createObjectURL(content);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+ async function exportJSON(){
+  if(fileBusy||drawingBusy||opening)return;
+  fileBusy=true;
+  try{
+   await tick();
+   const snapshot=structuredClone(project.equipmentWeights?{...project,equipmentWeights}:project);
+   const file=await projectPackage(snapshot);
+   download(file,file.type==='application/zip'?'LED-projektas.zip':'LED-projektas.json');
+  }catch(e){message=e instanceof Error?e.message:'Nepavyko išsaugoti projekto.';}
+  finally{fileBusy=false;}
+ }
+ async function importJSON(event:Event){
+  const input=event.target as HTMLInputElement,file=input.files?.[0];
+  if(!file)return;
+  input.value='';
+  const request=++openRequest;opening=true;
+  try{
+   const next=await openProjectFile(file,catalog);
+   if(request!==openRequest)return;
+   checkpoint();replaceProject(next,next.screens[0]?.id??'');message='Projektas sėkmingai atidarytas.';
+  }catch(e){if(request===openRequest)message=e instanceof Error?e.message:'Nepavyko atidaryti projekto.';}
+  finally{if(request===openRequest)opening=false;}
+ }
+ function startDrag(event:PointerEvent,s:Screen){
+  if(drag)return;
+  selected=s.id;
+  if(mode!=='project'||tool!=='select')return;
+  const matrix=svg.getScreenCTM();
+  if(!matrix)return;
+  const start=new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse());
+  const targets=project.screens.filter(other=>other.id!==s.id).map(other=>{
+   const offset=screenCentreOffset(other);
+   return {x:other.x+offset.x,y:other.y+offset.y};
+  });
+  drag={id:s.id,pointerId:event.pointerId,start,origin:{x:s.x,y:s.y},offset:screenCentreOffset(s),
+   targets,guides:{x:null,y:null},viewBox,moved:false};
+  svg.setPointerCapture(event.pointerId);
+ }
+ function moveDrag(event:PointerEvent){
+  if(!drag||event.pointerId!==drag.pointerId)return;
+  const matrix=svg.getScreenCTM();
+  if(!matrix)return;
+  const pointer=new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse());
+  if(!drag.moved&&pointer.x===drag.start.x&&pointer.y===drag.start.y)return;
+  const raw={x:drag.origin.x+(pointer.x-drag.start.x),y:drag.origin.y+(pointer.y-drag.start.y)};
+  const tolerance={x:7/Math.hypot(matrix.a,matrix.b),y:7/Math.hypot(matrix.c,matrix.d)};
+  const position=snapScreenPosition(raw,drag.offset,drag.targets,tolerance,drag.guides);
+  drag.guides=position.guides;
+  const id=drag.id,current=project.screens.find(s=>s.id===id);
+  if(!current||(current.x===position.x&&current.y===position.y))return;
+  if(!drag.moved){checkpoint();drag.moved=true;}
+  project={...project,screens:project.screens.map(s=>s.id===id?{...s,x:position.x,y:position.y}:s)};
+ }
+ function endDrag(event:PointerEvent){
+  if(drag?.pointerId===event.pointerId)drag=null;
+ }
+ async function exportPDF(){if(pdfBusy)return;pdfBusy=true;const snapshot=structuredClone(project);
+  snapshot.equipmentWeights=structuredClone(equipmentWeights);
+  if(mode==='power'){
+   const active=snapshot.screens.find(s=>s.id===screen?.id);
+   if(active&&!active.powerRouting)active.powerRouting={...defaultPowerSettings};
+  }
+  try{
+   const [{createProjectPDF,pdfFilename},response]=await Promise.all([import('$lib/pdf'),fetch('/fonts/OpenSans-Latin.base64')]);
+   if(!response.ok)throw Error('Nepavyko įkelti PDF šrifto.');
+   const trusses=await projectTrusses(snapshot,mountingDrawingReader(readVwxScene));
+   const doc=createProjectPDF(snapshot,await response.text(),new Date(),trusses);download(doc.output('blob'),pdfFilename(snapshot.name));}catch(e){message='Nepavyko sukurti PDF. Bandykite dar kartą.';console.error(e);}finally{pdfBusy=false;}}
+ async function exportPixelMap(format:PixelMapFormat){
+  if(!screen||pixelMapBusy)return;
+  const target=screen;
+  const {width,height}=pixelMapDimensions(target);
+  pixelMapBusy=true;
+  try{
+   const {blob,filename}=await createPixelMap(target,format);
+   download(blob,filename);
+  }catch{
+   message=`Nepavyko eksportuoti ${width} × ${height} px pikselių žemėlapio ${format.toUpperCase()} formatu.`;
+  }finally{
+   pixelMapBusy=false;
+  }
+ }
+ function exportDXF(){try{downloadDXF(visible,mode==='project'?project.name:screen.name,catalog);}catch{message='Nepavyko eksportuoti DXF.';}}
+ async function exportPNG(){if(!svg)return;const clone=svg.cloneNode(true) as SVGSVGElement;clone.querySelectorAll('[data-centre-guides],[data-size-selection]').forEach(node=>node.remove());clone.setAttribute('xmlns','http://www.w3.org/2000/svg');clone.setAttribute('width','2000');clone.setAttribute('height','1400');const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)],{type:'image/svg+xml'}));try{const img=new Image();img.src=url;await img.decode();const canvas=document.createElement('canvas');canvas.width=2000;canvas.height=1400;const ctx=canvas.getContext('2d')!;ctx.fillStyle='#10151d';ctx.fillRect(0,0,2000,1400);ctx.drawImage(img,0,0);canvas.toBlob(b=>{if(b)download(b,'LED-2D-planas.png');},'image/png');}catch{message='Nepavyko eksportuoti PNG.';}finally{URL.revokeObjectURL(url);}}
+</script>
+
+<svelte:window on:keydown={e=>{if(e.key==='Escape'&&pending)pending=null;}}/>
+<svelte:head><title>{betaTitle ? betaTitle+' · LED Studija' : 'LED Studija · 2D projektavimas'}</title><meta name="description" content="LED ekranų 2D planavimas, panelių katalogas, svorio ir galios skaičiuoklė." /></svelte:head>
+
+<div class="app-shell">
+ <header class="topbar">
+  <a href="/" class="brand"><span class="brand-mark">▦</span><span>LED<span class="brand-light">STUDIJA</span><small>EKRANŲ PLANAVIMAS</small></span></a>
+  <div class="project-title"><input aria-label="Projekto pavadinimas" value={project.name} on:change={e=>{checkpoint();project={...project,name:e.currentTarget.value};}} /><span><i></i> {drawingBusy?'Ruošiami brėžiniai…':saveState||'2D darbo aplinka'}</span></div>
+  <div class="header-actions"><label class="button secondary">↥ <span>Atidaryti</span><input class="file-input" type="file" accept=".zip,.json,application/zip,application/json" on:change={importJSON} /></label><button class="secondary" disabled={fileBusy||drawingBusy||opening} on:click={exportJSON}>↓ <span>{fileBusy?'Išsaugoma…':'Išsaugoti'}</span></button><button class="primary" on:click={exportPDF} disabled={pdfBusy||!project.screens.length}>↓ <span>{pdfBusy?'Ruošiamas PDF…':'Suvestinė'}</span></button>{#if data.user.role==='admin'}<a href="/admin" class="button secondary">Administravimas</a>{/if}<form method="POST" action="/logout"><button class="secondary" title={data.user.username}>Atsijungti</button></form></div>
+ </header>
+ <div class="workspace" class:beta-workspace={!!betaTitle}>
+  <aside class="sidebar">
+   <div class="section-heading"><span>PROJEKTO EKRANAI</span><span class="count">{project.screens.length}</span></div>
+   <div class="screen-list">{#each project.screens as s,i}<button class:active={s.id===selected} class="screen-card" on:click={()=>selected=s.id}><span class="screen-icon">▦</span><span><strong>{s.name}</strong><small>{s.mixed?s.panel.name+' + '+f(s.mixed.large.widthM)+' m':s.panel.name+' · '+s.cols+' × '+s.rows}</small></span><span class="screen-index">{String(i+1).padStart(2,'0')}</span></button>{/each}</div>
+   <button class="add-screen" on:click={()=>showCatalog=true}>＋ Pridėti ekraną</button>
+   {#if screen}
+    <button class="secondary remove-screen" type="button" disabled={project.screens.length===1} on:click={remove}>Pašalinti pasirinktą ekraną</button>
+   {/if}
+   {#if project.screens.length||project.drawings}
+    <button class="secondary clear-screens" type="button" disabled={!ready||drawingBusy||fileBusy||opening} on:click={()=>clearProjectContent(true)}>Išvalyti visus ekranus{project.drawings?' ir brėžinius':''}</button>
+   {/if}
+   <div class="sidebar-divider"></div>
+   {#if screen}
+    <div class="section-heading">PASIRINKTAS EKRANAS</div>
+    <label class="field">Pavadinimas<input value={screen.name} on:change={e=>update({name:e.currentTarget.value})} /></label>
+    <label class="field">Panelės modelis<select disabled={!!screen.mixed} value={screen.panel.name} on:change={e=>{const p=catalog.find(p=>p.name===e.currentTarget.value);if(p)update({panel:structuredClone(p)});}}>{#if !catalog.some(p=>p.name===screen.panel.name)}<option>{screen.panel.name}</option>{/if}{#each catalog as p}<option>{p.name}</option>{/each}</select></label>
+    {#if pair||screen.mixed}
+     <div class="mixed-settings"><label><input type="checkbox" checked={!!screen.mixed} on:change={e=>{setMixed(e.currentTarget.checked);e.currentTarget.checked=!!project.screens.find(s=>s.id===selected)?.mixed;}}/>Derinti {f(screen.mixed?screen.panel.widthM:pair!.small.widthM)} m ir {f(screen.mixed?.large.widthM??pair!.large.widthM)} m paneles</label>
+      {#if screen.mixed}<button type="button" class="secondary" on:click={packMixed}>Automatiškai išdėstyti paneles</button>{/if}
+     </div>
+    {/if}
+    <button class="text-button catalog-link" on:click={()=>showCatalog=true}>▤ Atidaryti panelių katalogą <span>↗</span></button>
+    <div class="section-heading space-top">EKRANO DYDIS</div>
+    <div class="segmented"><button class:chosen={units==='panels'} on:click={()=>units='panels'}>{screen.mixed?f(screen.panel.widthM)+' m langeliais':'Panelėmis'}</button><button class:chosen={units==='meters'} on:click={()=>{units='meters';targetW=screen.cols*screen.panel.widthM;targetH=screen.rows*screen.panel.heightM;}}>Metrais</button></div>
+    {#if units==='panels'}
+    <div class="size-fields">{#each ['Plotis','Aukštis'] as label,i}<label class="field">{label}<div class="stepper"><button aria-label={`Mažinti ${label}`} on:click={()=>resize(screen.cols-(i===0?1:0),screen.rows-(i===1?1:0))}>−</button><input aria-label={label} type="number" min="1" max="100" value={i===0?screen.cols:screen.rows} on:change={e=>resize(i===0?+e.currentTarget.value:screen.cols,i===1?+e.currentTarget.value:screen.rows)} /><button aria-label={`Didinti ${label}`} on:click={()=>resize(screen.cols+(i===0?1:0),screen.rows+(i===1?1:0))}>+</button></div></label>{/each}</div>
+    {:else}<div class="size-fields"><label class="field">Plotis, m<input type="number" min="0.1" max="100" step="0.1" bind:value={targetW} /></label><label class="field">Aukštis, m<input type="number" min="0.1" max="100" step="0.1" bind:value={targetH} /></label></div><button class="secondary full" on:click={metricSize}>Pritaikyti dydį</button><p class="help">Apvalinama į didesnį pilnų panelių kiekį.</p>{/if}
+    <div class="ratio-suggestion">
+     <div class="ratio-heading"><strong>16:9</strong><span>{ratioExact?'Tikslus santykis':'Artimiausias aukštis'}</span></div>
+     <p>{f(screen.cols*screen.panel.widthM)} × {f(ratioRows*screen.panel.heightM)} m <span>· {screen.cols} × {ratioRows} {screen.mixed?'langelių':'panelių'}</span></p>
+     <button class="secondary full" disabled={screen.rows===ratioRows} on:click={()=>{resize(screen.cols,ratioRows);targetW=screen.cols*screen.panel.widthM;targetH=screen.rows*screen.panel.heightM;}}>{screen.rows===ratioRows?'Dydis pritaikytas':'Pritaikyti 16:9 pasiūlymą'}</button>
+     <small>Pagal surinktą plotį{screen.mixed?'':' iš pilnų panelių'}.{#if !ratioExact} Tikslus 16:9 šiam pločiui neįmanomas.{/if}{#if screen.removed.length} Santykis taikomas bendriems gabaritams.{/if}</small>
+    </div>
+    <div class="actual-size"><span>Surinktas dydis</span><strong>{f(screen.cols*screen.panel.widthM)} × {f(screen.rows*screen.panel.heightM)} m</strong></div>
+   {/if}
+   <div class="sidebar-bottom"><span class="version-dot"></span> 2D pagrindas <span>v0.1</span></div>
+  </aside>
+  <main class="editor">
+   <div class="editor-heading">
+    <div><span class="eyebrow">{betaTitle?'ADMINISTRAVIMAS':'DARBO APLINKA'}</span><h1>{betaTitle||modeTitles[mode]}{#if !betaTitle&&(mode==='screen'||mode==='project')}<span>2D</span>{/if}</h1></div>
+    {#if betaTitle}
+     <a class="button secondary" href="/admin#beta-versijos">← Beta versijos</a>
+    {:else}
+    <nav class="workspace-tabs" aria-label="Darbo aplinka">
+     <div class="segmented" role="group" aria-label="Peržiūros">
+      {#each viewTabs as tab (tab.id)}
+       <button type="button" class:chosen={mode===tab.id} aria-pressed={mode===tab.id} on:click={()=>{mode=tab.id;zoom=100;}}>{tab.label}</button>
+      {/each}
+     </div>
+     <div class="segmented" role="group" aria-label="Darbo režimai">
+      {#each workTabs as tab (tab.id)}
+       <button type="button" class:chosen={mode===tab.id} aria-pressed={mode===tab.id} on:click={()=>mode=tab.id}>{tab.label}</button>
+      {/each}
+     </div>
+    </nav>
+    {/if}
+   </div>
+   {#if ready&&drawingsVisited}
+    <div hidden={mode!=='importPlan'}>
+    {#key drawingRevision}
+    <PlanImport visible={mode==='importPlan'} initial={project.drawings} onchange={saveDrawings} onclear={()=>clearProjectContent(false)} clearDisabled={fileBusy||opening} bind:busy={drawingBusy} screens={project.screens} {catalog} apply={applyDrawingScreens}/>
+    {/key}
+    </div>
+   {/if}
+   {#if mode!=='importPlan'}
+   {#if betaTitle}
+    <slot {project} {updateBeta} {download} {undo} {redo} canUndo={undoStack.length>0} canRedo={redoStack.length>0}/>
+   {:else if !screen}
+    <div class="canvas-frame empty-project">
+     <p>Projekte nėra ekranų.</p>
+     <div class="empty-actions">
+      <button class="primary" type="button" on:click={()=>showCatalog=true}>＋ Pridėti ekraną</button>
+      {#if undoStack.length}<button class="secondary" type="button" on:click={undo}>↶ Atšaukti</button>{/if}
+      {#if redoStack.length}<button class="secondary" type="button" on:click={redo}>↷ Pakartoti</button>{/if}
+     </div>
+    </div>
+   {:else if mode==='signal'}
+    {#if screen}
+     {#key screen.id}<Signal {screen} onchange={signal=>update({signal})} />{/key}
+    {/if}
+   {:else if mode==='power'}
+    {#if screen&&distribution}
+     {#key screen.id}<Power {screen} {distribution} onchange={powerRouting=>update({powerRouting})} />{/key}
+    {/if}
+   {:else if mode==='geometry'}
+    {#key screen.id}<Geometry {screen} {catalog} onchange={angle=>update({curvature:{angleDeg:angle}})} />{/key}
+   {:else if mode==='mounting'}
+    {#key screen.id}<Mounting {screen} screens={project.screens} drawings={project.drawings} weights={equipmentWeights} onchange={mounting=>update({mounting})} />{/key}
+   {:else}
+   <div class="canvas-frame">
+    <div class="canvas-toolbar"><div class="tool-group"><button title="Pasirinkti ir perkelti ekraną" aria-label="Pasirinkti" class:tool-active={tool==='select'} on:click={()=>tool='select'}>↖</button><button title="Įjungti arba išjungti paneles" aria-label="Redaguoti paneles" class:tool-active={tool==='edit'} on:click={()=>tool='edit'}>▧</button>
+     {#if screen.mixed}<button class="size-tool" class:tool-active={tool==='size'} aria-label="Keisti panelių plotį" aria-pressed={tool==='size'} on:click={()=>tool='size'}>Panelių plotis</button>{/if}
+     <span class="tool-separator"></span><button title="Atšaukti" aria-label="Atšaukti" disabled={!undoStack.length} on:click={undo}>↶</button><button title="Pakartoti" aria-label="Pakartoti" disabled={!redoStack.length} on:click={redo}>↷</button></div><div class="canvas-exports">
+     {#if mode==='project'&&(project.drawings?.front||project.drawings?.plan)}
+      <button class="export-image" type="button" disabled={layoutBusy||!!drag} on:click={arrangeProject}>Išdėstyti pagal brėžinį</button>
+     {/if}
+     {#if mode==='screen' && mappingSize}
+      <div class="pixel-map-exports" role="group" aria-label="Pikselių žemėlapis">
+       <span>Pikselių žemėlapis · {mappingSize.width} × {mappingSize.height} px</span>
+       <button class="export-image" type="button" aria-label="Atsisiųsti pikselių žemėlapį PNG formatu" disabled={pixelMapBusy} on:click={()=>exportPixelMap('png')}>↓ PNG</button>
+       <button class="export-image" type="button" aria-label="Atsisiųsti pikselių žemėlapį JPG formatu" disabled={pixelMapBusy} on:click={()=>exportPixelMap('jpg')}>↓ JPG</button>
+      </div>
+     {/if}
+     <button class="export-image" aria-label="Atsisiųsti brėžinį PNG formatu" on:click={exportPNG}>↓ Brėžinys PNG</button>
+     <button class="export-image" on:click={exportDXF}>↓ DXF R12</button>
+    </div></div>
+    <div class="drawing-area">
+    <svg bind:this={svg} {viewBox} aria-label="LED ekranų 2D brėžinys" on:pointermove={moveDrag} on:pointerup={endDrag} on:pointercancel={endDrag} on:lostpointercapture={endDrag}>
+     <defs><pattern id="dots" width="0.25" height="0.25" patternUnits="userSpaceOnUse"><circle cx="0.01" cy="0.01" r="0.007" fill="#35404f" /></pattern><linearGradient id="panel-fill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#254c55"/><stop offset="1" stop-color="#1b313f"/></linearGradient></defs>
+     <rect x={bounds.minX-boxW*2} y={bounds.minY-boxH*2} width={boxW*5} height={boxH*5} fill="url(#dots)" />
+     {#each visible as s}
+      {@const t=stats(s)}{@const w=s.cols*s.panel.widthM}{@const h=s.rows*s.panel.heightM}
+      <g transform={`translate(${s.x},${s.y})`}>
+       <text x="0" y="-0.48" fill={s.id===selected?'#65dece':'#bac5d2'} font-size="0.115" font-family="Arial,sans-serif" font-weight="600">{s.name.toUpperCase()}</text>
+       <text x={w} y="-0.48" text-anchor="end" fill="#7f91a6" font-size="0.1" font-family="Arial,sans-serif">{t.pxW} × {t.pxH} px</text>
+       <ScreenGrid screen={s} selected={s.id===selected} {numbers} projectView={mode==='project'} {tool} {pending} ondrag={startDrag} oncell={editCell}/>
+       {#if dimensions}<g stroke="#657789" stroke-width="0.008" fill="none"><path d={`M 0 -0.12 V -0.3 M 0 -0.22 H ${w} M ${w} -0.12 V -0.3`} /><path d={`M ${w+0.12} 0 H ${w+0.3} M ${w+0.22} 0 V ${h} M ${w+0.12} ${h} H ${w+0.3}`} /></g><text x={w/2} y="-0.27" text-anchor="middle" fill="#d1dbe5" font-size="0.1" font-family="Arial,sans-serif">{f(w)} m</text><text x={w+0.37} y={h/2} fill="#d1dbe5" font-size="0.1" font-family="Arial,sans-serif">{f(h)} m</text>{/if}
+       <text x={w/2} y={h+0.3} text-anchor="middle" fill="#71869a" font-size="0.095" font-family="Arial,sans-serif">{s.mixed?s.panel.name+' + '+f(s.mixed.large.widthM)+' m':s.panel.name} · {t.n} panelių</text>
+      </g>
+     {/each}
+     {#if drag}
+      <g data-centre-guides aria-hidden="true" pointer-events="none" stroke="#ffd479" stroke-width="1.5" stroke-dasharray="6 4">
+       {#if drag.guides.x!==null}<line data-centre-guide="x" x1={drag.guides.x} x2={drag.guides.x} y1={bounds.minY-0.5} y2={bounds.maxY+0.5} vector-effect="non-scaling-stroke"/>{/if}
+       {#if drag.guides.y!==null}<line data-centre-guide="y" y1={drag.guides.y} y2={drag.guides.y} x1={bounds.minX-0.5} x2={bounds.maxX+0.5} vector-effect="non-scaling-stroke"/>{/if}
+      </g>
+     {/if}
+    </svg>
+    </div>
+    <div class="canvas-bottom"><span><i></i> {tool==='size'?(pending?'Pasirinkite greta esančią siaurą panelę toje pačioje eilėje. Esc atšaukia pasirinkimą.':'Spustelėkite plačią panelę, kad ją padalintumėte, arba dvi gretimas siauras paneles, kad jas sujungtumėte.') :tool==='edit'?'Spustelėkite panelę, kad ją išimtumėte arba grąžintumėte':mode==='project'?'Tempiant ekranų centrai pritraukiami prie gairių':'Ištiesinta išklotinė · lenkimą žr. skiltyje „Lenkimas“'}</span><ZoomControls percent={zoom} onchange={value=>zoom=value} /></div>
+   </div>
+   <div class="display-options"><label><input type="checkbox" bind:checked={numbers} /> Panelių numeracija</label><label><input type="checkbox" bind:checked={dimensions} /> Matmenys</label><span>{screen.mixed?'1 langelis = '+f(screen.panel.widthM)+' × '+f(screen.panel.heightM)+' m':'1 panelė = 1 tinklelio langelis'}</span></div>
+   <section class="project-summary"><div class="section-heading">VISO PROJEKTO SUVESTINĖ <span>{project.screens.length} ekran.</span></div><div class="summary-grid"><div><small>Panelės</small><strong>{f(totals.n,0)} <em>vnt.</em></strong></div><div><small>LED plotas</small><strong>{f(totals.area)} <em>m²</em></strong></div><div><small>Panelių svoris{totals.missingWeight?' · nepilnas':''}</small><strong>{f(totals.weight,1)} <em>kg</em></strong></div><div><small>Galia pagal katalogą{totals.missingPower?' · nepilna':''}</small><strong>{f(totals.power/1000)} <em>kW</em></strong></div></div><RiggingSummary {project}/></section>
+   {/if}
+   {/if}
+  </main>
+  <aside class="inspector">
+   <div class="section-heading">EKRANO PARAMETRAI <span class="live">● GYVAI</span></div>
+   {#if screen&&result}
+   <div class="resolution-card"><span>REZOLIUCIJA</span><strong>{result.pxW} <b>×</b> {result.pxH}</strong><small>{f(result.pixels,0)} aktyvių pikselių</small></div>
+   <dl class="spec-list"><div><dt>Panelių kiekis</dt><dd>{result.n} <small>vnt.</small></dd></div>{#if screen.mixed}{#each actualModels as item}<div><dt>{f(item.panel.widthM)} × {f(item.panel.heightM)} m panelės</dt><dd>{item.count} <small>vnt.</small></dd></div>{/each}{/if}<div><dt>Aktyvus LED plotas</dt><dd>{f(result.area)} <small>m²</small></dd></div><div><dt>Panelių svoris</dt><dd>{result.weight===null?'Nenurodyta':f(result.weight,1)} {#if result.weight!==null}<small>kg</small>{/if}</dd></div><div><dt>Galia pagal katalogą</dt><dd>{result.power===null?'Nenurodyta':f(result.power/1000)} {#if result.power!==null}<small>kW</small>{/if}</dd></div><div><dt>Aktyvios formos gabaritai</dt><dd>{f(result.width)} × {f(result.height)} <small>m</small></dd></div></dl>
+   <div class="section-heading space-top">PANELĖS SPECIFIKACIJA</div>
+   {#if panelSpecs}<div class="panel-profile">
+    {#if screen.mixed}<div class="segmented spec-tabs" role="group" aria-label="Panelės specifikacijos pasirinkimas">
+     <button class:chosen={specSize==='small'} aria-pressed={specSize==='small'} on:click={()=>specSize='small'}>{f(screen.panel.widthM)} m</button>
+     <button class:chosen={specSize==='large'} aria-pressed={specSize==='large'} on:click={()=>specSize='large'}>{f(screen.mixed.large.widthM)} m</button>
+    </div>{/if}
+    <div class="panel-illustration"><div><span>▦</span></div><small>{f(panelSpecs.widthM*1000,0)} × {f(panelSpecs.heightM*1000,0)} mm</small></div><h2>{panelSpecs.name}</h2><p>{panelSpecs.resX} × {panelSpecs.resY} px / panelė</p><PanelSpecs panel={panelSpecs} />
+   </div>{/if}
+
+   {/if}
+  </aside>
+ </div>
+ {#if data.usage}
+  <footer class="workspace-footer"><UsagePreference initial={data.usage} /></footer>
+ {/if}
+</div>
+{#if message}<div class="toast" role="status">{message}{#if project===clearedProject&&undoStack.length}<button class="undo-clear" on:click={()=>{undo();message='';}}>Atšaukti išvalymą</button>{/if}<button aria-label="Uždaryti pranešimą" on:click={()=>message=''}>×</button></div>{/if}
+{#if showCatalog}
+ <div class="modal-backdrop"><div class="catalog-modal" use:focusModal role="dialog" aria-modal="true" aria-label="Panelių katalogas" tabindex="-1"><div class="modal-header"><div><span class="eyebrow">ĮRANGOS BIBLIOTEKA</span><h2>Panelių katalogas <small>{catalog.length} modelių</small></h2></div><button aria-label="Uždaryti katalogą" on:click={()=>{showCatalog=false;}}>×</button></div><div class="catalog-tools"><input aria-label="Ieškoti panelių" placeholder="Ieškoti pagal modelį…" bind:value={query}/>{#if data.user.role==='admin'}<a class="button secondary" href="/admin">Administravimas</a>{/if}</div>
+ <div class="catalog-grid">{#each filtered as p}<article class="catalog-card"><span class="mini-panel">▦</span><h3>{p.name}</h3><p>{f(p.widthM*1000,0)} × {f(p.heightM*1000,0)}{p.depthM?` × ${f(p.depthM*1000)}`:''} mm · {p.resX} × {p.resY} px</p><div class="catalog-metrics"><span>{p.weightKg===null?'—':`${f(p.weightKg)} kg`}</span><span>{p.power===null?'—':`${f(p.power)} W`}</span></div><div class="form-actions"><button class="primary" on:click={()=>add(p)}>＋ Ekranas</button></div></article>{/each}{#if !filtered.length}<p>Modelių nerasta.</p>{/if}</div>
+ <p class="catalog-footnote">Ekrano specifikacijos išsaugomos projekto JSON faile.</p></div></div>
+{/if}
+<section class="print-report"><h1>{project.name}</h1><p>LED ekranų suvestinė · {new Date().toLocaleDateString('lt-LT')}</p><table><thead><tr><th>Ekranas / modelis</th><th>Geometrija</th><th>Rezoliucija</th><th>Panelės</th><th>Plotas</th><th>Svoris</th><th>Galia</th></tr></thead><tbody>{#each project.screens as s}{@const t=stats(s)}{@const geo=geometry({...s,panel:resolvePanelDepth(s.panel,catalog)})}<tr><td>{s.name}{#if s.mixed}{#each cabinetCounts(s) as item}<br/>{item.panel.name} · {item.count} vnt.{/each}{:else}<br/>{s.panel.name}{/if}</td><td>{f(geo.angle)}° / jungtis<br/>{f(geo.width)} × {f(geo.depth)} m (plotis × gylis)<br/>R: {geo.radius===null?'∞':`${f(geo.radius)} m`}</td><td>{t.pxW} × {t.pxH}</td><td>{t.n}</td><td>{f(t.area)} m²</td><td>{t.weight===null?'—':`${f(t.weight)} kg`}</td><td>{t.power===null?'—':`${f(t.power/1000)} kW`}</td></tr>{/each}</tbody></table><p>Iš viso: {totals.n} panelių · {f(totals.area)} m² · {f(totals.weight)} kg{totals.missingWeight?' (nepilna suma)':''} · {f(totals.power/1000)} kW{totals.missingPower?' (nepilna suma)':''}</p><p>Galia ir panelių svoris pagal projekto katalogą. Konstrukcijų svoris neįtrauktas. Duomenis reikia patikrinti.</p></section>
+
+<style>
+ .ratio-suggestion{margin-top:14px;padding:12px;border:1px solid #354352;border-radius:8px;background:#1d2b33}
+ .ratio-heading{display:flex;justify-content:space-between;gap:8px;align-items:center}.ratio-heading strong{color:#66ddc8;font-size:16px}.ratio-heading span{font-size:10px;color:#9eb0c1}
+ .ratio-suggestion p{font-size:11px;line-height:1.6;margin:8px 0 10px}.ratio-suggestion p span{display:block;color:#a0afbc}.ratio-suggestion small{display:block;color:#8f9eae;font-size:10px;line-height:1.5;margin-top:9px}
+ .remove-screen,.clear-screens{margin-top:8px;color:#f0aaa7}
+ .toast .undo-clear{font-size:inherit;color:inherit;text-decoration:underline;white-space:nowrap}
+ .workspace-footer{display:flex;justify-content:flex-end;border-top:1px solid #303a47;padding:5px 16px 12px}
+ @media print{.workspace-footer{display:none}}
+ .empty-project{min-height:240px;display:grid;align-content:center;justify-items:center;gap:14px;padding:20px}
+ .empty-project p{margin:0;color:#afbdcc}
+ .empty-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+ .editor-heading{flex-wrap:wrap;gap:12px}
+ .workspace-tabs{display:flex;width:100%;justify-content:space-between;flex-wrap:wrap;gap:12px}
+ .workspace-tabs .segmented{flex-wrap:wrap}
+ .workspace.beta-workspace{grid-template-columns:minmax(0,1fr)}
+ .beta-workspace>.sidebar,.beta-workspace>.inspector{display:none}
+ .canvas-toolbar,.canvas-exports{flex-wrap:wrap;gap:8px}
+ .pixel-map-exports{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding-right:10px;border-right:1px solid var(--line)}
+ .pixel-map-exports span{color:#b6c5d5;font-size:11px}
+ .mixed-settings{display:grid;gap:8px;margin:10px 0}
+ .mixed-settings label{display:flex;align-items:center;gap:7px;font-size:12px;color:#c7d8e1}
+ .mixed-settings input{accent-color:var(--accent)}
+ .mixed-settings button{font-size:11px;padding:7px 9px}
+ .tool-group button.size-tool{width:auto;font-size:11px;padding:3px 8px}
+ .spec-tabs{margin-bottom:14px}
+</style>

@@ -1,5 +1,5 @@
 # Run: python tests/auth.integration.py (uses isolated local accounts and storage).
-import os,subprocess,tempfile,time,atexit,json
+import os,subprocess,tempfile,time,atexit,json,re
 from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 temporary=tempfile.TemporaryDirectory()
@@ -30,13 +30,31 @@ class Session:
 class requests:Session=Session
 b='http://127.0.0.1:5178'
 a=requests.Session();u=requests.Session()
+beta={'foh':'Signalo schemos','transport':'Transportas','bridle':'Bridle'}
 def get(s,path,code):
  r=s.get(b+path,allow_redirects=False);assert r.status_code==code,(path,r.status_code,r.text[:200]);return r
 def post(s,path,data,code):
  r=s.post(b+path,data=data,headers={'Origin':b,'Accept':'text/html'},allow_redirects=False);assert r.status_code==code,(path,r.status_code,r.text[:300]);return r
 get(u,'/',303);get(u,'/admin',303);get(u,'/api/usage',401)
 post(a,'/login',{'username':'admin1','password':'a1'},303)
-get(a,'/',200);get(a,'/admin',200)
+def check_home(session):
+ html=get(session,'/',200).text
+ assert 'Komutacija</button>' in html
+ assert '/admin/beta/' not in html and all(name+'</button>' not in html for name in beta.values())
+ assert 'deviceLibrary:' not in html and 'cargo:' not in html
+def check_beta_admin(session):
+ check_home(session)
+ admin=get(session,'/admin',200).text
+ assert 'Beta versijos</h2>' in admin
+ for tool,name in beta.items():
+  path='/admin/beta/'+tool
+  assert f'href="{path}"' in admin
+  page=re.sub(r'<!--.*?-->', '', get(session,path,200).text, flags=re.S)
+  assert name+'</h1>' in page and 'href="/admin#beta-versijos"' in page
+ get(session,'/admin/beta/unknown',404)
+for tool in beta:
+ assert get(u,'/admin/beta/'+tool,303).headers['Location']=='/login'
+check_beta_admin(a)
 # Same-origin form submissions must retain Origin in real browsers.
 page=get(a,'/admin/vartotojai',200)
 assert page.headers.get('Referrer-Policy')=='same-origin'
@@ -55,9 +73,15 @@ assert 'value="a1"' in r.text
 post(u,'/login',{'username':'uu','password':'12'},303)
 post(u,'/admin/vartotojai',{'action':'reveal','username':'admin1'},403)
 post(u,'/admin/vartotojai',{'action':'reveal','username':'uu'},403)
-get(u,'/',200);get(u,'/admin',403);get(u,'/admin/naudojimas',403);get(u,'/admin/vartotojai',403)
+check_home(u)
+for tool in beta:
+ get(u,'/admin/beta/'+tool,403)
+ get(u,'/admin/beta/'+tool+'/__data.json',403)
+get(u,'/api/device-library',403)
+post(u,'/api/cargo',{},403)
+get(u,'/admin',403);get(u,'/admin/naudojimas',403);get(u,'/admin/vartotojai',403)
 post(u,'/admin?/equipment',{'sling3':'9'},403)
-# Shared device templates are visible to planners and writable by administrators.
+# Both administrators share the beta device library.
 path='/api/device-library'
 def library(session):
  return json.loads(get(session,path,200).text)
@@ -66,21 +90,24 @@ def write_library(session,action,revision,device,code,origin=b):
   headers={'Origin':origin,'Content-Type':'application/json'})
  assert response.status_code==code,(code,response.status_code,response.text)
  return json.loads(response.text)
-seed=library(u)
-assert len(seed['devices'])==4
+a2=requests.Session()
+post(a2,'/login',{'username':'admin2','password':'a2'},303)
+check_beta_admin(a2)
+seed=library(a)
+assert {'novastar-vx1000','novastar-mctrl4k','novastar-cvt4ks-opt-in','novastar-cvt4ks-led-in'} <= {d['id'] for d in seed['devices']}
 device={'id':'new','model':'Bandymo procesorius','ports':[{'id':'in','name':'HDMI IN','direction':'in','signal':'HDMI'}]}
 write_library(u,'add',seed['revision'],device,403)
 write_library(a,'add',seed['revision'],device,403,'https://untrusted.example')
 write_library(a,'add',seed['revision'],{**device,'ports':[device['ports'][0]]*2},400)
 added=write_library(a,'add',seed['revision'],device,200)
-stored=next(d for d in library(u)['devices'] if d['model']==device['model'])
+stored=next(d for d in library(a2)['devices'] if d['model']==device['model'])
 assert stored['id']!='new'
 write_library(a,'update',seed['revision'],stored,409)
 updated=write_library(a,'update',added['revision'],{**stored,'model':'Patikslintas modelis'},200)
-assert any(d['model']=='Patikslintas modelis' for d in library(u)['devices'])
+assert any(d['model']=='Patikslintas modelis' for d in library(a2)['devices'])
 write_library(a,'remove',updated['revision'],stored,200)
-assert all(d['id']!=stored['id'] for d in library(u)['devices'])
-print('PASS: shared device library seed, cross-user visibility, permissions, validation, conflict, update and removal')
+assert all(d['id']!=stored['id'] for d in library(a2)['devices'])
+print('PASS: beta navigation and permissions, shared device library seed, cross-admin visibility, permissions, validation, conflict, update and removal')
 post(a,'/admin/vartotojai',{'action':'password','username':'uu','password':'34'},200)
 get(u,'/',303)
 post(u,'/login',{'username':'uu','password':'12'},401)
