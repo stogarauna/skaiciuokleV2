@@ -1,4 +1,5 @@
 import type { VwxScene, VwxVec3 } from './vwx-types.ts';
+import {vwxBeamAxes} from './vwx-beam-axes.ts';
 import { findVwxEndpoint } from './vwx-endpoints.ts';
 
 export type RigXY = { x: number; y: number };
@@ -133,7 +134,7 @@ export function rigPlanGeometry(scene: VwxScene) {
 	}
 	for (const panel of scene.panels) add('panel',[...panel.front,...panel.back],true);
 	const planFrame=Number.isFinite(frame.minX)?[{x:frame.minX,y:frame.minY},{x:frame.maxX,y:frame.maxY}]:[];
-	return {paths,hoists,vertices:[...vertices.values()],edges,focus,planFrame};
+	return {paths,hoists,beamAxes:vwxBeamAxes(scene),vertices:[...vertices.values()],edges,focus,planFrame};
 }
 
 export type RigCamera = { cx: number; cy: number; scale: number };

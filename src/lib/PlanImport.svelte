@@ -3,6 +3,8 @@
  export let ontoggle:()=>void=()=>overview=!overview;
  import {drawAnnotations,type DrawingAnnotations} from './plan-annotations';
  import DrawingViewport from './DrawingViewport.svelte';
+ import {centerSnap,snapLabels,snapRadiusPx,type AxisSegment,type SnapKind} from './plan-snap';
+ import {imageBeamReader} from './raster-beam-snap';
  import {isMeasurementUndo,rememberMeasurement} from './measurement-undo';
  import VwxDrawingView from './VwxDrawing.svelte';
  import type {VwxDrawing} from './drawing-project';
@@ -101,7 +103,15 @@
  let disposed=false,lastPublished:string|undefined;
  let pdfChoice:{name:string;count:number;finish:(pages:number[]|null)=>void}|undefined;
  let pageInput='',pageError='',importProgress='';
- let hover:Point|undefined,shiftHeld=false;
+ let hover:Point|undefined,shiftHeld=false,measureSnap=true;
+ let planSurface:HTMLButtonElement,hoverTolerance=0;
+ const readBeam=imageBeamReader();
+ $: markPixels=plan?visibleMarks.map(m=>({x:m.x*plan!.img.naturalWidth,y:m.y*plan!.img.naturalHeight})):[];
+ $: axisPixels=plan?rigAxes.map((a):AxisSegment=>{
+  const w=plan!.img.naturalWidth,h=plan!.img.naturalHeight;
+  return a.orientation==='vertical'?[{x:a.position*w,y:0},{x:a.position*w,y:h}]
+    :[{x:0,y:a.position*h},{x:w,y:a.position*h}];
+ }):[];
  $: groups=[...completed,chain];
  $: rowInfo=new Map(rows.map(row=>[row.id,inspectRow(row,screens,catalog)]));
  $: modelPairs=catalog.flatMap(panel=>{
@@ -110,7 +120,8 @@
  });
  $: newCount=rows.filter(row=>row.include&&!row.target).length;
  $: anchor=mode==='measure'?chain[chain.length-1]:mode==='scale'&&reference.length===1?reference[0]:undefined;
- $: preview=hover&&anchor&&plan?endpoint(hover,anchor,shiftHeld,plan):undefined;
+ $: hoverTarget=hover&&plan?measurementTarget(hover,anchor,shiftHeld,plan,mode==='measure'&&measureSnap,hoverTolerance,markPixels,axisPixels):undefined;
+ $: preview=hoverTarget?.point;
  function groupName(index:number):string{
   let label='';
   for(let n=index+1;n>0;n=Math.floor((n-1)/26))label=String.fromCharCode(65+(n-1)%26)+label;
@@ -242,9 +253,35 @@
   const dy=Math.abs(point.y-from.y)*picture.img.naturalHeight;
   return dx>=dy?{x:point.x,y:from.y}:{x:from.x,y:point.y};
  }
+ function measurementTarget(raw:Point,from:Point|undefined,lock:boolean,pic:Picture,enabled:boolean,tolerance:number,
+  points:Point[],axes:AxisSegment[]):{point:Point;kind?:SnapKind}{
+  if(enabled && tolerance>0){
+   const w=pic.img.naturalWidth,h=pic.img.naturalHeight;
+   const pixels=(p:Point)=>({x:p.x*w,y:p.y*h});
+   const origin=lock&&from?pixels(from):undefined,at=pixels(raw);
+   let hit=centerSnap(at,tolerance,points,axes,origin);
+   if(!hit){
+    const beam=readBeam(pic.img,at,tolerance);
+    const found=beam&&centerSnap(at,tolerance,[],[beam],origin);
+    if(found)hit={...found,kind:'image'};
+   }
+   if(hit&&hit.point.x>=0&&hit.point.y>=0&&hit.point.x<=w&&hit.point.y<=h)
+    return {point:{x:hit.point.x/w,y:hit.point.y/h},kind:hit.kind};
+  }
+  return {point:endpoint(raw,from,lock,pic)};
+ }
+ function pointerLocation(event:MouseEvent,mark?:Point){
+  const box=planSurface?.getBoundingClientRect();
+  if(!box?.width||!box.height||!plan)return {point:mark??location(event),tolerance:0};
+  const point=mode==='measure'&&event.detail!==0&&mark
+   ?{x:(event.clientX-box.left)/box.width,y:(event.clientY-box.top)/box.height}
+   :mark??{x:(event.clientX-box.left)/box.width,y:(event.clientY-box.top)/box.height};
+  return {point:{x:Math.min(1,Math.max(0,point.x)),y:Math.min(1,Math.max(0,point.y))},tolerance:snapRadiusPx*plan.img.naturalWidth/box.width};
+ }
  function trackPointer(event:PointerEvent,mark?:Point){
   if(mode!=='scale'&&mode!=='measure'||event.pointerType==='touch')return;
-  hover=mark??location(event);
+  const pos=pointerLocation(event,mode==='measure'?undefined:mark);
+  hover=pos.point;hoverTolerance=pos.tolerance;
   shiftHeld=event.shiftKey;
  }
  function updateModifier(event:KeyboardEvent){
@@ -293,9 +330,9 @@
    activeAxisId=edit.activeId;rigTool=edit.tool;newOrientation=edit.orientation;mode='datum';
   }
  }
- function pick(raw:Point,lockAxis:boolean){
+ function pick(raw:Point,lockAxis:boolean,tolerance:number){
   if(!plan||mode==='mark')return;
-  const p=endpoint(raw,anchor,lockAxis,plan);
+  const p=measurementTarget(raw,anchor,lockAxis,plan,mode==='measure'&&measureSnap,tolerance,markPixels,axisPixels).point;
   hover=undefined;
   if(anchor&&distance(anchor,p,plan)<1)return;
   if(mode==='scale'){
@@ -353,7 +390,7 @@
  function planClick(p:Point,event:MouseEvent,mark?:Mark){
   if(event.button>0)return;
   if(mode==='datum'){pickDatum(p,!!mark);return;}
-  if(mode!=='mark'){pick(p,event.shiftKey);return;}
+  if(mode!=='mark'){const at=pointerLocation(event,mark);pick(at.point,event.shiftKey,at.tolerance);return;}
   if(mark){
    if(deleteMode){
     marks=marks.filter(m=>m!==mark);
@@ -909,7 +946,7 @@
   e.currentTarget.value='';
  }}><option value="">Pasirinkite ekraną</option>{#each rows as r}{#if screenWidth(r)>0}<option value={r.id}>{screenName(r)} · {metres.format(screenWidth(r))} m</option>{/if}{/each}</select></label>{/if}
  <label>Žinomas atstumas, m<input type="number" min="0" step="any" bind:value={known}/></label><button disabled={reference.length!==2||!known||known<=0} on:click={calibrate}>Taikyti mastelį</button></div>{/if}
- {#if mode==='measure'}<div class="controls"><strong>Matavimas {groupName(completed.length)}</strong><span>Pažymėkite {groupName(completed.length)}{chain.length+1}.</span>
+ {#if mode==='measure'}<div class="controls"><label><input type="checkbox" bind:checked={measureSnap}/> Pritraukti prie centrų</label><strong>Matavimas {groupName(completed.length)}</strong><span>Pažymėkite {groupName(completed.length)}{chain.length+1}.</span>
  {#if fullscreen&&plan&&chain.length>=2}<span>{groupName(completed.length)}{chain.length-1}–{groupName(completed.length)}{chain.length} · {fmt(distance(chain[chain.length-2],chain[chain.length-1],plan)*scale)} m</span>{/if}<button disabled={!chain.length} on:click={finishMeasurement}>Naujas matavimas</button></div>{/if}
  {#if mode==='mark'}<div class="controls">
  {#if deleteMode}<small>Spustelėkite tašką, kurį norite pašalinti.</small>
@@ -986,7 +1023,7 @@
  {#if focusScreen&&!planFocus}<small>Šiam ekranui plane nepriskirta taškų. Rodomas visas brėžinys.</small>{/if}
  {#key plan.hash}<DrawingViewport focusRegion={planFocus} focusId={focusScreen?.id??''} label="Planas iš viršaus" aspect={plan.img.naturalWidth/plan.img.naturalHeight} enabled={visible&&!showModel&&showPlan&&!frontExpanded} bind:expanded={planExpanded} {finishMeasurement}>
   <svelte:fragment slot="tools">{@render planTools(true)}</svelte:fragment>
- <button class="drawing" aria-label="Pridėti tašką plane" on:pointermove={e=>trackPointer(e)} on:pointerleave={()=>hover=undefined} on:click={e=>planClick(location(e),e)}><img src={plan.url} draggable="false" alt="Įkeltas pakabinimo planas"/></button>
+ <button class="drawing" bind:this={planSurface} aria-label="Pridėti tašką plane" on:pointermove={e=>trackPointer(e)} on:pointerleave={()=>hover=undefined} on:click={e=>planClick(location(e),e)}><img src={plan.url} draggable="false" alt="Įkeltas pakabinimo planas"/></button>
  <RigOverlay layouts={axisLayouts} width={plan.img.naturalWidth} height={plan.img.naturalHeight}/>
  {#each visibleMarks as m}{@const owner=rows.find(r=>r.id===m.owner)}{@const n=markNumbers.get(m)}
  <button class="dot" class:selected={m.owner===active&&!!active} class:assigned={!!m.owner} class:excluded={mode==='datum'&&activeAxis&&!onRigAxis(activeAxis,m)}
@@ -1011,6 +1048,11 @@
  <circle cx={preview.x*100+'%'} cy={preview.y*100+'%'} r="3"/></g>
  {/if}
  </svg>
+ {#if mode==='measure'&&hoverTarget?.kind}
+  <span class="snap-marker" data-snap={hoverTarget.kind} style:left={hoverTarget.point.x*100+'%'} style:top={hoverTarget.point.y*100+'%'} aria-hidden="true">
+   <span class:flip={hoverTarget.point.x>.8}>{snapLabels[hoverTarget.kind]}</span>
+  </span>
+ {/if}
  </DrawingViewport>{/key}
  </div>
  <details class="measurements" bind:open={measureOpen}>
@@ -1110,6 +1152,9 @@
  .info-row{display:grid;gap:.5rem;padding:.5rem 0 .75rem;border-bottom:1px solid #344251}.info-row input[aria-invalid=true]{border-color:#e9a070}
  .reading{display:grid;gap:.25rem;font-size:.85em;color:#c0cedb}.reading strong{color:#edf3f8;font-variant-numeric:tabular-nums}
 
+ .snap-marker{position:absolute;pointer-events:none;transform:translate(-50%,-50%);width:14px;height:14px;border:2px solid #007363;border-radius:50%;box-shadow:0 0 0 2px white;background:radial-gradient(circle,#005a4e 0 2px,transparent 2.5px)}
+ .snap-marker span{position:absolute;left:100%;margin-left:4px;bottom:2px;padding:2px 4px;white-space:nowrap;background:#fff;color:#005a4e;border-radius:3px;font:600 12px Arial,sans-serif}
+ .snap-marker .flip{left:auto;right:100%;margin:0 4px 0 0}
  .pin{position:absolute;transform:translate(-50%,-50%);border:1px solid white;background:#143046;color:white;border-radius:50%;min-width:24px;padding:.15rem}
  .drawing{user-select:none;-webkit-user-select:none}.overlay .preview line{stroke-dasharray:5 4}.overlay .preview circle{fill:white;stroke:#dd3860;vector-effect:non-scaling-stroke}
  .overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.overlay line{stroke:#dd3860;stroke-width:2;vector-effect:non-scaling-stroke}.overlay circle{fill:#dd3860;stroke:white}.overlay text{font:600 12px sans-serif;text-anchor:middle;fill:#111;stroke:white;stroke-width:3;paint-order:stroke}

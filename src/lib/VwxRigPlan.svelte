@@ -8,6 +8,7 @@
  import type {Screen} from './project';
  import type {RigManualPoint} from './vwx-view';
  import {vwxRigDatumLayouts, type VwxRigAxis} from './vwx-rig-datum';
+ import {centerSnap,lockedPoint,snapLabels,snapRadiusPx,type AxisSegment,type SnapKind} from './plan-snap';
  import {rememberMeasurement} from './measurement-undo';
  import VwxRigDatum from './VwxRigDatum.svelte';
  import RigOverlay from './RigOverlay.svelte';
@@ -41,7 +42,12 @@
   | {kind:'datum'; items:VwxRigAxis[]; selected:string};
  let history:MeasurementEdit[]=[];
  let chainId:string|undefined;
- let pointerSheet:RigXY|undefined;
+ let pointerSheet:RigXY|undefined,shiftHeld=false;
+ let targetKind:SnapKind|undefined;
+ $: centers=geometry.hoists.map(h=>h.p);
+ $: beamAxes=[...geometry.beamAxes,...axes.map((a):AxisSegment=>a.orientation==='vertical'
+  ?[{x:a.position,y:camera.cy-sheetHeight/camera.scale},{x:a.position,y:camera.cy+sheetHeight/camera.scale}]
+  :[{x:camera.cx-sheetWidth/camera.scale,y:a.position},{x:camera.cx+sheetWidth/camera.scale,y:a.position}])];
  let baseScale=.05;
  let origin:RigXY|undefined, cursor:RigXY|undefined;
  let drag:{id:number; start:RigXY; camera:RigCamera; panning:boolean}|undefined;
@@ -97,7 +103,7 @@
  function finish(){
   const last=history.at(-1);
   if(last?.kind==='start'&&last.id===chainId)history=history.slice(0,-1);
-  origin=undefined;cursor=undefined;chainId=undefined;pointerSheet=undefined;
+  origin=undefined;cursor=undefined;chainId=undefined;pointerSheet=undefined;targetKind=undefined;
  }
  export function finishEditing(){
   if(mode==='measure'&&origin){finish();return true;}
@@ -116,7 +122,7 @@
   const step=history.at(-1);
   if(!step||mode==='mark')return false;
   history=history.slice(0,-1);
-  pointerSheet=undefined;
+  pointerSheet=undefined;targetKind=undefined;
   if(step.kind==='start'){
    finish();
   }else if(step.kind==='chain'){
@@ -159,11 +165,18 @@
  function target(sheet:RigXY,lock=false) {
   const raw=unprojectRig(sheet,camera);
   const screenScale=svg.getScreenCTM()?.a||1;
-  const p=snap?snapRigPoint(raw,9/(camera.scale*screenScale),geometry):raw;
-  if(lock&&mode==='measure'&&origin){
-   return Math.abs(p.x-origin.x)>=Math.abs(p.y-origin.y)?{x:p.x,y:origin.y}:{x:origin.x,y:p.y};
-  }
-  return p;
+  const tolerance=snapRadiusPx/(camera.scale*screenScale);
+  const lockOrigin=lock&&mode==='measure'?origin:undefined;
+  const hit=snap&&mode==='measure'?centerSnap(raw,tolerance,centers,beamAxes,lockOrigin):undefined;
+  targetKind=hit?.kind;
+  if(hit)return hit.point;
+  if(lockOrigin)return lockedPoint(raw,lockOrigin);
+  return snap?snapRigPoint(raw,tolerance,geometry):raw;
+ }
+ // Recompute the same target for hover and click when a view or modifier changes.
+ $: if(pointerSheet && svg && !drag?.panning){
+  camera;geometry;centers;beamAxes;snap;mode;origin;
+  cursor=target(pointerSheet,shiftHeld);
  }
  function zoom(factor:number,center={x:sheetWidth/2,y:sheetHeight/2}) {
   const before=unprojectRig(center,camera);
@@ -188,11 +201,11 @@
    if (Math.hypot(dx,dy)>3) drag.panning=true;
    if (drag.panning){
     camera={...drag.camera,cx:drag.camera.cx-dx/drag.camera.scale,cy:drag.camera.cy+dy/drag.camera.scale};
-    cursor=undefined; return;
+    pointerSheet=undefined;cursor=undefined; return;
    }
   }
   pointerSheet=p;
-  cursor=target(p,e.shiftKey);
+  shiftHeld=e.shiftKey;
  }
  function up(e:PointerEvent) {
   if (!drag||drag.id!==e.pointerId) return;
@@ -225,7 +238,7 @@
   origin=endpoint;cursor=endpoint;
  }
  function updateShift(e:KeyboardEvent){
-  if(e.key==='Shift'&&mode==='measure'&&origin&&pointerSheet)cursor=target(pointerSheet,e.shiftKey);
+  if(e.key==='Shift')shiftHeld=e.shiftKey;
  }
  function key(e:KeyboardEvent) {
   updateShift(e);
@@ -242,7 +255,7 @@
    const dx=e.key==='ArrowLeft'?-step:e.key==='ArrowRight'?step:0;
    const dy=e.key==='ArrowDown'?-step:e.key==='ArrowUp'?step:0;
    const p=cursor??{x:camera.cx,y:camera.cy};
-   cursor={x:p.x+dx,y:p.y+dy};
+   pointerSheet=undefined;targetKind=undefined;cursor={x:p.x+dx,y:p.y+dy};
   }
  }
 </script>
@@ -324,7 +337,14 @@
    {#if origin||cursor}
     <g data-preview="true" fill="none" stroke="#c13b34" stroke-width="1.2">
      {#if pending}<path d={pending.path+pending.extensions} stroke-dasharray="4 2"/><text x={pending.x} y={pending.y} font-family="Arial" font-size="11" fill="#ae271e" stroke="white" stroke-width="2" paint-order="stroke">{pending.label}</text>{/if}
-     {#if cursor}<circle cx={projectRig(cursor,camera).x} cy={projectRig(cursor,camera).y} r="4"/>{/if}
+     {#if cursor && snap && targetKind && mode==='measure'}
+      {@const pos=projectRig(cursor,camera)}
+      <g data-snap={targetKind} transform={'translate('+pos.x+' '+pos.y+')'} pointer-events="none">
+       <circle r="7" stroke="white" stroke-width="4"/><circle r="7" stroke="#007363" stroke-width="2"/>
+       <path d="M-4 0H4 M0 -4V4" stroke="#007363"/>
+       <text x={pos.x>sheetWidth-155?-12:12} y={pos.y<19?18:-10} text-anchor={pos.x>sheetWidth-155?'end':'start'} font-family="Arial" font-size="12" font-weight="bold" fill="#005a4e" stroke="white" stroke-width="3" paint-order="stroke">{snapLabels[targetKind]}</text>
+      </g>
+     {:else if cursor}<circle cx={projectRig(cursor,camera).x} cy={projectRig(cursor,camera).y} r="4"/>{/if}
      {#if origin}<circle cx={projectRig(origin,camera).x} cy={projectRig(origin,camera).y} r="3" fill="#b62823"/>{/if}
     </g>
    {/if}

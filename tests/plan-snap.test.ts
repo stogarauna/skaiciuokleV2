@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {centerSnap,type AxisSegment} from '../src/lib/plan-snap.ts';
+import {vwxBeamAxes} from '../src/lib/vwx-beam-axes.ts';
+import {rasterBeamAxis} from '../src/lib/raster-beam-snap.ts';
+import type {VwxScene} from '../src/lib/vwx-types.ts';
+
+const horizontal:AxisSegment=[{x:0,y:0},{x:100,y:0}];
+const diagonal:AxisSegment=[{x:0,y:0},{x:100,y:100}];
+
+test('the nearest hanging centre has priority, including near beam crossings',()=>{
+ const marks=[{x:4,y:3},{x:18,y:0}];
+ assert.deepEqual(centerSnap({x:1,y:0},12,marks,[horizontal,diagonal]),{kind:'hoist',point:marks[0]});
+ assert.deepEqual(centerSnap({x:16,y:1},12,marks,[horizontal]),{kind:'hoist',point:marks[1]});
+ assert.equal(centerSnap({x:45,y:13},12,marks,[horizontal]),undefined);
+});
+
+test('project onto finite axes and capture real crossings',()=>{
+ assert.deepEqual(centerSnap({x:4,y:2},3,[],[diagonal]),{kind:'beam',point:{x:3,y:3}});
+ assert.deepEqual(centerSnap({x:104,y:1},5,[],[horizontal]),{kind:'beam',point:{x:100,y:0}});
+ assert.deepEqual(centerSnap({x:3,y:1},5,[],[diagonal,horizontal]),{kind:'crossing',point:{x:0,y:0}});
+ assert.equal(centerSnap({x:0,y:0},12,[],[[{x:0,y:0},{x:0,y:0}]]),undefined);
+});
+
+test('Shift intersects the beam with the locked axis and rejects off-axis centres',()=>{
+ const origin={x:0,y:30};
+ assert.deepEqual(centerSnap({x:32,y:33},5,[{x:32,y:32}],[diagonal],origin),{kind:'beam',point:{x:30,y:30}});
+ assert.equal(centerSnap({x:32,y:33},5,[{x:32,y:32}],[horizontal],origin),undefined);
+});
+
+test('separate VWX members keep distinct centrelines; isolated outlines have no invented axis',()=>{
+ const scene:VwxScene={fileName:'Test',layers:[],objects:[],panels:[],roofGeometry:[{
+  id:'roof',layerId:'roof',
+  vertices:[[0,0,0],[2500,0,0],[2500,200,0],[0,200,0],[0,800,0],[2500,800,0],[2500,1000,0],[0,1000,0],
+   [0,1500,0],[2500,1500,0],[0,1600,0],[2500,1600,0]],
+  edges:[[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[8,9],[10,11]]
+ }]};
+ const axes=vwxBeamAxes(scene);
+ assert.equal(axes.length,2);
+ assert.deepEqual(centerSnap({x:250,y:96},10,[],axes),{kind:'beam',point:{x:250,y:100}});
+ assert.deepEqual(centerSnap({x:1225,y:904},10,[],axes),{kind:'beam',point:{x:1225,y:900}});
+ assert.equal(centerSnap({x:250,y:1550},12,[],axes),undefined);
+});
+
+function raster(ink:(x:number,y:number)=>boolean){
+ const width=140,height=100,data=new Uint8ClampedArray(width*height*4).fill(255);
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++)if(ink(x,y)){
+  const i=(y*width+x)*4;
+  data[i]=data[i+1]=data[i+2]=20;
+ }
+ return {x:0,y:0,width,height,data};
+}
+
+test('raster preview uses the centre of two strokes even for fractional cursor positions',()=>{
+ const image=raster((_x,y)=>y===36||y===44);
+ for(const y of [37.2,38.2,38.8,43.2]){
+  const raw={x:64.2,y};
+  const axis=rasterBeamAxis(image,raw,10);
+  assert.ok(axis);
+  const target=centerSnap(raw,10,[],[axis])!;
+  assert.ok(Math.abs(target.point.y-40.5)<.55,JSON.stringify(target));
+ }
+ const sloped=raster((x,y)=>Math.abs(y-.5*x-4)<.65||Math.abs(y-.5*x-14)<.65);
+ const raw={x:60.5,y:42},axis=rasterBeamAxis(sloped,raw,8);
+ assert.ok(axis);
+ const p=centerSnap(raw,8,[],[axis])!.point;
+ assert.ok(Math.abs(p.y-.5*p.x-9.25)<.7);
+});
+
+test('an empty raster, a single line and short ticks offer no beam centre',()=>{
+ for(const image of [raster(()=>false),raster((_x,y)=>y===40),raster((x,y)=>x>=56&&x<=66&&(y===35||y===45))]){
+  assert.equal(rasterBeamAxis(image,{x:61,y:40},12),undefined);
+ }
+});
