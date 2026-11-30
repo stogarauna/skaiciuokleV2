@@ -23,7 +23,7 @@
  $: if(canvas&&width)render(canvas,width,height,projection,labels);
 </script>
 <div class="bar"><strong>Vaizdas iš priekio · {all?'Visas modelis':screen.name}</strong>
- {#if cabinets.length}<button type="button" class="secondary" on:click={()=>overview=!overview}>{overview?'Rodyti pasirinktą ekraną':'Rodyti visą modelį'}</button>{/if}
+ {#if cabinets.length}<button type="button" class="secondary drawing-action" on:click={()=>overview=!overview}>{overview?'Rodyti pasirinktą ekraną':'Rodyti visą modelį'}</button>{/if}
 </div>
 <div class="view" bind:clientWidth={width}><canvas bind:this={canvas} style:height={height+'px'} aria-label="Ekranai, santvaros ir keltuvai iš priekio"></canvas></div>
 {#if !all&&points.some(id=>!scene.objects.some(o=>o.id===id))}
@@ -31,7 +31,6 @@
 {/if}
 <style>
  .bar{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap;margin:.6rem 0}
- .bar button{background:#253847;color:#f3f8fb;border-color:#648092}.bar button:hover{background:#345164}
  .view{width:100%;min-width:0;background:#101720;border:1px solid #344351;border-radius:.5rem;overflow:hidden}
  canvas{display:block;width:100%}
 </style>

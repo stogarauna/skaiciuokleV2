@@ -100,7 +100,7 @@
     <tbody>{#each groups as g (g.id)}<tr><th>{names[g.id]||g.name}</th>{#each g.centre as coordinate}<td>{metres(coordinate)}</td>{/each}</tr>{/each}</tbody>
    </table>
   </details>
-  <button type="button" on:click={create} disabled={!pending.length}>Sukurti pažymėtus ekranus{pending.length?' ('+pending.length+')':''}</button>
+  <button type="button" class="secondary drawing-action" on:click={create} disabled={!pending.length}>Sukurti pažymėtus ekranus{pending.length?' ('+pending.length+')':''}</button>
   {#if message}<p role="status">{message}</p>{/if}
  </details>
 {/if}

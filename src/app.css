@@ -41,3 +41,8 @@
 .panel-profile h2{font-size:14px;margin:12px 0 6px}
 .panel-profile p{font-size:11px;color:#a9b9c9}
 @media(max-width:760px){.canvas-bottom{flex-wrap:wrap;gap:8px}.canvas-bottom .zoom-toolbar{margin-left:auto}.summary-grid small{font-size:12px}}
+
+.secondary.drawing-action{background:#253847;color:#f3f8fb;border-color:#648092}
+.secondary.drawing-action:enabled:hover{background:#345164}
+.secondary.drawing-action:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.secondary.drawing-action:disabled{opacity:1;background:#25303a;color:#b5c2cf;border-color:#394553;-webkit-text-fill-color:currentColor}
