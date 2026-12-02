@@ -8,7 +8,7 @@ const strip:MapItem={
   panel:{name:'P4',resX:104,resY:104,widthM:.5,heightM:.5,power:null,weightKg:null}},
  output:0,color:'#000000',x:0,y:0,width:530,height:38
 };
-function recordScene(item:MapItem,width:number,height:number,name:string){
+function recordScene(item:MapItem|MapItem[],width:number,height:number,name:string){
  const labels:{text:string;font:number;color:string;x:number;y:number;maxWidth:number}[]=[];
  let origin={x:0,y:0},logoOrigin:{x:number;y:number}|undefined;
  const ctx={
@@ -18,7 +18,7 @@ function recordScene(item:MapItem,width:number,height:number,name:string){
   measureText(text:string){return {width:parseFloat(this.font.match(/[\d.]+(?=px)/)?.[0]??'0')*text.length*.58};},
   fillText(text:string,x:number,y:number,maxWidth:number){labels.push({text,font:Number(this.font.match(/[\d.]+(?=px)/)?.[0]),color:this.fillStyle,x,y,maxWidth});}
  };
- paintMap(ctx as unknown as CanvasRenderingContext2D,[item],{width,height,style:'test'},'scene',name);
+ paintMap(ctx as unknown as CanvasRenderingContext2D,Array.isArray(item)?item:[item],{width,height,style:'test'},'scene',name);
  return {labels,logoOrigin};
 }
 function render(item:MapItem,width=2048,height=1152){
@@ -34,6 +34,12 @@ test('thin scene strips display the screen name and both units side by side at a
  assert.notEqual(pixels.color,strip.color);
  const doubled=render({...strip,width:strip.width*2,height:strip.height*2},4096,2304);
  assert.equal(doubled[1].font,2*pixels.font);
+});
+test('scene dimensions describe each screen and the gap without a full-width ruler',()=>{
+ const second={...strip,x:strip.width*2};
+ const {labels}=recordScene([strip,second],2048,1152,'Projektas');
+ assert.deepEqual(labels.filter(label=>/^\d+ m$/.test(label.text)).map(label=>label.text),['14 m']);
+ assert.equal(labels.filter(label=>label.text==='14 × 1 m').length,2);
 });
 test('taller scene screens stack labels and a long name does not shrink the resolution',()=>{
  const square={...strip,width:170,height:170};

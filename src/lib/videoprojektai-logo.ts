@@ -1,3 +1,5 @@
+import type {jsPDF} from 'jspdf';
+
 // Original filled artwork from Videoprojektai LOGO.pdf, cropped to its ink bounds.
 const widthPt = 282.767;
 const heightPt = 69.554;
@@ -10,6 +12,29 @@ export function drawVideoProjektaiLogo(ctx: CanvasRenderingContext2D, x: number,
  ctx.scale(scale, scale);
  ctx.fillStyle = '#f4f7fa';
  ctx.beginPath();
+ traceLogo(ctx);
+ ctx.fill('evenodd');
+ ctx.restore();
+}
+
+export function drawPdfVideoProjektaiLogo(doc: jsPDF, x: number, y: number, width: number) {
+ const scale = width / widthPt;
+ const px = (value: number) => x + value * scale;
+ const py = (value: number) => y + value * scale;
+ doc.saveGraphicsState();
+ doc.setFillColor(35, 31, 32);
+ traceLogo({
+  moveTo: (a, b) => doc.moveTo(px(a), py(b)),
+  lineTo: (a, b) => doc.lineTo(px(a), py(b)),
+  bezierCurveTo: (a, b, c, d, e, f) => doc.curveTo(px(a), py(b), px(c), py(d), px(e), py(f)),
+  closePath: () => doc.close(),
+  rect: (a, b, w, h) => doc.rect(px(a), py(b), w * scale, h * scale, null)
+ });
+ doc.fillEvenOdd();
+ doc.restoreGraphicsState();
+}
+
+function traceLogo(ctx: Pick<CanvasPath, 'moveTo' | 'lineTo' | 'bezierCurveTo' | 'closePath' | 'rect'>) {
  ctx.moveTo(117.113, 1.356);
  ctx.lineTo(111.688, 1.356);
  ctx.lineTo(111.688, 6.902);
@@ -251,6 +276,4 @@ export function drawVideoProjektaiLogo(ctx: CanvasRenderingContext2D, x: number,
  ctx.bezierCurveTo(265.086, 53.24, 264.643, 57.001, 264.467, 59.383);
  ctx.closePath();
  ctx.rect(282.767, 68.986, -7, -26.904);
- ctx.fill('evenodd');
- ctx.restore();
 }

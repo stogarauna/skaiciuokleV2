@@ -14,7 +14,7 @@ const colors: RGB[] = [
 const portColor = (number: number) => colors[(number - 1) % colors.length];
 
 export function drawRouteMap(doc: jsPDF, screen: Screen, plan: RouteMap, drawing: Drawing,
- numbering?: PartContext, circuitPrefix = 'P') {
+ numbering?: PartContext, circuitPrefix = 'P', detail:'full'|'overview'='full') {
  const {x, y, cellWidth, cellHeight} = drawing;
  const cellSize = Math.min(cellWidth, cellHeight);
  const stroke = Math.min(0.55, cellSize * 0.075);
@@ -35,7 +35,7 @@ export function drawRouteMap(doc: jsPDF, screen: Screen, plan: RouteMap, drawing
    const top = y + cell.r * cellHeight;
    doc.rect(left, top, (cell.span??1) * cellWidth, cellHeight, 'FD');
   }
-  if (cellSize < 3.5) return;
+  if (cellSize < 3.5 || detail==='overview') return;
   doc.setTextColor(48, 60, 70);
   doc.setFontSize(Math.min(7, cellSize * 0.9));
   for (const cell of cells) {
@@ -56,7 +56,7 @@ export function drawRouteMap(doc: jsPDF, screen: Screen, plan: RouteMap, drawing
    const start = center(port.cells[i - 1]);
    const end = center(port.cells[i]);
    doc.line(start.x, start.y, end.x, end.y);
-   if (cellSize < 2) continue;
+   if (cellSize < 2 || detail==='overview') continue;
    const length = Math.hypot(end.x - start.x, end.y - start.y);
    const dx = (end.x - start.x) / length;
    const dy = (end.y - start.y) / length;
@@ -71,6 +71,10 @@ export function drawRouteMap(doc: jsPDF, screen: Screen, plan: RouteMap, drawing
    );
   }
   const start = center(port.cells[0]);
+  if(detail==='overview'){
+   doc.circle(start.x,start.y,Math.min(cellSize*.18,.8),'F');
+   continue;
+  }
   const label = `${circuitPrefix}${port.number}`;
   doc.setFontSize(Math.min(8, cellSize * 1.35));
   const badgeWidth = doc.getTextWidth(label) + cellSize * 0.18;

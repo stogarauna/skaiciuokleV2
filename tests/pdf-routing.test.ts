@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {jsPDF} from 'jspdf';
 import {appendSignalSheet} from '../src/lib/pdf-signal.ts';
 import {appendPowerSheet} from '../src/lib/pdf-power.ts';
+import {drawScreenOverview} from '../src/lib/pdf-overview.ts';
 import {signalOutputs} from '../src/lib/signal-output.ts';
 import {stageboxPlan} from '../src/lib/stagebox.ts';
 import {defaultSignalSettings} from '../src/lib/signal.ts';
@@ -43,4 +44,26 @@ test('an empty project adds no routing sheets',()=>{
  appendSignalSheet(doc,[],[]);
  appendPowerSheet(doc,stageboxPlan([]));
  assert.equal(doc.getNumberOfPages(),1);
+});
+
+test('every screen on a crowded cover has its own external label, drawn above the leaders',()=>{
+ const doc=report(),box={x:12,y:32,width:135,height:65};
+ const screens=Array.from({length:50},(_,i)=>({...makeScreen(panel,i),x:i%10,y:Math.floor(i/10),cols:2,rows:2}));
+ const labels:{text:string;x:number;y:number}[]=[];
+ const text=doc.text.bind(doc),line=doc.line.bind(doc);
+ doc.text=(value,x,y,options,transform)=>{
+  labels.push({text:String(value),x,y});
+  return text(value,x,y,options,transform);
+ };
+ doc.line=(...args)=>{
+  assert.equal(labels.length,0,'no route or leader strokes across previously painted labels');
+  return line(...args);
+ };
+ drawScreenOverview(doc,screens,screens.map(screen=>signalOutputs(screen)),box);
+ assert.deepEqual(labels.map(label=>Number(label.text)).sort((a,b)=>a-b),screens.map((_,i)=>i+1));
+ for(const [i,p] of labels.entries()){
+  assert.ok(p.x>box.x && p.x<box.x+box.width && p.y>box.y && p.y<box.y+box.height);
+  assert.ok(Math.min(p.x-box.x,box.x+box.width-p.x,p.y-box.y,box.y+box.height-p.y)<6);
+  assert.ok(labels.slice(0,i).every(q=>Math.hypot(q.x-p.x,q.y-p.y)>4.5));
+ }
 });

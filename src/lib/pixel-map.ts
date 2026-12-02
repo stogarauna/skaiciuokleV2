@@ -198,22 +198,19 @@ function drawSceneFrame(ctx:CanvasRenderingContext2D,items:MapItem[],size:MapSet
  drawSceneHeader(ctx,size,name);
  const {width:w,height:h}=size,unit=Math.min(w/16,h/9);
  const bottom=Math.max(...items.map(p=>p.y+p.height)),sorted=[...items].sort((a,b)=>a.x-b.x);
- const left=sorted[0].x,right=Math.max(...sorted.map(p=>p.x+p.width));
  const scale=sorted[0].width/(sorted[0].screen.cols*sorted[0].screen.panel.widthM);
- function dimension(start:number,end:number,y:number,overall:boolean){
-  if(end<=start)return;
-  const fs=unit*(overall?.19:.14),label=m((end-start)/scale)+' m';
+ function drawGap(start:number,end:number){
+  const y=bottom+h*.026,fs=unit*.14,label=m((end-start)/scale)+' m';
   ctx.font=`${fs}px ${mono}`;ctx.textAlign='center';
   const labelW=ctx.measureText(label).width+fs*.65;
-  if(!overall && labelW>end-start)return;
+  if(labelW>end-start)return;
   ctx.strokeStyle='#839aa7';ctx.lineWidth=Math.max(.5,unit*.009);ctx.beginPath();
   ctx.moveTo(start,y);ctx.lineTo(end,y);for(const x of [start,end]){ctx.moveTo(x,y-fs*.4);ctx.lineTo(x,y+fs*.4);}ctx.stroke();
-  const gap=Math.min(labelW,end-start);ctx.fillStyle='#101820';ctx.fillRect((start+end-gap)/2,y-fs*.65,gap,fs*1.3);
-  ctx.fillStyle='#d3e2ea';ctx.fillText(label,(start+end)/2,y,Math.max(1,gap));
+  ctx.fillStyle='#101820';ctx.fillRect((start+end-labelW)/2,y-fs*.65,labelW,fs*1.3);
+  ctx.fillStyle='#d3e2ea';ctx.fillText(label,(start+end)/2,y,Math.max(1,labelW));
  }
  let edge=sorted[0].x+sorted[0].width;
- for(const p of sorted.slice(1)){if(p.x>edge)dimension(edge,p.x,bottom+h*.026,false);edge=Math.max(edge,p.x+p.width);}
- dimension(left,right,h*.935,true);
+ for(const p of sorted.slice(1)){if(p.x>edge)drawGap(edge,p.x);edge=Math.max(edge,p.x+p.width);}
 }
 export function paintMap(ctx:CanvasRenderingContext2D,items:MapItem[],size:MapSettings,view:MapView,name:string) {
  ctx.save();ctx.fillStyle=view==='output'?'#000':'#101820';ctx.fillRect(0,0,size.width,size.height);
