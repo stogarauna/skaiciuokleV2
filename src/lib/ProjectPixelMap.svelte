@@ -1,6 +1,10 @@
 <script lang="ts">
  import type {Project,Screen} from './project.ts';
- import {defaultMap,outputLayout,outputIssues,sceneLayout,validMapSize,maxMapOutputs,mapOutputs,outputDimensions,findOutputSpace,type MapOutput,type MapItem,type MapSettings,type MapPosition} from './map-layout.ts';
+ import {
+  canSplitScreen,changeMapSplit,defaultMap,findOutputSpace,mapItemKey,mapItemName,mapOutputs,maxMapOutputs,
+  outputDimensions,outputIssues,outputLayout,sceneLayout,validMapSize,withMapPositions,
+  type MapItem,type MapOutput,type MapPosition,type MapSettings,type SplitAxis,type SplitCount
+ } from './map-layout.ts';
  import {paintMap,exportMap,type MapView,type PixelMapFormat} from './pixel-map.ts';
  export let project:Project;
  export let selected:string;
@@ -9,13 +13,21 @@
  export let download:(blob:Blob,name:string)=>void;
  let view:MapView='output',busy=false,error='';
  const presets=[[1920,1080],[2560,1440],[3840,2160],[4096,2160]];
+ const splitCounts:SplitCount[]=[2,3,4];
  let activeId:number|null=null;
+ let selectedPiece='';
+ let picked:MapItem|undefined;
+ let axisChoice:{id:string;axis:'x'|'y'}|null=null;
  let draggedScreen='',overCanvas=false;
  let canvas:HTMLCanvasElement,frame:HTMLDivElement;
  let drag:{id:string;pointer:number;sx:number;sy:number;dx:number;dy:number;items:MapItem[];scale:number;snapshot:Project}|null=null;
  $: settings=project.pixelMap??defaultMap;
  $: packed=outputLayout(project.screens,settings);
- $: picked=packed.find(p=>p.screen.id===selected)??packed[0];
+ $: scene=sceneLayout(project.screens,settings);
+ $: picked=view==='scene'?(scene.items.find(p=>p.screen.id===selected)??scene.items[0]):
+  (packed.find(p=>p.screen.id===selected&&mapItemKey(p)===selectedPiece)??packed.find(p=>p.screen.id===selected)??packed[0]);
+ $: split=picked?.screen.pixelMap?.split;
+ $: stripAxis=axisChoice&&axisChoice.id===picked?.screen.id?axisChoice.axis:(split?.axis==='y'?'y':'x');
  $: pages=mapOutputs(packed,settings);
  $: page=activeId!==null&&pages.includes(activeId)?activeId:(picked?.output??pages[0]);
  $: frameSize=view==='output'?outputDimensions(settings,page):settings;
@@ -23,9 +35,8 @@
   const {width,height}=outputDimensions(settings,id);
   return {id,width,height};
  });
- $: scene=sceneLayout(project.screens,settings);
  $: items=view==='scene'?scene.items:packed.filter(p=>p.output===page);
- $: visible=drag&&drag.snapshot===project?drag.items.map(p=>p.screen.id===drag?.id?{...p,x:p.x+drag.dx,y:p.y+drag.dy}:p):items;
+ $: visible=drag&&drag.snapshot===project?drag.items.map(p=>mapItemKey(p)===drag?.id?{...p,x:p.x+drag.dx,y:p.y+drag.dy}:p):items;
  $: issues=view==='output'?outputIssues(visible,settings):[];
  $: if(canvas)preview(canvas,visible,frameSize,view,project.name);
  function preview(el:HTMLCanvasElement,entries:MapItem[],size:MapSettings,mode:MapView,name:string){
@@ -37,18 +48,18 @@
  function editSettings(patch:Partial<MapSettings>){
   error='';drag=null;onchange({...project,pixelMap:{...settings,...patch}});
  }
+ function selectItem(item:MapItem){
+  if(view==='output')selectedPiece=mapItemKey(item);
+  onselect(item.screen.id);
+ }
  function selectPage(id:number){
   activeId=id;drag=null;error='';
   const first=packed.find(p=>p.output===id);
-  if(first && picked?.output!==id)onselect(first.screen.id);
+  if(first && picked?.output!==id)selectItem(first);
  }
  // Commit all current positions together so editing an OUT cannot repack another one.
  function saveOutputs(definitions:MapOutput[],positions=packed,base=settings){
-  const byScreen=new Map(positions.map(p=>[p.screen.id,p]));
-  const screens=project.screens.map(s=>{
-   const p=byScreen.get(s.id)!;
-   return {...s,pixelMap:{...s.pixelMap,position:{output:p.output,x:p.x,y:p.y}}};
-  });
+  const screens=withMapPositions(project.screens,positions);
   drag=null;error='';
   onchange({...project,screens,pixelMap:{...base,outputs:definitions}});
  }
@@ -78,16 +89,26 @@
   error='';onchange({...project,screens:project.screens.map(fn)});
  }
  function placeOutput(id:string,patch:Partial<MapPosition>){
-  saveOutputs(outputs,packed.map(p=>p.screen.id===id?{...p,...patch}:p));
+  saveOutputs(outputs,packed.map(p=>mapItemKey(p)===id?{...p,...patch}:p));
+ }
+ function divideScreen(count:1|SplitCount,axis:SplitAxis){
+  if(!picked||(split?.count===count&&split.axis===axis))return;
+  const screenId=picked.screen.id;
+  const screens=changeMapSplit(project.screens,settings,screenId,count,axis);
+  const first=outputLayout(screens,settings).find(item=>item.screen.id===screenId);
+  if(!first)return;
+  drag=null;error='';axisChoice=null;
+  selectedPiece=mapItemKey(first);activeId=first.output;
+  onchange({...project,screens});onselect(screenId);
  }
  function moveToPage(id:string,out:number,at?:{x:number;y:number}){
-  const screen=packed.find(p=>p.screen.id===id);
+  const screen=packed.find(p=>mapItemKey(p)===id);
   if(!screen)return;
   const size=outputDimensions(settings,out);
-  const occupied=packed.filter(p=>p.output===out&&p.screen.id!==id);
+  const occupied=packed.filter(p=>p.output===out&&mapItemKey(p)!==id);
   const pos=at??findOutputSpace(screen,occupied,size)??{x:0,y:0};
   placeOutput(id,{output:out,...pos});
-  activeId=out;onselect(id);
+  activeId=out;selectItem(screen);
  }
  function autoArrangePage(){
   const order=items.slice().sort((a,b)=>b.width*b.height-a.width*a.height);
@@ -124,18 +145,19 @@
   e.preventDefault();
   const id=draggedScreen;
   draggedScreen='';overCanvas=false;
-  if(packed.find(p=>p.screen.id===id)?.output===out){selectPage(out);onselect(id);return;}
+  const item=packed.find(p=>mapItemKey(p)===id);
+  if(item?.output===out){selectPage(out);selectItem(item);return;}
   moveToPage(id,out);
  }
  function dropScreen(e:DragEvent){
   if(!draggedScreen||view!=='output')return;
   e.preventDefault();
-  const p=packed.find(p=>p.screen.id===draggedScreen),rect=frame.getBoundingClientRect();
+  const p=packed.find(p=>mapItemKey(p)===draggedScreen),rect=frame.getBoundingClientRect();
   draggedScreen='';overCanvas=false;
   if(!p||!rect.width||!rect.height)return;
   const x=(e.clientX-rect.left)*frameSize.width/rect.width-p.width/2;
   const y=(e.clientY-rect.top)*frameSize.height/rect.height-p.height/2;
-  moveToPage(p.screen.id,page,{
+  moveToPage(mapItemKey(p),page,{
    x:Math.round(Math.max(0,Math.min(frameSize.width-p.width,x))),
    y:Math.round(Math.max(0,Math.min(frameSize.height-p.height,y)))
   });
@@ -149,20 +171,20 @@
   const valid=view==='output'?Number.isInteger(n)&&n>=0&&n<=16384:Number.isFinite(n)&&Math.abs(n)<=1000;
   if(!valid){input.value=String(source[key]);error=view==='output'?'Įveskite sveiką koordinatę nuo 0 iki 16 384 px.':'Įveskite koordinatę nuo −1 000 iki 1 000 m.';return;}
   if(n===source[key])return;
-  if(view==='output')placeOutput(picked.screen.id,{[key]:n});
+  if(view==='output')placeOutput(mapItemKey(picked),{[key]:n});
   else placeScene(picked.screen.id,key==='x'?n:source.x,key==='y'?n:source.y);
  }
  function start(e:PointerEvent,p:MapItem){
   if(e.button!==0||drag)return;
   if(view==='output')activeId=page;
-  onselect(p.screen.id);
-  drag={id:p.screen.id,pointer:e.pointerId,sx:e.clientX,sy:e.clientY,dx:0,dy:0,items,scale:scene.scale,snapshot:project};
+  selectItem(p);
+  drag={id:mapItemKey(p),pointer:e.pointerId,sx:e.clientX,sy:e.clientY,dx:0,dy:0,items,scale:scene.scale,snapshot:project};
   frame.setPointerCapture(e.pointerId);
  }
  function move(e:PointerEvent){
   if(!drag||e.pointerId!==drag.pointer)return;
   if(project!==drag.snapshot){drag=null;return;}
-  const rect=frame.getBoundingClientRect(),p=drag.items.find(p=>p.screen.id===drag!.id)!;
+  const rect=frame.getBoundingClientRect(),p=drag.items.find(p=>mapItemKey(p)===drag!.id)!;
   let dx=(e.clientX-drag.sx)*frameSize.width/rect.width,dy=(e.clientY-drag.sy)*frameSize.height/rect.height;
   if(view==='output'){
    dx=Math.round(Math.max(-p.x,Math.min(dx,Math.max(0,frameSize.width-p.width)-p.x)));
@@ -174,9 +196,9 @@
   if(!drag||e.pointerId!==drag.pointer)return;
   const d=drag;drag=null;
   if(e.type!=='pointerup'||project!==d.snapshot||(!d.dx&&!d.dy))return;
-  const p=d.items.find(p=>p.screen.id===d.id)!;
+  const p=d.items.find(p=>mapItemKey(p)===d.id)!;
   if(view==='output')placeOutput(d.id,{x:p.x+d.dx,y:p.y+d.dy});
-  else placeScene(d.id,Math.max(-1000,Math.min(1000,p.screen.x+d.dx/d.scale)),Math.max(-1000,Math.min(1000,p.screen.y+d.dy/d.scale)));
+  else placeScene(p.screen.id,Math.max(-1000,Math.min(1000,p.screen.x+d.dx/d.scale)),Math.max(-1000,Math.min(1000,p.screen.y+d.dy/d.scale)));
  }
  async function save(format:PixelMapFormat){
   if(busy||issues.length||drag||!items.length)return;
@@ -233,15 +255,32 @@
   <section class="tray" aria-label="Projekto ekranai išvestims">
    <div class="tray-heading"><h2>Projekto ekranai</h2><small>{packed.length?'Tempk ekraną į pasirinktą OUT arba spustelėk ekrano kortelę.':'Pasirink „Pridėti ekraną“ projekto šoninėje juostoje.'}</small></div>
    <div class="screen-list">
-    {#each packed as p (p.screen.id)}
-     <button draggable="true" aria-pressed={p.screen.id===picked?.screen.id} class:picked={p.screen.id===picked?.screen.id}
-      style={'--screen-color:'+p.color} on:dragstart={e=>startTrayDrag(e,p.screen.id)} on:dragend={()=>{draggedScreen='';overCanvas=false;}}
-      on:click={()=>{activeId=page;onselect(p.screen.id);}}>
-      <strong>{p.screen.name}</strong><small>{p.width} × {p.height} px · OUT {p.output}</small>
+    {#each packed as p (mapItemKey(p))}
+     <button draggable="true" aria-pressed={picked&&mapItemKey(p)===mapItemKey(picked)} class:picked={picked&&mapItemKey(p)===mapItemKey(picked)}
+      style={'--screen-color:'+p.color} on:dragstart={e=>startTrayDrag(e,mapItemKey(p))} on:dragend={()=>{draggedScreen='';overCanvas=false;}}
+      on:click={()=>{activeId=page;selectItem(p);}}>
+      <strong>{mapItemName(p)}</strong><small>{p.width} × {p.height} px · OUT {p.output}</small>
      </button>
     {/each}
    </div>
-   {#if picked&&picked.output!==page}<button class="assign" on:click={()=>moveToPage(picked.screen.id,page)}>Perkelti „{picked.screen.name}“ į OUT {page}</button>{/if}
+   {#if picked&&picked.output!==page}<button class="assign" on:click={()=>picked&&moveToPage(mapItemKey(picked),page)}>Perkelti „{mapItemName(picked)}“ į OUT {page}</button>{/if}
+   {#if picked}
+    <fieldset class="split-controls">
+     <legend>{picked.screen.name} · Dalijimas</legend>
+     <label>Dalijimo kryptis<select value={stripAxis} on:change={e=>{if(picked)axisChoice={id:picked.screen.id,axis:e.currentTarget.value==='y'?'y':'x'};}}>
+      <option value="x">Per plotį (stulpeliais)</option><option value="y">Per aukštį (eilėmis)</option>
+     </select></label>
+     <div class="split-options" role="group" aria-label="Dalių skaičius">
+      {#each splitCounts as count}
+       <button class:active={split?.count===count&&split.axis===stripAxis} aria-pressed={split?.count===count&&split.axis===stripAxis}
+        disabled={!canSplitScreen(picked.screen,count,stripAxis)} on:click={()=>divideScreen(count,stripAxis)}>{count} dalys</button>
+      {/each}
+      <button class:active={split?.axis==='grid'} aria-pressed={split?.axis==='grid'} disabled={!canSplitScreen(picked.screen,4,'grid')}
+       on:click={()=>divideScreen(4,'grid')}>4 dalys (2 × 2)</button>
+     </div>
+     {#if split}<button on:click={()=>divideScreen(1,stripAxis)}>Sujungti dalis</button>{/if}
+    </fieldset>
+   {/if}
   </section>
  {/if}
  <div class="preview">
@@ -249,10 +288,10 @@
    role="group" aria-label="Ekranų išdėstymas" on:dragover={e=>{acceptScreenDrag(e);overCanvas=e.defaultPrevented;}} on:dragleave={e=>{if(!(e.relatedTarget instanceof Node)||!frame.contains(e.relatedTarget))overCanvas=false;}} on:drop={dropScreen} on:pointermove={move} on:pointerup={finish} on:pointercancel={finish} on:lostpointercapture={finish}>
    <canvas bind:this={canvas} aria-label={view==='output'?'Išvesties pikselių žemėlapis':'Sceninė kompozicija'}></canvas>
    {#if view==='output'&&!items.length}<div class="empty">Tuščias OUT {page}</div>{/if}
-   {#each visible as p (p.screen.id)}
-    <button class="hit" class:current={p.screen.id===picked?.screen.id}
+   {#each visible as p (mapItemKey(p))}
+    <button class="hit" class:current={picked&&mapItemKey(p)===mapItemKey(picked)}
      style={`left:${100*p.x/frameSize.width}%;top:${100*p.y/frameSize.height}%;width:${100*p.width/frameSize.width}%;height:${100*p.height/frameSize.height}%`}
-     aria-label={'Pasirinkti ekraną '+p.screen.name} on:pointerdown={e=>start(e,p)} on:click={()=>onselect(p.screen.id)}></button>
+     aria-label={'Pasirinkti ekraną '+mapItemName(p)} on:pointerdown={e=>start(e,p)} on:click={()=>selectItem(p)}></button>
    {/each}
   </div>
  </div>
@@ -262,12 +301,14 @@
  {/if}
  {#if picked && (view==='scene'||picked.output===page)}
   <div class="selection">
-   {#if view==='output'}<strong class="current-name">{picked.screen.name}</strong>
+   {#if view==='output'}<div class="current-name"><strong>{mapItemName(picked)}</strong>
+    {#if picked.part}<small>Vieta visame ekrane · X {picked.part.sourceX}, Y {picked.part.sourceY} px</small>{/if}
+   </div>
    {:else}<label>Ekranas<select value={picked.screen.id} on:change={e=>onselect(e.currentTarget.value)}>
     {#each project.screens as s}<option value={s.id}>{s.name}</option>{/each}
    </select></label>{/if}
    <label>Spalva<input type="color" value={picked.color} on:change={e=>{const color=e.currentTarget.value;editScreens(s=>s.id===picked.screen.id?{...s,pixelMap:{...s.pixelMap,color}}:s);}}/></label>
-   {#if view==='output'}<label>Išvestis<select value={page} on:change={e=>moveToPage(picked.screen.id,+e.currentTarget.value)}>
+   {#if view==='output'}<label>Išvestis<select value={page} on:change={e=>picked&&moveToPage(mapItemKey(picked),+e.currentTarget.value)}>
     {#each pages as out}<option value={out}>OUT {out}</option>{/each}
    </select></label>{/if}
    {#each ['x','y'] as key}
@@ -301,4 +342,5 @@
  .mapper .add{border-style:dashed}.tray{padding:10px 14px 14px;border-top:1px solid var(--line,#354352)}.tray-heading{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:8px}.tray-heading h2{font-size:.95rem;margin:0}.tray-heading small{color:#b5c7d1;font-size:.82rem}
  .screen-list{display:flex;gap:7px;flex-wrap:wrap;max-height:172px;overflow:auto}.mapper .screen-list button{display:grid;gap:3px;min-width:124px;max-width:100%;text-align:left;border-left:4px solid var(--screen-color);cursor:grab}.screen-list strong,.current-name{overflow-wrap:anywhere}.mapper .screen-list .picked{background:#253a46;outline:1px solid #a4c1ce;outline-offset:-2px}.mapper .assign{margin-top:10px;background:#24463f;color:#b6f2df}
  .empty{position:absolute;inset:0;display:grid;place-items:center;color:#90a3b1;pointer-events:none}.art.drop-target{outline:3px solid #83e3cf}.tools{display:flex;gap:8px;flex-wrap:wrap;padding:10px 14px 0}.current-name{align-self:center}
+ .split-controls{display:flex;align-items:flex-end;flex-wrap:wrap;gap:8px;border:0;border-top:1px solid var(--line,#354352);padding:6px 0 0;margin:12px 0 0;min-width:0}.split-controls legend{padding:0 8px 0 0;font-size:.85rem;font-weight:650}.split-options{display:flex;flex-wrap:wrap;gap:5px}.current-name small{display:block;margin-top:4px;font: .75rem monospace;color:#b2c6d0}
 </style>

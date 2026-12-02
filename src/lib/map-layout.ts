@@ -4,15 +4,23 @@ export type MapStyle = 'test' | 'technical';
 export type MapOutput = {id:number; width:number; height:number};
 export type MapSettings = {width:number; height:number; style:MapStyle; outputs?:MapOutput[]};
 export type MapPosition = {output:number; x:number; y:number};
-export type ScreenMap = {color?:string; position?:MapPosition};
+export type SplitCount = 2 | 3 | 4;
+export type SplitAxis = 'x' | 'y' | 'grid';
+export type MapSplit = {count:SplitCount; axis:SplitAxis; positions?:MapPosition[]};
+export type ScreenMap = {color?:string; position?:MapPosition; split?:MapSplit};
 export type Box = {x:number; y:number; width:number; height:number};
-export type MapItem = Box & {screen:Screen; color:string; output:number};
+export type MapItem = Box & {screen:Screen; color:string; output:number;
+ part?:{index:number;count:SplitCount;sourceX:number;sourceY:number}};
 export const defaultMap:MapSettings = {width:3840,height:2160,style:'test'};
 export const maxMapOutputs = 50;
 const palette = ['#00cfc4','#ff981d','#ab78ff','#53bcff','#e95197','#88ca40'];
 
 export function pixelMapDimensions(s:Screen) {
  return {width:s.cols*s.panel.resX,height:s.rows*s.panel.resY};
+}
+export function mapItemKey(item:MapItem) {return JSON.stringify([item.screen.id,item.part?.index??null]);}
+export function mapItemName(item:MapItem) {
+ return item.part?`${item.screen.name} · ${item.part.index+1}/${item.part.count}`:item.screen.name;
 }
 export function mapColor(s:Screen,index:number) {return s.pixelMap?.color ?? palette[index%palette.length];}
 export function validMapSize(w:number,h:number) {
@@ -43,10 +51,41 @@ export function mapOutputs(items:MapItem[],settings:MapSettings):number[] {
 }
 export function validScreenMap(s:ScreenMap) {
  if(!s || typeof s!=='object' || Array.isArray(s))return false;
- const p=s.position;
- return (s.color===undefined || /^#[0-9a-f]{6}$/i.test(s.color)) && (p===undefined ||
-  (!!p && validOutputId(p.output) &&
-   [p.x,p.y].every(n=>Number.isInteger(n)&&n>=0&&n<=16384)));
+ if(s.color!==undefined && (typeof s.color!=='string'||!/^#[0-9a-f]{6}$/i.test(s.color)))return false;
+ if(s.position!==undefined && !validPosition(s.position))return false;
+ const split=s.split;
+ if(split===undefined)return true;
+ if(!split || !validSplitShape(split.count,split.axis))return false;
+ return split.positions===undefined || (Array.isArray(split.positions) && split.positions.length===split.count &&
+  Array.from(split.positions).every(validPosition));
+}
+function validPosition(p:MapPosition) {
+ return !!p && validOutputId(p.output) && [p.x,p.y].every(n=>Number.isInteger(n)&&n>=0&&n<=16384);
+}
+function validSplitShape(count:SplitCount,axis:SplitAxis) {
+ return [2,3,4].includes(count) && (axis==='x' || axis==='y' || (axis==='grid' && count===4));
+}
+export function canSplitScreen(screen:Screen,count:1|SplitCount,axis:SplitAxis) {
+ if(count===1)return true;
+ if(!validSplitShape(count,axis))return false;
+ const {width,height}=pixelMapDimensions(screen);
+ return axis==='grid'?width>=2&&height>=2:axis==='x'?width>=count:height>=count;
+}
+function screenOutputItems(screen:Screen,screenIndex:number,automatic=false):MapItem[] {
+ const {width,height}=pixelMapDimensions(screen),color=mapColor(screen,screenIndex);
+ const unplaced={output:0,x:0,y:0},split=screen.pixelMap?.split;
+ if(!split || !canSplitScreen(screen,split.count,split.axis)){
+  return [{screen,color,width,height,...(!automatic&&screen.pixelMap?.position||unplaced)}];
+ }
+ const columns=split.axis==='grid'?2:split.axis==='x'?split.count:1;
+ const rows=split.count/columns;
+ return Array.from({length:split.count},(_,index)=>{
+  const col=index%columns,row=Math.floor(index/columns);
+  const sourceX=Math.floor(width*col/columns),sourceY=Math.floor(height*row/rows);
+  return {screen,color,part:{index,count:split.count,sourceX,sourceY},
+   width:Math.floor(width*(col+1)/columns)-sourceX,height:Math.floor(height*(row+1)/rows)-sourceY,
+   ...(!automatic&&split.positions?.[index]||unplaced)};
+ });
 }
 function overlaps(a:Box,b:Box) {
  return a.x<b.x+b.width && b.x<a.x+a.width && a.y<b.y+b.height && b.y<a.y+a.height;
@@ -65,15 +104,16 @@ export function findOutputSpace(item:Pick<Box,'width'|'height'>,placed:Box[],siz
  }
 }
 export function outputLayout(screens:Screen[],settings:MapSettings,automatic=false):MapItem[] {
- const items=screens.map((screen,i)=>({...pixelMapDimensions(screen),screen,color:mapColor(screen,i),
-  ...(!automatic && screen.pixelMap?.position || {x:0,y:0,output:0})}));
+ return packItems(screens.flatMap((screen,i)=>screenOutputItems(screen,i,automatic)),settings);
+}
+function packItems(items:MapItem[],settings:MapSettings,preferredOutput?:number):MapItem[] {
  const placed=items.filter(item=>item.output);
  const pending=items.filter(item=>!item.output).sort((a,b)=>b.width*b.height-a.width*a.height);
  const available=Array.from({length:maxMapOutputs},(_,i)=>i+1);
  // Prefer outputs the project already uses before allocating overflow outputs.
  // Projects saved before per-output sizes keep their original ascending order.
  const preferred=settings.outputs?.length?mapOutputs(placed,settings):[];
- const outputs=[...preferred,...available.filter(id=>!preferred.includes(id))];
+ const outputs=[...new Set([...(preferredOutput?[preferredOutput]:[]),...preferred,...available])];
  for(const item of pending){
   let firstEmpty:number|undefined;
   for(const output of outputs){
@@ -84,21 +124,68 @@ export function outputLayout(screens:Screen[],settings:MapSettings,automatic=fal
    Object.assign(item,position,{output});
    break;
   }
-  // Projects allow at most 50 screens. Even an oversized one can be shown
-  // on its own output so the editor can report its native dimensions.
-  if(!item.output && firstEmpty!==undefined)item.output=firstEmpty;
+  // An oversized or overflow piece stays visible for diagnostics and manual placement.
+  if(!item.output)item.output=firstEmpty??outputs[0];
   placed.push(item);
  }
  return items;
+}
+export function withMapPositions(screens:Screen[],items:MapItem[]):Screen[] {
+ const byScreen=new Map<string,MapItem[]>();
+ for(const item of items){
+  const list=byScreen.get(item.screen.id)??[];
+  list.push(item);byScreen.set(item.screen.id,list);
+ }
+ const position=(p:MapItem):MapPosition=>({output:p.output,x:p.x,y:p.y});
+ return screens.map(screen=>{
+  const list=byScreen.get(screen.id);
+  if(!list?.length)return screen;
+  const split=screen.pixelMap?.split;
+  if(split && list[0].part){
+   const positions=list.sort((a,b)=>a.part!.index-b.part!.index).map(position);
+   return {...screen,pixelMap:{...screen.pixelMap,split:{...split,positions}}};
+  }
+  return {...screen,pixelMap:{...screen.pixelMap,position:position(list[0])}};
+ });
+}
+export function changeMapSplit(screens:Screen[],settings:MapSettings,screenId:string,count:1|SplitCount,axis:SplitAxis):Screen[] {
+ const index=screens.findIndex(screen=>screen.id===screenId);
+ if(index<0 || !canSplitScreen(screens[index],count,axis))return screens;
+ const previous=screens[index].pixelMap?.split;
+ if(count===1?!previous:previous?.axis===axis&&previous.count===count)return screens;
+ const current=outputLayout(screens,settings);
+ const frozen=withMapPositions(screens,current);
+ const screen=frozen[index],first=current.find(item=>item.screen.id===screenId)!;
+ const anchor={output:first.output,x:first.x,y:first.y};
+ // Keep the whole screen's original placement so joining works after pieces move to other outputs.
+ const {split:oldSplit,...map}=screen.pixelMap??{};
+ map.position??=anchor;
+ if(count===1){
+  frozen[index]={...screen,pixelMap:map};
+  return frozen;
+ }
+ const newScreen={...screen,pixelMap:{...map,split:{count,axis}}};
+ frozen[index]=newScreen;
+ const others=current.filter(item=>item.screen.id!==screenId);
+ const occupied=others.filter(item=>item.output===anchor.output);
+ const size=outputDimensions(settings,anchor.output);
+ const parts=screenOutputItems(newScreen,index);
+ for(const item of parts){
+  const candidate={...item,x:anchor.x+item.part!.sourceX,y:anchor.y+item.part!.sourceY};
+  if(candidate.x+item.width<=size.width && candidate.y+item.height<=size.height && !occupied.some(other=>overlaps(candidate,other))){
+   Object.assign(item,{x:candidate.x,y:candidate.y,output:anchor.output});
+  }
+ }
+ return withMapPositions(frozen,packItems([...others,...parts],settings,anchor.output));
 }
 export function outputIssues(items:MapItem[],settings:MapSettings) {
  const issues:string[]=[];
  items.forEach((item,i)=>{
   const size=outputDimensions(settings,item.output);
   if(item.x+item.width>size.width || item.y+item.height>size.height)
-   issues.push(`„${item.screen.name}“ netelpa į OUT ${item.output} (${item.width} × ${item.height} px, X ${item.x}, Y ${item.y}).`);
+   issues.push(`„${mapItemName(item)}“ netelpa į OUT ${item.output} (${item.width} × ${item.height} px, X ${item.x}, Y ${item.y}).`);
   for(const other of items.slice(0,i))if(item.output===other.output && overlaps(item,other))
-   issues.push(`OUT ${item.output} persidengia „${other.screen.name}“ ir „${item.screen.name}“.`);
+   issues.push(`OUT ${item.output} persidengia „${mapItemName(other)}“ ir „${mapItemName(item)}“.`);
  });
  return issues;
 }

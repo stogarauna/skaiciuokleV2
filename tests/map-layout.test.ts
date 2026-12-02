@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {defaultMap,findOutputSpace,mapOutputs,outputDimensions,outputLayout,outputIssues,sceneLayout,validMapSettings} from '../src/lib/map-layout.ts';
+import {canSplitScreen,changeMapSplit,defaultMap,findOutputSpace,mapItemKey,mapItemName,mapOutputs,outputDimensions,outputLayout,outputIssues,sceneLayout,validMapSettings,withMapPositions,type SplitAxis,type SplitCount} from '../src/lib/map-layout.ts';
 import {parseProject,type Screen} from '../src/lib/project.ts';
 function wall(name:string,cols:number,rows:number,x:number):Screen{
  return {id:name,name,cols,rows,removed:[],x,y:2,panel:{name:'P2',widthM:.5,heightM:.5,resX:192,resY:192,weightKg:9,power:180}};
@@ -71,4 +71,79 @@ test('per-output dimensions and IDs are validated and free space respects the de
  }
  assert.deepEqual(findOutputSpace({width:640,height:1080},[{x:0,y:0,width:1280,height:1080}],output),{x:1280,y:0});
  assert.equal(findOutputSpace({width:641,height:1080},[{x:0,y:0,width:1280,height:1080}],output),undefined);
+});
+test('strips and quadrants partition every native pixel once, including indivisible dimensions',()=>{
+ const screen=wall('Odd',1,1,0);
+ screen.panel={...screen.panel,resX:11,resY:7};
+ for(const count of [2,3,4] as SplitCount[]){
+  const axes:SplitAxis[]=count===4?['x','y','grid']:['x','y'];
+  for(const axis of axes){
+   const screens=changeMapSplit([screen],defaultMap,screen.id,count,axis);
+   const items=outputLayout(screens,defaultMap);
+   assert.equal(items.length,count);
+   const coverage=new Array(77).fill(0);
+   for(const item of items){
+    const {sourceX,sourceY}=item.part!;
+    for(let y=sourceY;y<sourceY+item.height;y++)for(let x=sourceX;x<sourceX+item.width;x++)coverage[y*11+x]++;
+   }
+   assert.ok(coverage.every(n=>n===1));
+   for(const dim of ['width','height'] as const){
+    const sizes=items.map(p=>p[dim]);
+    assert.ok(Math.max(...sizes)-Math.min(...sizes)<=1);
+   }
+   if(axis==='grid')assert.deepEqual(items.map(p=>[p.part!.sourceX,p.part!.sourceY]),[[0,0],[5,0],[0,3],[5,3]]);
+   assert.deepEqual(outputIssues(items,defaultMap),[]);
+  }
+ }
+});
+test('an oversized wall splits into four independent UHD outputs without changing the project screen or other placements',()=>{
+ const big=wall('Ekranas 3',28,14,5),other=wall('Kitas',1,1,0);
+ other.pixelMap={position:{output:8,x:120,y:195}};
+ big.removed=['1,1'];
+ big.pixelMap={position:{output:2,x:31,y:29},color:'#123abc'};
+ const screens=changeMapSplit([big,other],defaultMap,big.id,4,'grid');
+ assert.equal(screens.length,2);
+ let items=outputLayout(screens,defaultMap);
+ const parts=items.filter(p=>p.screen.id===big.id);
+ assert.equal(new Set(parts.map(mapItemKey)).size,4);
+ assert.equal(new Set(parts.map(p=>p.output)).size,4);
+ assert.deepEqual(parts.map(p=>[p.width,p.height]),Array(4).fill([2688,1344]));
+ assert.equal(mapItemName(parts[2]),'Ekranas 3 · 3/4');
+ assert.deepEqual(outputIssues(items,defaultMap),[]);
+ assert.deepEqual(sceneLayout(screens,defaultMap).items.map(p=>[p.x,p.y,p.width,p.height]),sceneLayout([big,other],defaultMap).items.map(p=>[p.x,p.y,p.width,p.height]));
+ const restored=parseProject(JSON.parse(JSON.stringify({version:1,name:'T',screens:withMapPositions(screens,[...items].reverse().map(p=>
+  p.screen.id===big.id && p.part!.index===2?{...p,output:9,x:72,y:81}:p))}))).screens;
+ items=outputLayout(restored,defaultMap);
+ assert.deepEqual(items.map(p=>[p.output,p.x,p.y]),[...parts.map(p=>p.part!.index===2?[9,72,81]:[p.output,p.x,p.y]),[8,120,195]]);
+ const joined=changeMapSplit(restored,defaultMap,big.id,1,'x');
+ assert.deepEqual(joined[0],big);
+ assert.deepEqual(joined[1],other);
+});
+test('invalid split shapes are rejected and a wall resized below its split count remains usable',()=>{
+ const screen=wall('tiny',1,1,0);
+ screen.panel={...screen.panel,resX:2,resY:2};
+ assert.equal(canSplitScreen(screen,3,'x'),false);
+ assert.equal(canSplitScreen(screen,3,'grid'),false);
+ assert.equal(canSplitScreen(screen,4,'grid'),true);
+ assert.deepEqual(changeMapSplit([screen],defaultMap,screen.id,4,'y'),[screen]);
+ const position={output:1,x:0,y:1};
+ for(const split of [{axis:'z',count:2},{axis:'grid',count:3},{axis:'y',count:5},{axis:'x',count:3,positions:[position]},
+  {axis:'y',count:2,positions:[position,{...position,output:0}]}]){
+  assert.throws(()=>parseProject({version:1,name:'Bad',screens:[{...screen,pixelMap:{split}}]}));
+ }
+ const saved={...screen,pixelMap:{position,split:{count:3 as const,axis:'x' as const}}};
+ const items=outputLayout([saved],defaultMap);
+ assert.equal(items.length,1);
+ assert.deepEqual([items[0].x,items[0].y,items[0].width,items[0].height],[0,1,2,2]);
+ assert.equal(items[0].part,undefined);
+});
+test('when all 50 outputs are full every extra piece keeps a valid address and reports a conflict',()=>{
+ const screens=Array.from({length:13},(_,i)=>({...wall('wall-'+i,4,1,0),pixelMap:{split:{axis:'x' as const,count:4 as const}}}));
+ const settings={...defaultMap,width:192,height:192};
+ const items=outputLayout(screens,settings);
+ assert.equal(items.length,52);
+ assert.equal(new Set(items.map(p=>p.output)).size,50);
+ assert.ok(items.every(p=>p.output>=1&&p.output<=50));
+ assert.ok(outputIssues(items,settings).length>=2);
+ assert.doesNotThrow(()=>parseProject({version:1,name:'52 dalys',screens:withMapPositions(screens,items)}));
 });

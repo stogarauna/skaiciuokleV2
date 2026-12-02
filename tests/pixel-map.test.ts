@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {createPixelMap} from '../src/lib/pixel-map.ts';
+import {createPixelMap,exportMap} from '../src/lib/pixel-map.ts';
 import type {Screen} from '../src/lib/project.ts';
 
 test('pixel mapping preserves the native cabinet grid and encodes the requested format', async t => {
@@ -10,15 +10,18 @@ test('pixel mapping preserves the native cabinet grid and encodes the requested 
   removed: ['0,0', '25,12', '57,17']
  };
  type Rect={x:number;y:number;width:number;height:number};
- const rectangles:(Rect & {color:string;mask:Rect[]|null})[]=[];
- let path:Rect[]=[],mask:Rect[]|null=null;
- const masks:(Rect[]|null)[]=[];
+ const rectangles:(Rect & {color:string;clips:Rect[][]})[]=[];
+ let path:Rect[]=[];
+ let state={dx:0,dy:0,clips:[] as Rect[][]};
+ const stack:(typeof state)[]=[];
+ const rect=(x:number,y:number,width:number,height:number)=>({x:x+state.dx,y:y+state.dy,width,height});
  const ctx = {
   fillStyle: '',
-  fillRect(x:number,y:number,width:number,height:number){rectangles.push({x,y,width,height,color:this.fillStyle,mask});},
-  beginPath(){path=[];},rect(x:number,y:number,width:number,height:number){path.push({x,y,width,height});},
-  clip(){mask=path;},save(){masks.push(mask);},restore(){mask=masks.pop()??null;},
-  translate(){},setLineDash(){},strokeRect(){},moveTo(){},lineTo(){},stroke(){},arc(){},fillText(){},
+  fillRect(x:number,y:number,width:number,height:number){rectangles.push({...rect(x,y,width,height),color:this.fillStyle,clips:state.clips});},
+  beginPath(){path=[];},rect(x:number,y:number,width:number,height:number){path.push(rect(x,y,width,height));},
+  clip(){state.clips=[...state.clips,path];},save(){stack.push({...state});},restore(){state=stack.pop()!;},
+  translate(dx:number,dy:number){state.dx+=dx;state.dy+=dy;},
+  setLineDash(){},strokeRect(){},moveTo(){},lineTo(){},stroke(){},arc(){},fillText(){},
   measureText(text:string) {return {width:text.length * 10};}
  };
  let fallback = false;
@@ -48,7 +51,7 @@ test('pixel mapping preserves the native cabinet grid and encodes the requested 
  ]);
  function colorAt(x:number, y:number) {
   const contains=(r:Rect)=>x>=r.x && x<r.x+r.width && y>=r.y && y<r.y+r.height;
-  return rectangles.findLast(r=>contains(r)&&(!r.mask||r.mask.some(contains)))?.color;
+  return rectangles.findLast(r=>contains(r)&&r.clips.every(clip=>clip.some(contains)))?.color;
  }
  assert.equal(colorAt(9,90),'#000');
  assert.equal(colorAt(116,83),'rgb(0,207,196)');
@@ -68,6 +71,26 @@ test('pixel mapping preserves the native cabinet grid and encodes the requested 
  assert.equal(colorAt(208,30),'rgb(0,207,196)','no grid line through the middle of a wide cabinet');
  assert.equal(colorAt(312,30),'#edf6f6','the next physical cabinet starts here');
  assert.equal(colorAt(324,30),'rgb(0,83,78)');
+
+ // The bottom-right quarter starts halfway through a normal cabinet on both axes.
+ const wall={...mixed,cols:5,rows:3,removed:['4,1'],mixed:{large,anchors:['3,2']}};
+ const offsets=[[12,7],[165,7],[60,80],[156,80]];
+ const sourceX=260,sourceY=156,x=13,y=17;
+ rectangles.length=0;
+ await createPixelMap(wall,'png');
+ const sourceColors=offsets.map(([dx,dy])=>colorAt(sourceX+dx,sourceY+dy));
+ assert.equal(sourceColors[1],'#000','the slice contains a missing cabinet');
+ assert.equal(sourceColors[2],sourceColors[3],'the source has one wide cabinet across the grid line');
+ assert.notEqual(sourceColors[2],'#000');
+ const piece={screen:wall,x,y,output:3,color:'#00cfc4',width:260,height:156,
+  part:{index:3,count:4 as const,sourceX,sourceY}};
+ for(const format of ['png','jpg'] as const){
+  rectangles.length=0;
+  await exportMap([piece],{width:320,height:220,style:'test'},'output','',wall.name,format);
+  assert.deepEqual(offsets.map(([dx,dy])=>colorAt(x+dx,y+dy)),sourceColors);
+  assert.equal(colorAt(x-1,y+80),'#000','source content cannot bleed to the left');
+  assert.equal(colorAt(x+12,y-1),'#000','source content cannot bleed above');
+ }
 
  fallback = true;
  await assert.rejects(createPixelMap(screen, 'jpg'), /pasirinktu formatu/);

@@ -44,12 +44,18 @@ function badge(ctx:CanvasRenderingContext2D,text:string,x:number,y:number,font:n
  ctx.fillText(text,left+w/2,y+h*.52,Math.max(1,w-2*pad));
 }
 function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,scene:boolean) {
- const {screen:s,width:w,height:h,color}=item;
+ const {screen:s,color}=item,part=scene?undefined:item.part;
+ const {width:w,height:h}=part?pixelMapDimensions(s):item;
  const cw=w/s.cols,ch=h/s.rows,unit=Math.min(cw,ch);
  const cabinets=cabinetPositions(s);
  if(!cabinets.length)return;
  const test=style==='test'&&!scene;
  ctx.save();ctx.translate(item.x,item.y);
+ if(part){
+  // Clip the destination before translating the original pattern into place.
+  ctx.beginPath();ctx.rect(0,0,item.width,item.height);ctx.clip();
+  ctx.translate(-part.sourceX,-part.sourceY);
+ }
  // Keep holes black in the output map and transparent in the stage composition.
  ctx.beginPath();
  if(!s.removed.length)ctx.rect(0,0,w,h);
@@ -88,7 +94,7 @@ function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,sce
  const px=pixelMapDimensions(s),res=`${px.width} × ${px.height} px`;
  const size=`${m(s.cols*s.panel.widthM)} × ${m(s.rows*s.panel.heightM)} m`;
  const grid=s.mixed?`${s.cols} × ${s.rows} lang.`:`${s.cols} × ${s.rows} panelių`;
- const xy=`X ${item.x}   Y ${item.y}`;
+ const xy=part?'X 0   Y 0':`X ${item.x}   Y ${item.y}`;
  const title=s.name.trim()||'Ekranas';
  if(test){
   const font=Math.min(aw*.12,ah*.105,Math.max(14,Math.min(w,h)*.07));
@@ -111,7 +117,7 @@ function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,sce
    ctx.font=`bold ${font}px ${ui}`;ctx.fillStyle='#fff';ctx.fillText(title,tx,y+cardH*.30,tw);
    write(size,.60,font*.62,mono,color);write(res,.83,font*.43,mono,'#d7e3ed');
   }else{
-   write('OUT '+item.output,.13,font*.32,mono,color);
+   write(part?'ŠALTINIS':'OUT '+item.output,.13,font*.32,mono,color);
    ctx.font=`bold ${font}px ${ui}`;ctx.fillStyle='#fff';ctx.fillText(title,tx,y+cardH*.34,tw);
    write(res,.54,font*.62,ui,'#f3f7fa');
    ctx.fillStyle='#38505c';ctx.fillRect(x+pad,y+cardH*.65,tw,Math.max(.5,font*.018));
