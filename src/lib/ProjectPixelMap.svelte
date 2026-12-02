@@ -1,4 +1,5 @@
 <script lang="ts">
+ import ProjectNameField from './ProjectNameField.svelte';
  import type {Project,Screen} from './project.ts';
  import {
   canSplitScreen,changeMapSplit,defaultMap,findOutputSpace,mapItemKey,mapItemName,mapOutputs,maxMapOutputs,
@@ -9,7 +10,7 @@
  export let project:Project;
  export let selected:string;
  export let onselect:(id:string)=>void;
- export let onchange:(next:Project)=>void;
+ export let onchange:(next:Project,record?:boolean)=>void;
  export let download:(blob:Blob,name:string)=>void;
  let view:MapView='output',busy=false,error='';
  const presets=[[1920,1080],[2560,1440],[3840,2160],[4096,2160]];
@@ -206,7 +207,8 @@
   busy=true;error='';
   try{
    const suffix=view==='output'?'OUT-'+page:'scenine-kompozicija';
-   const file=await exportMap(items,frameSize,view,project.name,project.name+'-'+suffix,format);
+   const basename=(project.name.trim().slice(0,100)||'LED projektas')+'-'+suffix;
+   const file=await exportMap(items,frameSize,view,project.name,basename,format);
    download(file.blob,file.filename);
   }catch(e){error=e instanceof Error?e.message:'Nepavyko eksportuoti vaizdo.';}
   finally{busy=false;}
@@ -236,6 +238,9 @@
   </div>
  {/if}
  <div class="settings">
+  {#if view==='scene'}
+   <ProjectNameField name={project.name} onrename={(name,first)=>onchange({...project,name},first)}/>
+  {/if}
   <label>{view==='output'?'OUT '+page+' raiška':'Kompozicijos drobė'}<select aria-label={view==='output'?'OUT '+page+' raiška':'Kompozicijos drobė'} value={frameSize.width+'x'+frameSize.height} on:change={e=>{const [w,h]=e.currentTarget.value.split('x').map(Number);resizeFrame(w,h);}}>
    {#each presets as preset}<option value={preset.join('x')}>{preset.join(' × ')}</option>{/each}
    {#if !presets.some(p=>p[0]===frameSize.width&&p[1]===frameSize.height)}

@@ -1,5 +1,6 @@
 import type {Screen} from './project.ts';
 import {cabinetPositions} from './mixed-panels.ts';
+import {drawVideoProjektaiLogo,videoProjektaiLogoAspect} from './videoprojektai-logo.ts';
 import {defaultMap,mapColor,pixelMapDimensions,sceneExportScale,type Box,type MapItem,type MapSettings,type MapStyle} from './map-layout.ts';
 
 export {pixelMapDimensions};
@@ -162,12 +163,40 @@ function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,sce
  ctx.restore();
 }
 
+function drawSceneHeader(ctx:CanvasRenderingContext2D,size:MapSettings,name:string) {
+ const {width:w,height:h}=size,unit=Math.min(w/16,h/9),margin=w*.05;
+ const logoWidth=Math.min(w*.17,h*.31),logoX=w-margin-logoWidth;
+ const titleWidth=logoX-unit*.36-margin;
+ drawVideoProjektaiLogo(ctx,logoX,h*.106-logoWidth/videoProjektaiLogoAspect/2,logoWidth);
+ ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillStyle='#a4b7c1';
+ ctx.font=`${unit*.16}px ${mono}`;ctx.fillText('LED STUDIJA   /   SCENINĖ KOMPOZICIJA',margin,h*.062,titleWidth);
+ const title=name.trim().replace(/\s+/g,' ')||'LED projektas';
+ const font=unit*.46;
+ ctx.fillStyle='#f3f7fa';ctx.font=`bold ${font}px ${ui}`;
+ const measured=ctx.measureText(title).width;
+ if(measured<=titleWidth*1.12){
+  ctx.font=`bold ${font*Math.min(1,titleWidth/measured)}px ${ui}`;
+  ctx.fillText(title,margin,h*.135,titleWidth);
+  return;
+ }
+ // Give long project names two lines inside the left portion of the header.
+ const letters=Array.from(title),middle=Math.ceil(letters.length/2);
+ let cut=middle;
+ for(let i=0;i<middle/2;i++){
+  if(letters[middle+i]===' '){cut=middle+i;break;}
+  if(letters[middle-i]===' '){cut=middle-i;break;}
+ }
+ const lines=[letters.slice(0,cut).join('').trimEnd(),letters.slice(cut).join('').trimStart()];
+ const widest=Math.max(...lines.map(line=>ctx.measureText(line).width));
+ const fittedFont=Math.min(font*.76,font*titleWidth/widest);
+ ctx.font=`bold ${fittedFont}px ${ui}`;
+ lines.forEach((line,i)=>ctx.fillText(line,margin,h*.139+(i-.5)*fittedFont*1.15,titleWidth));
+}
+
 function drawSceneFrame(ctx:CanvasRenderingContext2D,items:MapItem[],size:MapSettings,name:string){
  if(!items.length)return;
- const {width:w,height:h}=size,unit=Math.min(w/16,h/9),margin=w*.05;
- ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillStyle='#a4b7c1';
- ctx.font=`${unit*.16}px ${mono}`;ctx.fillText('LED STUDIJA   /   SCENINĖ KOMPOZICIJA',margin,h*.062,w*.9);
- ctx.fillStyle='#f3f7fa';ctx.font=`bold ${unit*.46}px ${ui}`;ctx.fillText(name.trim()||'LED projektas',margin,h*.135,w*.9);
+ drawSceneHeader(ctx,size,name);
+ const {width:w,height:h}=size,unit=Math.min(w/16,h/9);
  const bottom=Math.max(...items.map(p=>p.y+p.height)),sorted=[...items].sort((a,b)=>a.x-b.x);
  const left=sorted[0].x,right=Math.max(...sorted.map(p=>p.x+p.width));
  const scale=sorted[0].width/(sorted[0].screen.cols*sorted[0].screen.panel.widthM);

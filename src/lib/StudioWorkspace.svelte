@@ -1,5 +1,6 @@
 <script lang="ts">
  import ProjectPixelMap from '$lib/ProjectPixelMap.svelte';
+ import ProjectNameField from '$lib/ProjectNameField.svelte';
  import {mapColor} from '$lib/map-layout';
  import {stageboxPlan} from '$lib/stagebox';
  import PanelSpecs from '$lib/PanelSpecs.svelte';
@@ -113,6 +114,10 @@
  function focusModal(node:HTMLElement){const previous=document.activeElement as HTMLElement;const get=()=>Array.from(node.querySelectorAll<HTMLElement>('button,input,select,[tabindex="0"]')).filter(e=>!e.hasAttribute('disabled'));get()[0]?.focus();const handler=(e:KeyboardEvent)=>{if(e.key==='Escape'){showCatalog=false;}if(e.key==='Tab'){const items=get();const first=items[0],last=items.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}};node.addEventListener('keydown',handler);return {destroy(){node.removeEventListener('keydown',handler);previous?.focus();}};}
  function persist(p:Project){if(p===failedRestore)return;try{localStorage.setItem('led-studija-project-v1',JSON.stringify(p));saveState='Išsaugota šiame įrenginyje';}catch{saveState='Nepavyko išsaugoti';}}
  function checkpoint(){undoStack=[...undoStack.slice(-39),JSON.stringify(project)];redoStack=[];}
+ function changeProject(next:Project,record=true){
+  if(record)checkpoint();
+  project=next;
+ }
  function updateBeta(changes:Partial<Pick<Project,'fohDiagram'|'transport'|'bridle'>>){
   if(!('bridle' in changes))checkpoint();
   project={...project,...changes};
@@ -253,7 +258,9 @@
    await tick();
    const snapshot=structuredClone(project.equipmentWeights?{...project,equipmentWeights}:project);
    const file=await projectPackage(snapshot);
-   download(file,file.type==='application/zip'?'LED-projektas.zip':'LED-projektas.json');
+   const stem=snapshot.name.trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g,'-').slice(0,90).replace(/[. ]+$/,'')||'LED-projektas';
+   const safeStem=/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem)?'_'+stem:stem;
+   download(file,safeStem+(file.type==='application/zip'?'.zip':'.json'));
   }catch(e){message=e instanceof Error?e.message:'Nepavyko išsaugoti projekto.';}
   finally{fileBusy=false;}
  }
@@ -342,7 +349,7 @@
 <div class="app-shell">
  <header class="topbar">
   <a href="/" class="brand"><span class="brand-mark">▦</span><span>LED<span class="brand-light">STUDIJA</span><small>EKRANŲ PLANAVIMAS</small></span></a>
-  <div class="project-title"><input aria-label="Projekto pavadinimas" value={project.name} on:change={e=>{checkpoint();project={...project,name:e.currentTarget.value};}} /><span><i></i> {drawingBusy?'Ruošiami brėžiniai…':saveState||'2D darbo aplinka'}</span></div>
+  <div class="project-title"><ProjectNameField name={project.name} onrename={(name,first)=>changeProject({...project,name},first)}/><span><i></i> {drawingBusy?'Ruošiami brėžiniai…':saveState||'2D darbo aplinka'}</span></div>
   <div class="header-actions"><label class="button secondary">↥ <span>Atidaryti</span><input class="file-input" type="file" accept=".zip,.json,application/zip,application/json" on:change={importJSON} /></label><button class="secondary" disabled={fileBusy||drawingBusy||opening} on:click={exportJSON}>↓ <span>{fileBusy?'Išsaugoma…':'Išsaugoti'}</span></button><button class="primary" on:click={exportPDF} disabled={pdfBusy||!project.screens.length}>↓ <span>{pdfBusy?'Ruošiamas PDF…':'Suvestinė'}</span></button>{#if data.user.role==='admin'}<a href="/admin" class="button secondary">Administravimas</a>{/if}<form method="POST" action="/logout"><button class="secondary" title={data.user.username}>Atsijungti</button></form></div>
  </header>
  <div class="workspace" class:beta-workspace={!!betaTitle}>
@@ -413,7 +420,7 @@
    {#if betaTitle}
     <slot {project} {updateBeta} {download} {undo} {redo} canUndo={undoStack.length>0} canRedo={redoStack.length>0}/>
    {:else if mode==='pixelMap'}
-    <ProjectPixelMap {project} selected={screen?.id??''} onselect={id=>selected=id} onchange={next=>{checkpoint();project=next;}} {download}/>
+    <ProjectPixelMap {project} selected={screen?.id??''} onselect={id=>selected=id} onchange={changeProject} {download}/>
    {:else if !screen}
     <div class="canvas-frame empty-project">
      <p>Projekte nėra ekranų.</p>
