@@ -412,6 +412,8 @@
    {#if mode!=='importPlan'}
    {#if betaTitle}
     <slot {project} {updateBeta} {download} {undo} {redo} canUndo={undoStack.length>0} canRedo={redoStack.length>0}/>
+   {:else if mode==='pixelMap'}
+    <ProjectPixelMap {project} selected={screen?.id??''} onselect={id=>selected=id} onchange={next=>{checkpoint();project=next;}} {download}/>
    {:else if !screen}
     <div class="canvas-frame empty-project">
      <p>Projekte nėra ekranų.</p>
@@ -434,8 +436,6 @@
       {/if}
      {/key}
     </div>
-   {:else if mode==='pixelMap'}
-    <ProjectPixelMap {project} selected={screen.id} onselect={id=>selected=id} onchange={next=>{checkpoint();project=next;}} {download}/>
    {:else if mode==='geometry'}
     {#key screen.id}<Geometry {screen} screens={project.screens} projectName={project.name} overview={sectionOverview('geometry',sectionViews,baseView)} ontoggle={()=>toggleSection('geometry')} {catalog} onchange={angle=>update({curvature:{angleDeg:angle}})} />{/key}
    {:else if mode==='mounting'}
@@ -445,6 +445,9 @@
     <div class="canvas-toolbar"><div class="tool-group"><button title="Pasirinkti ir perkelti ekraną" aria-label="Pasirinkti" class:tool-active={tool==='select'} on:click={()=>tool='select'}>↖</button><button title="Įjungti arba išjungti paneles" aria-label="Redaguoti paneles" class:tool-active={tool==='edit'} on:click={()=>tool='edit'}>▧</button>
      {#if screen.mixed}<button class="size-tool" class:tool-active={tool==='size'} aria-label="Keisti panelių plotį" aria-pressed={tool==='size'} on:click={()=>tool='size'}>Panelių plotis</button>{/if}
      <span class="tool-separator"></span><button title="Atšaukti" aria-label="Atšaukti" disabled={!undoStack.length} on:click={undo}>↶</button><button title="Pakartoti" aria-label="Pakartoti" disabled={!redoStack.length} on:click={redo}>↷</button></div><div class="canvas-exports">
+     {#if mode==='project'}
+      <button class="export-image" type="button" on:click={()=>mode='pixelMap'}>Dėlioti ekranus į OUT</button>
+     {/if}
      {#if mode==='project'&&(project.drawings?.front||project.drawings?.plan)}
       <button class="export-image" type="button" disabled={layoutBusy||!!drag} on:click={arrangeProject}>Išdėstyti pagal brėžinį</button>
      {/if}

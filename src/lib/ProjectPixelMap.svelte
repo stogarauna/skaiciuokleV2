@@ -1,6 +1,6 @@
 <script lang="ts">
  import type {Project,Screen} from './project.ts';
- import {defaultMap,outputLayout,outputIssues,sceneLayout,validMapSize,type MapItem,type MapSettings,type MapPosition} from './map-layout.ts';
+ import {defaultMap,outputLayout,outputIssues,sceneLayout,validMapSize,maxMapOutputs,mapOutputs,outputDimensions,findOutputSpace,type MapOutput,type MapItem,type MapSettings,type MapPosition} from './map-layout.ts';
  import {paintMap,exportMap,type MapView,type PixelMapFormat} from './pixel-map.ts';
  export let project:Project;
  export let selected:string;
@@ -8,18 +8,26 @@
  export let onchange:(next:Project)=>void;
  export let download:(blob:Blob,name:string)=>void;
  let view:MapView='output',busy=false,error='';
+ const presets=[[1920,1080],[2560,1440],[3840,2160],[4096,2160]];
+ let activeId:number|null=null;
+ let draggedScreen='',overCanvas=false;
  let canvas:HTMLCanvasElement,frame:HTMLDivElement;
  let drag:{id:string;pointer:number;sx:number;sy:number;dx:number;dy:number;items:MapItem[];scale:number;snapshot:Project}|null=null;
  $: settings=project.pixelMap??defaultMap;
  $: packed=outputLayout(project.screens,settings);
  $: picked=packed.find(p=>p.screen.id===selected)??packed[0];
- $: page=picked?.output??1;
- $: pages=[...new Set(packed.map(p=>p.output))].sort((a,b)=>a-b);
+ $: pages=mapOutputs(packed,settings);
+ $: page=activeId!==null&&pages.includes(activeId)?activeId:(picked?.output??pages[0]);
+ $: frameSize=view==='output'?outputDimensions(settings,page):settings;
+ $: outputs=pages.map(id=>{
+  const {width,height}=outputDimensions(settings,id);
+  return {id,width,height};
+ });
  $: scene=sceneLayout(project.screens,settings);
  $: items=view==='scene'?scene.items:packed.filter(p=>p.output===page);
  $: visible=drag&&drag.snapshot===project?drag.items.map(p=>p.screen.id===drag?.id?{...p,x:p.x+drag.dx,y:p.y+drag.dy}:p):items;
  $: issues=view==='output'?outputIssues(visible,settings):[];
- $: if(canvas)preview(canvas,visible,settings,view,project.name);
+ $: if(canvas)preview(canvas,visible,frameSize,view,project.name);
  function preview(el:HTMLCanvasElement,entries:MapItem[],size:MapSettings,mode:MapView,name:string){
   const k=Math.min(1,1800/size.width,1250/size.height);
   el.width=Math.max(1,Math.round(size.width*k));el.height=Math.max(1,Math.round(size.height*k));
@@ -29,29 +37,114 @@
  function editSettings(patch:Partial<MapSettings>){
   error='';drag=null;onchange({...project,pixelMap:{...settings,...patch}});
  }
+ function selectPage(id:number){
+  activeId=id;drag=null;error='';
+  const first=packed.find(p=>p.output===id);
+  if(first && picked?.output!==id)onselect(first.screen.id);
+ }
+ // Commit all current positions together so editing an OUT cannot repack another one.
+ function saveOutputs(definitions:MapOutput[],positions=packed,base=settings){
+  const byScreen=new Map(positions.map(p=>[p.screen.id,p]));
+  const screens=project.screens.map(s=>{
+   const p=byScreen.get(s.id)!;
+   return {...s,pixelMap:{...s.pixelMap,position:{output:p.output,x:p.x,y:p.y}}};
+  });
+  drag=null;error='';
+  onchange({...project,screens,pixelMap:{...base,outputs:definitions}});
+ }
+ function addOutput(){
+  const id=Array.from({length:maxMapOutputs},(_,i)=>i+1).find(n=>!pages.includes(n));
+  if(!id)return;
+  const {width,height}=outputDimensions(settings,page);
+  saveOutputs([...outputs,{id,width,height}]);
+  activeId=id;
+ }
+ function removeEmptyOutput(){
+  if(pages.length<=1||packed.some(p=>p.output===page))return;
+  const remaining=outputs.filter(o=>o.id!==page);
+  saveOutputs(remaining);
+  selectPage(remaining[0].id);
+ }
+ function resizeFrame(width:number,height:number){
+  if(view==='output')saveOutputs(outputs.map(o=>o.id===page?{...o,width,height}:o));
+  else saveOutputs(outputs,packed,{...settings,width,height});
+ }
  function dimension(key:'width'|'height',input:HTMLInputElement){
-  const next={...settings,[key]:input.valueAsNumber};
-  if(!validMapSize(next.width,next.height)){input.value=String(settings[key]);error='Išvesties matmuo turi būti 1–16 384 px, bendras plotas – iki 64 Mpix.';return;}
-  editSettings(next);
+  const next={...frameSize,[key]:input.valueAsNumber};
+  if(!validMapSize(next.width,next.height)){input.value=String(frameSize[key]);error='Matmuo turi būti 1–16 384 px, bendras plotas – iki 64 Mpix.';return;}
+  resizeFrame(next.width,next.height);
  }
  function editScreens(fn:(s:Screen)=>Screen){
   error='';onchange({...project,screens:project.screens.map(fn)});
  }
  function placeOutput(id:string,patch:Partial<MapPosition>){
-  const byId=new Map(packed.map(p=>[p.screen.id,p]));
-  editScreens(s=>{
-   const p=byId.get(s.id)!;
-   return {...s,pixelMap:{...s.pixelMap,position:{output:p.output,x:p.x,y:p.y,...(s.id===id?patch:{})}}};
-  });
+  saveOutputs(outputs,packed.map(p=>p.screen.id===id?{...p,...patch}:p));
  }
- function autoArrange(){
-  editScreens(s=>({...s,pixelMap:s.pixelMap?.color?{color:s.pixelMap.color}:undefined}));
+ function moveToPage(id:string,out:number,at?:{x:number;y:number}){
+  const screen=packed.find(p=>p.screen.id===id);
+  if(!screen)return;
+  const size=outputDimensions(settings,out);
+  const occupied=packed.filter(p=>p.output===out&&p.screen.id!==id);
+  const pos=at??findOutputSpace(screen,occupied,size)??{x:0,y:0};
+  placeOutput(id,{output:out,...pos});
+  activeId=out;onselect(id);
+ }
+ function autoArrangePage(){
+  const order=items.slice().sort((a,b)=>b.width*b.height-a.width*a.height);
+  const placed:MapItem[]=[];
+  for(const item of order){
+   const pos=findOutputSpace(item,placed,frameSize);
+   if(!pos){error='Automatiškai sutalpinti šių ekranų nepavyko. Galite juos išdėstyti ranka arba perkelti į kitą OUT.';return;}
+   placed.push({...item,...pos});
+  }
+  saveOutputs(outputs,[...packed.filter(p=>p.output!==page),...placed]);
+ }
+ function autoArrangeProject(){
+  const positions=outputLayout(project.screens,settings,true);
+  const nextIds=mapOutputs(positions,settings);
+  const definitions=nextIds.map(id=>{
+   const {width,height}=outputDimensions(settings,id);
+   return {id,width,height};
+  });
+  saveOutputs(definitions,positions);
+ }
+ function startTrayDrag(e:DragEvent,id:string){
+  if(!e.dataTransfer)return;
+  draggedScreen=id;
+  e.dataTransfer.effectAllowed='move';
+  e.dataTransfer.setData('text/plain',id);
+ }
+ function acceptScreenDrag(e:DragEvent){
+  if(!draggedScreen||view!=='output')return;
+  e.preventDefault();
+  if(e.dataTransfer)e.dataTransfer.dropEffect='move';
+ }
+ function dropOnTab(e:DragEvent,out:number){
+  if(!draggedScreen)return;
+  e.preventDefault();
+  const id=draggedScreen;
+  draggedScreen='';overCanvas=false;
+  if(packed.find(p=>p.screen.id===id)?.output===out){selectPage(out);onselect(id);return;}
+  moveToPage(id,out);
+ }
+ function dropScreen(e:DragEvent){
+  if(!draggedScreen||view!=='output')return;
+  e.preventDefault();
+  const p=packed.find(p=>p.screen.id===draggedScreen),rect=frame.getBoundingClientRect();
+  draggedScreen='';overCanvas=false;
+  if(!p||!rect.width||!rect.height)return;
+  const x=(e.clientX-rect.left)*frameSize.width/rect.width-p.width/2;
+  const y=(e.clientY-rect.top)*frameSize.height/rect.height-p.height/2;
+  moveToPage(p.screen.id,page,{
+   x:Math.round(Math.max(0,Math.min(frameSize.width-p.width,x))),
+   y:Math.round(Math.max(0,Math.min(frameSize.height-p.height,y)))
+  });
  }
  function placeScene(id:string,x:number,y:number){
   editScreens(s=>s.id===id?{...s,x:Math.round(x*1000)/1000,y:Math.round(y*1000)/1000}:s);
  }
  function coordinate(key:'x'|'y',input:HTMLInputElement){
-  if(!picked)return;
+  if(!picked || (view==='output' && picked.output!==page))return;
   const n=input.valueAsNumber,source=view==='output'?picked:picked.screen;
   const valid=view==='output'?Number.isInteger(n)&&n>=0&&n<=16384:Number.isFinite(n)&&Math.abs(n)<=1000;
   if(!valid){input.value=String(source[key]);error=view==='output'?'Įveskite sveiką koordinatę nuo 0 iki 16 384 px.':'Įveskite koordinatę nuo −1 000 iki 1 000 m.';return;}
@@ -61,6 +154,7 @@
  }
  function start(e:PointerEvent,p:MapItem){
   if(e.button!==0||drag)return;
+  if(view==='output')activeId=page;
   onselect(p.screen.id);
   drag={id:p.screen.id,pointer:e.pointerId,sx:e.clientX,sy:e.clientY,dx:0,dy:0,items,scale:scene.scale,snapshot:project};
   frame.setPointerCapture(e.pointerId);
@@ -69,10 +163,10 @@
   if(!drag||e.pointerId!==drag.pointer)return;
   if(project!==drag.snapshot){drag=null;return;}
   const rect=frame.getBoundingClientRect(),p=drag.items.find(p=>p.screen.id===drag!.id)!;
-  let dx=(e.clientX-drag.sx)*settings.width/rect.width,dy=(e.clientY-drag.sy)*settings.height/rect.height;
+  let dx=(e.clientX-drag.sx)*frameSize.width/rect.width,dy=(e.clientY-drag.sy)*frameSize.height/rect.height;
   if(view==='output'){
-   dx=Math.round(Math.max(-p.x,Math.min(dx,Math.max(0,settings.width-p.width)-p.x)));
-   dy=Math.round(Math.max(-p.y,Math.min(dy,Math.max(0,settings.height-p.height)-p.y)));
+   dx=Math.round(Math.max(-p.x,Math.min(dx,Math.max(0,frameSize.width-p.width)-p.x)));
+   dy=Math.round(Math.max(-p.y,Math.min(dy,Math.max(0,frameSize.height-p.height)-p.y)));
   }
   drag={...drag,dx,dy};
  }
@@ -89,7 +183,7 @@
   busy=true;error='';
   try{
    const suffix=view==='output'?'OUT-'+page:'scenine-kompozicija';
-   const file=await exportMap(items,settings,view,project.name,project.name+'-'+suffix,format);
+   const file=await exportMap(items,frameSize,view,project.name,project.name+'-'+suffix,format);
    download(file.blob,file.filename);
   }catch(e){error=e instanceof Error?e.message:'Nepavyko eksportuoti vaizdo.';}
   finally{busy=false;}
@@ -103,55 +197,78 @@
    <button class:active={view==='scene'} aria-pressed={view==='scene'} on:click={()=>{view='scene';error='';drag=null;}}>Sceninė kompozicija</button>
   </div>
   <div class="exports">
-   <button disabled={busy||!!issues.length||!!drag} on:click={()=>save('png')}>Atsisiųsti PNG</button>
-   <button disabled={busy||!!issues.length||!!drag} on:click={()=>save('jpg')}>Atsisiųsti JPG</button>
+   <button disabled={busy||!!issues.length||!!drag||!items.length} on:click={()=>save('png')}>Atsisiųsti PNG</button>
+   <button disabled={busy||!!issues.length||!!drag||!items.length} on:click={()=>save('jpg')}>Atsisiųsti JPG</button>
   </div>
  </div>
- <div class="settings">
-  <label>Eksporto raiška<select aria-label="Eksporto raiška" value={settings.width+'x'+settings.height} on:change={e=>{const [width,height]=e.currentTarget.value.split('x').map(Number);editSettings({width,height});}}>
-   {#each [[1920,1080],[3840,2160],[4096,2160]] as preset}
-    <option value={preset.join('x')}>{preset.join(' × ')}</option>
+ {#if view==='output'}
+  <div class="pages" role="group" aria-label="Išvestys">
+   {#each outputs as out (out.id)}
+    <button class="page" class:active={out.id===page} aria-pressed={out.id===page} aria-label={'OUT '+out.id}
+     on:click={()=>selectPage(out.id)} on:dragover={acceptScreenDrag} on:drop={e=>dropOnTab(e,out.id)}>
+     <strong>OUT {out.id}</strong><small>{out.width} × {out.height} px</small>
+    </button>
    {/each}
-   {#if !['1920x1080','3840x2160','4096x2160'].includes(settings.width+'x'+settings.height)}
-    <option value={settings.width+'x'+settings.height}>Pasirinktinė</option>
+   <button class="add" disabled={pages.length>=maxMapOutputs} on:click={addOutput}>＋ Pridėti OUT</button>
+  </div>
+ {/if}
+ <div class="settings">
+  <label>{view==='output'?'OUT '+page+' raiška':'Kompozicijos raiška'}<select aria-label={view==='output'?'OUT '+page+' raiška':'Kompozicijos raiška'} value={frameSize.width+'x'+frameSize.height} on:change={e=>{const [w,h]=e.currentTarget.value.split('x').map(Number);resizeFrame(w,h);}}>
+   {#each presets as preset}<option value={preset.join('x')}>{preset.join(' × ')}</option>{/each}
+   {#if !presets.some(p=>p[0]===frameSize.width&&p[1]===frameSize.height)}
+    <option value={frameSize.width+'x'+frameSize.height}>Pasirinktinė</option>
    {/if}
   </select></label>
-  <label>Plotis, px<input type="number" min="1" max="16384" value={settings.width} on:change={e=>dimension('width',e.currentTarget)}/></label>
+  <label>Plotis, px<input type="number" min="1" max="16384" value={frameSize.width} on:change={e=>dimension('width',e.currentTarget)}/></label>
   <span class="times" aria-hidden="true">×</span>
-  <label>Aukštis, px<input type="number" min="1" max="16384" value={settings.height} on:change={e=>dimension('height',e.currentTarget)}/></label>
+  <label>Aukštis, px<input type="number" min="1" max="16384" value={frameSize.height} on:change={e=>dimension('height',e.currentTarget)}/></label>
   {#if view==='output'}
    <label>Raštas<select value={settings.style} on:change={e=>editSettings({style:e.currentTarget.value==='technical'?'technical':'test'})}>
     <option value="test">Testinis raštas</option><option value="technical">Techninis tinklelis</option>
    </select></label>
-   <button class="arrange" on:click={autoArrange}>Automatiškai išdėstyti</button>
+   {#if !items.length&&pages.length>1}<button on:click={removeEmptyOutput}>Pašalinti tuščią OUT</button>{/if}
   {/if}
  </div>
- {#if view==='output' && pages.length>1}
-  <div class="pages" role="group" aria-label="Išvestys">{#each pages as out}
-   <button class:active={out===page} aria-pressed={out===page} on:click={()=>onselect(packed.find(p=>p.output===out)!.screen.id)}>OUT {out}</button>
-  {/each}</div>
+ {#if view==='output'}
+  <section class="tray" aria-label="Projekto ekranai išvestims">
+   <div class="tray-heading"><h2>Projekto ekranai</h2><small>{packed.length?'Tempk ekraną į pasirinktą OUT arba spustelėk ekrano kortelę.':'Pasirink „Pridėti ekraną“ projekto šoninėje juostoje.'}</small></div>
+   <div class="screen-list">
+    {#each packed as p (p.screen.id)}
+     <button draggable="true" aria-pressed={p.screen.id===picked?.screen.id} class:picked={p.screen.id===picked?.screen.id}
+      style={'--screen-color:'+p.color} on:dragstart={e=>startTrayDrag(e,p.screen.id)} on:dragend={()=>{draggedScreen='';overCanvas=false;}}
+      on:click={()=>{activeId=page;onselect(p.screen.id);}}>
+      <strong>{p.screen.name}</strong><small>{p.width} × {p.height} px · OUT {p.output}</small>
+     </button>
+    {/each}
+   </div>
+   {#if picked&&picked.output!==page}<button class="assign" on:click={()=>moveToPage(picked.screen.id,page)}>Perkelti „{picked.screen.name}“ į OUT {page}</button>{/if}
+  </section>
  {/if}
  <div class="preview">
-  <div class="art" bind:this={frame} style={`--aspect:${settings.width}/${settings.height};width:min(100%, ${68*settings.width/settings.height}vh)`}
-   role="group" aria-label="Ekranų išdėstymas" on:pointermove={move} on:pointerup={finish} on:pointercancel={finish} on:lostpointercapture={finish}>
+  <div class="art" class:drop-target={overCanvas} bind:this={frame} style={`--aspect:${frameSize.width}/${frameSize.height};width:min(100%, ${68*frameSize.width/frameSize.height}vh)`}
+   role="group" aria-label="Ekranų išdėstymas" on:dragover={e=>{acceptScreenDrag(e);overCanvas=e.defaultPrevented;}} on:dragleave={e=>{if(!(e.relatedTarget instanceof Node)||!frame.contains(e.relatedTarget))overCanvas=false;}} on:drop={dropScreen} on:pointermove={move} on:pointerup={finish} on:pointercancel={finish} on:lostpointercapture={finish}>
    <canvas bind:this={canvas} aria-label={view==='output'?'Išvesties pikselių žemėlapis':'Sceninė kompozicija'}></canvas>
+   {#if view==='output'&&!items.length}<div class="empty">Tuščias OUT {page}</div>{/if}
    {#each visible as p (p.screen.id)}
     <button class="hit" class:current={p.screen.id===picked?.screen.id}
-     style={`left:${100*p.x/settings.width}%;top:${100*p.y/settings.height}%;width:${100*p.width/settings.width}%;height:${100*p.height/settings.height}%`}
+     style={`left:${100*p.x/frameSize.width}%;top:${100*p.y/frameSize.height}%;width:${100*p.width/frameSize.width}%;height:${100*p.height/frameSize.height}%`}
      aria-label={'Pasirinkti ekraną '+p.screen.name} on:pointerdown={e=>start(e,p)} on:click={()=>onselect(p.screen.id)}></button>
    {/each}
   </div>
  </div>
- <p class="caption"><strong>{view==='output'?'OUT '+page:'Scena'}</strong>{settings.width} × {settings.height} px <span>{view==='output'?'1:1 pikselių išdėstymas':'Vienodas fizinis mastelis'}</span></p>
- {#if picked}
+ <p class="caption"><strong>{view==='output'?'OUT '+page:'Scena'}</strong>{frameSize.width} × {frameSize.height} px <span>{view==='output'?'1:1 pikselių išdėstymas':'Vienodas fizinis mastelis'}</span></p>
+ {#if view==='output'}
+  <div class="tools"><button disabled={!items.length} on:click={autoArrangePage}>Išdėstyti OUT {page}</button><button on:click={autoArrangeProject}>Išdėstyti visą projektą</button></div>
+ {/if}
+ {#if picked && (view==='scene'||picked.output===page)}
   <div class="selection">
-   <label>Ekranas<select value={picked.screen.id} on:change={e=>onselect(e.currentTarget.value)}>
+   {#if view==='output'}<strong class="current-name">{picked.screen.name}</strong>
+   {:else}<label>Ekranas<select value={picked.screen.id} on:change={e=>onselect(e.currentTarget.value)}>
     {#each project.screens as s}<option value={s.id}>{s.name}</option>{/each}
-   </select></label>
+   </select></label>{/if}
    <label>Spalva<input type="color" value={picked.color} on:change={e=>{const color=e.currentTarget.value;editScreens(s=>s.id===picked.screen.id?{...s,pixelMap:{...s.pixelMap,color}}:s);}}/></label>
-   {#if view==='output'}<label>Išvestis<select value={page} on:change={e=>placeOutput(picked.screen.id,{output:+e.currentTarget.value,x:0,y:0})}>
+   {#if view==='output'}<label>Išvestis<select value={page} on:change={e=>moveToPage(picked.screen.id,+e.currentTarget.value)}>
     {#each pages as out}<option value={out}>OUT {out}</option>{/each}
-    {#if pages.length<50}{@const free=Array.from({length:50},(_,i)=>i+1).find(n=>!pages.includes(n))}<option value={free}>Nauja · OUT {free}</option>{/if}
    </select></label>{/if}
    {#each ['x','y'] as key}
     {@const axis=key as 'x'|'y'}
@@ -180,4 +297,8 @@
  .caption{margin:0;padding:8px 14px;font: .82rem monospace;color:#b1c2ce;background:#101922}.caption strong{color:#8ce5cd}.caption span{margin-left:auto}
  .selection label:first-child{min-width:120px;max-width:100%}.selection label:first-child select{max-width:220px}
  .problem{margin:8px 14px 14px;padding:8px 12px;color:#ffcf99;background:#3a2a19;border-radius:5px}.problem p{margin:4px 0}
+ .pages{padding-bottom:4px;gap:8px}.mapper .page{display:grid;gap:3px;text-align:left;padding:8px 14px;min-width:124px}.page small,.screen-list small{font: .75rem monospace;color:#b2c6d0}.mapper .page.active{box-shadow:inset 0 -2px #83e3cf}
+ .mapper .add{border-style:dashed}.tray{padding:10px 14px 14px;border-top:1px solid var(--line,#354352)}.tray-heading{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:8px}.tray-heading h2{font-size:.95rem;margin:0}.tray-heading small{color:#b5c7d1;font-size:.82rem}
+ .screen-list{display:flex;gap:7px;flex-wrap:wrap;max-height:172px;overflow:auto}.mapper .screen-list button{display:grid;gap:3px;min-width:124px;max-width:100%;text-align:left;border-left:4px solid var(--screen-color);cursor:grab}.screen-list strong,.current-name{overflow-wrap:anywhere}.mapper .screen-list .picked{background:#253a46;outline:1px solid #a4c1ce;outline-offset:-2px}.mapper .assign{margin-top:10px;background:#24463f;color:#b6f2df}
+ .empty{position:absolute;inset:0;display:grid;place-items:center;color:#90a3b1;pointer-events:none}.art.drop-target{outline:3px solid #83e3cf}.tools{display:flex;gap:8px;flex-wrap:wrap;padding:10px 14px 0}.current-name{align-self:center}
 </style>

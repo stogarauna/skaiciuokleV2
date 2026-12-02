@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {defaultMap,outputLayout,outputIssues,sceneLayout} from '../src/lib/map-layout.ts';
+import {defaultMap,findOutputSpace,mapOutputs,outputDimensions,outputLayout,outputIssues,sceneLayout,validMapSettings} from '../src/lib/map-layout.ts';
 import {parseProject,type Screen} from '../src/lib/project.ts';
 function wall(name:string,cols:number,rows:number,x:number):Screen{
  return {id:name,name,cols,rows,removed:[],x,y:2,panel:{name:'P2',widthM:.5,heightM:.5,resX:192,resY:192,weightKg:9,power:180}};
@@ -37,4 +37,38 @@ test('stage positions and gaps use metres even when cabinet pixel pitches differ
  assert.ok(Math.abs((b.x-a.x-a.width)/scene.scale-1)<1e-8);
  assert.ok(Math.abs((a.y-c.y)/scene.scale-5)<1e-8);
  assert.ok(Math.abs(b.width/scene.scale-3)<1e-8);
+});
+test('distinct configured outputs retain IDs and native canvas sizes in saved projects',()=>{
+ const settings={...defaultMap,outputs:[{id:2,width:1920,height:1080},{id:5,width:4096,height:2160},{id:8,width:1280,height:720}]};
+ const opened=parseProject(JSON.parse(JSON.stringify({version:1,name:'M1',pixelMap:settings,screens:[walls[0],walls[2]]})));
+ const items=outputLayout(opened.screens,opened.pixelMap!);
+ // Main fits the second configured output. The small wall fits the first one.
+ assert.deepEqual(items.map(p=>[p.output,p.x,p.y]),[[5,0,0],[2,0,0]]);
+ assert.deepEqual(mapOutputs(items,opened.pixelMap!),[2,5,8]);
+ assert.deepEqual(outputDimensions(opened.pixelMap!,5),{width:4096,height:2160,style:'test'});
+ assert.deepEqual(outputIssues(items,opened.pixelMap!),[]);
+});
+test('manual output addresses and empty output sizes survive mixed-resolution spillover',()=>{
+ const settings={...defaultMap,outputs:[{id:2,width:1920,height:1080}]};
+ const small={...walls[2],pixelMap:{position:{output:2,x:1200,y:100}}};
+ const manual={...walls[2],id:'Manual',pixelMap:{position:{output:7,x:2,y:200}}};
+ const items=outputLayout([small,manual,walls[0]],settings);
+ assert.deepEqual(items.slice(0,2).map(p=>[p.output,p.x,p.y]),[[2,1200,100],[7,2,200]]);
+ assert.equal(outputIssues(items,settings).length,1);
+ assert.equal(items[2].output,7);
+ assert.deepEqual(mapOutputs(items,settings),[2,7]);
+ // A new output inherits the legacy size when configured outputs cannot fit the wall.
+ const spill=outputLayout([walls[0]],settings);
+ assert.notEqual(spill[0].output,2);
+ assert.deepEqual(outputDimensions(settings,spill[0].output),defaultMap);
+ assert.deepEqual(mapOutputs([],defaultMap),[1]);
+});
+test('per-output dimensions and IDs are validated and free space respects the destination frame',()=>{
+ const output={id:1,width:1920,height:1080};
+ for(const invalid of [[output,output],[{...output,id:0}],[{...output,id:51}],[{...output,id:1.5}],
+  [{...output,height:0}],[{...output,width:16000,height:16000}]]){
+  assert.equal(validMapSettings({...defaultMap,outputs:invalid}),false);
+ }
+ assert.deepEqual(findOutputSpace({width:640,height:1080},[{x:0,y:0,width:1280,height:1080}],output),{x:1280,y:0});
+ assert.equal(findOutputSpace({width:641,height:1080},[{x:0,y:0,width:1280,height:1080}],output),undefined);
 });
