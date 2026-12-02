@@ -55,3 +55,36 @@ test('VWX honors cancellation between blocks', async () => {
 	controller.abort();
 	await assert.rejects(reader.next(), {name: 'AbortError'});
 });
+
+function sharingRecord(tag: string, payloadSize: number) {
+	const record = new Uint8Array(94 + payloadSize);
+	const view = new DataView(record.buffer);
+	view.setUint32(0, record.length, true);
+	view.setUint16(24, 0x004c);
+	record.set(new TextEncoder().encode(tag), 80);
+	view.setUint32(86, record.length - 84, true);
+	return record;
+}
+
+test('VWXW streams all model bytes and validates the complete Project Sharing trailer', async () => {
+	const model = framed([[1, 0, 42], [1, 0, 43]]);
+	const first = sharingRecord('FWSP', 140);
+	const info = sharingRecord('IMSP', 0);
+	const end = new Uint8Array(88);
+	const view = new DataView(end.buffer);
+	view.setUint32(0, end.length, true);
+	view.setUint16(24, 0x7800);
+	const file = new File([model, first, info, end], 'Projektas.vwxw');
+	const progress: number[] = [];
+	const chunks = [];
+	for await (const chunk of readVwxBlocks(file, p => progress.push(p))) chunks.push(Buffer.from(chunk));
+	assert.deepEqual(Buffer.concat(chunks), Buffer.from([42, 43]));
+	assert.equal(progress.at(-1), 100);
+
+	await assert.rejects(decode(file.slice(0, -1)), /nepilnas/);
+	await assert.rejects(decode(new Blob([model, first, info])), /nepilnas/);
+	await assert.rejects(decode(new Blob([model, info, end])), /nepilnas/);
+	await assert.rejects(decode(new Blob([model, first, info, end, 'extra'])), /nepilnas/);
+	info[86]++;
+	await assert.rejects(decode(new Blob([model, first, info, end])), /nepilnas/);
+});

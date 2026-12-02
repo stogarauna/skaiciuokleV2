@@ -81,6 +81,28 @@ function decompressBlock(input: Uint8Array) {
 	return output;
 }
 
+// A working copy appends uncompressed Project Sharing records after the last
+// Snappy block. Walk their headers only. Record lengths include the header.
+async function readSharingTrailer(file: Blob, start: number, signal?: AbortSignal) {
+	let offset = start;
+	while (offset < file.size) {
+		signal?.throwIfAborted();
+		const header = new DataView(await file.slice(offset, offset + 94).arrayBuffer());
+		if (header.byteLength < 26 || header.getUint32(4, true) !== 0) throw damaged();
+		const length = header.getUint32(0, true);
+		const type = header.getUint16(24);
+		const remaining = file.size - offset;
+		if (type === 0x7800 && offset > start && length === 88 && length === remaining) return;
+		if (type !== 0x004c || length < 94 || length > remaining) throw damaged();
+		// Resource tags are four-byte codes. FWSP opens the sharing section.
+		const tag = String.fromCharCode(...new Uint8Array(header.buffer, 80, 4));
+		if (offset === start ? tag !== 'FWSP' : !/^[A-Z]{2}SP$/.test(tag)) throw damaged();
+		if (header.getUint32(86, true) !== length - 84 || header.getUint32(90, true) !== 0) throw damaged();
+		offset += length;
+	}
+	throw damaged();
+}
+
 export async function* readVwxBlocks(
 	file: Blob,
 	onProgress?: (percent: number) => void,
@@ -88,13 +110,22 @@ export async function* readVwxBlocks(
 ): AsyncGenerator<Uint8Array> {
 	signal?.throwIfAborted();
 	let offset = await dataStart(file);
+	const firstBlock = offset;
 	let lastPercent = 0;
 	onProgress?.(0);
 	while (offset < file.size) {
 		signal?.throwIfAborted();
-		const prefix = await file.slice(offset, offset + 4).arrayBuffer();
-		if (prefix.byteLength !== 4) throw damaged();
-		const size = new DataView(prefix).getUint32(0, true);
+		const prefix = new DataView(await file.slice(offset, offset + 8).arrayBuffer());
+		if (prefix.byteLength < 4) throw damaged();
+		// A non-empty Snappy block starts with a positive varint. A zero
+		// high dword instead belongs to the native 64-bit record length.
+		if (offset > firstBlock && prefix.byteLength === 8 && prefix.getUint32(4, true) === 0) {
+			await readSharingTrailer(file, offset, signal);
+			signal?.throwIfAborted();
+			onProgress?.(100);
+			return;
+		}
+		const size = prefix.getUint32(0, true);
 		offset += 4;
 		if (!size || size > file.size - offset) throw damaged();
 		if (size > maxCompressedBytes) throw new Error('VWX duomenų blokas per didelis šiai peržiūrai.');

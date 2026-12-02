@@ -590,7 +590,7 @@
   try{
    for(const f of batch){
     if(disposed)return;
-    if(/\.vwx$/i.test(f.name)){
+    if(/\.vwxw?$/i.test(f.name)){
      importProgress='Atidaromas „'+f.name+'“…';
      const model=await loadVwx(f);
      if(model){
@@ -618,7 +618,7 @@
      continue;
     }
     const ext=/\.(jpe?g|png|webp)$/i.exec(f.name)?.[1].toLowerCase();
-    if(!ext)throw Error('Pasirinkite VWX, PDF, JPG, PNG arba WebP failą.');
+    if(!ext)throw Error('Pasirinkite VWX, VWXW, PDF, JPG, PNG arba WebP failą.');
     await stage(f.name,f.slice(0,f.size,'image/'+(ext==='jpg'?'jpeg':ext)));
    }
    if(disposed)return;
@@ -956,7 +956,7 @@
 {/snippet}
 <section class="importer">
  <div class="drawing-files">
-  <label>Įkelti brėžinius (VWX, PDF, JPG, PNG, WebP) <input type="file" multiple accept=".vwx,.pdf,application/pdf,image/jpeg,image/png,image/webp" disabled={busy} on:change={e=>load(e.currentTarget)} /></label>
+  <label>Įkelti brėžinius (VWX, VWXW, PDF, JPG, PNG, WebP) <input type="file" multiple accept=".vwx,.vwxw,.pdf,application/pdf,image/jpeg,image/png,image/webp" disabled={busy} on:change={e=>load(e.currentTarget)} /></label>
   {#if sources.length||models.length}<button class="secondary clear-drawings" type="button" disabled={busy||clearDisabled} on:click={onclear}>Išvalyti brėžinius</button>{/if}
  </div>
  {#if pdfChoice}
