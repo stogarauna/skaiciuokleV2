@@ -106,7 +106,7 @@
  </dl>
  {#if issue}<p class="power-issue" role="status">{issue}</p>{/if}
  {#if plan.splitLines}
-  <p class="power-note">Ilgos linijos padalytos. Kiekviena atkarpa turi atskirą maitinimo įėjimą.</p>
+  <p class="power-note">{settings.direction === 'rows' ? 'Ilgoms eilėms' : 'Ilgiems stulpeliams'} maitinti naudojamos kelios grandinės.</p>
  {/if}
 
  <Stageboxes {distribution} screenId={screen.id} />

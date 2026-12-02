@@ -65,3 +65,11 @@ test('mixed power sums catalogue wattage for each assigned cabinet and never ove
  assert.equal(powerPlan(missing).totalWatts,null);
  assert.equal(stageboxPlan([missing]).feeds.length,0);
 });
+
+test('enabling mixed mode on a rectangular wall preserves its balanced power feeds', () => {
+ const wall = {...makeScreen(small), cols: 25, rows: 2};
+ const settings = {direction: 'rows', edge: 'right', limitW: 3600} as const;
+ const single = powerPlan(wall, settings);
+ const mixed = powerPlan({...wall, mixed: {large, anchors: []}}, settings);
+ assert.deepEqual(mixed.ports, single.ports);
+});

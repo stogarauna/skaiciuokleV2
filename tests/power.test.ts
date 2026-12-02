@@ -83,6 +83,71 @@ test('staggered lines share a circuit through diagonal panel connections within 
  assert.deepEqual(vertical.ports[0].cells, plan.ports[0].cells.map(({c,r}) => ({c:r,r:c})));
 });
 
+const layherRowWidths = [1, 3, 5, 7, 10, 12, 14, 17, 19, 21, 24];
+
+for (const shrinking of [false, true]) {
+ test(`LEFT LAYHER circuits continue through ${shrinking ? 'shrinking' : 'growing'} rows and columns`, () => {
+  const widths = shrinking ? [...layherRowWidths].reverse() : layherRowWidths;
+  for (const mirrored of [false, true]) {
+   for (const vertical of [false, true]) {
+    const position = (c: number, r: number) => {
+     const x = mirrored ? 23 - c : c;
+     return vertical ? {c: r, r: x} : {c: x, r};
+    };
+    const active: string[] = [];
+    const removed: string[] = [];
+    for (const [row, width] of widths.entries()) {
+     for (let col = 0; col < 24; col++) {
+      const {c, r} = position(col, row);
+      (col < 24 - width ? removed : active).push(`${c},${r}`);
+     }
+    }
+    const screen = {...makeScreen(panel), cols: vertical ? widths.length : 24, rows: vertical ? 24 : widths.length, removed};
+    const direction = vertical ? 'columns' : 'rows';
+    const edge = vertical ? (mirrored ? 'top' : 'bottom') : (mirrored ? 'left' : 'right');
+    const plan = powerPlan(screen, {direction, edge, limitW: 3600});
+    assert.equal(powerPlanIssue(plan), null);
+    assert.equal(plan.totalWatts, 19_950);
+    assert.equal(plan.ports.length, 6, `${direction} from ${edge}`);
+    assert.deepEqual(plan.ports[0].cells[0], position(23, 0));
+    assert.deepEqual(plan.ports.flatMap(port => port.cells.map(({c,r}) => `${c},${r}`)).sort(), active.sort());
+    for (const port of plan.ports) {
+     assert.equal(port.watts, port.cells.length * panel.power);
+     assert.ok(port.watts <= 3600);
+     for (let i = 1; i < port.cells.length; i++) {
+      const a = port.cells[i - 1], b = port.cells[i];
+      assert.equal(Math.abs(a.c - b.c) + Math.abs(a.r - b.r), 1, `non-adjacent cabinets in M${port.number}`);
+     }
+    }
+   }
+  }
+ });
+}
+
+test('unused capacity continues into the adjacent row even when two outlets are still needed', () => {
+ for (const shortRow of [0, 1]) {
+  const removed = [0, 1, 2, 3].map(c => `${c},${shortRow}`);
+  const screen = {...makeScreen(panel), cols: 7, rows: 2, removed};
+  const plan = powerPlan(screen, {...horizontalSettings, edge: 'right', limitW: 7 * panel.power});
+  assert.equal(plan.ports.length, 2);
+  assert.equal(plan.ports[0].rows, 2);
+  assert.deepEqual(plan.ports[0].cells[0], {c: 6, r: 0});
+ }
+});
+
+test('a feed cannot cross an empty row between stepped sections', () => {
+ const removed = ['0,0', '1,0', '0,1', '0,3', '0,4', '1,4'];
+ for (let c = 0; c < 5; c++) removed.push(`${c},2`);
+ const screen = {...makeScreen(panel), cols: 5, rows: 5, removed};
+ const plan = powerPlan(screen, {...horizontalSettings, edge: 'right'});
+ assert.equal(plan.totalWatts, 14 * panel.power);
+ assert.ok(plan.ports.some(port => port.cells.some(cell => cell.r < 2)));
+ assert.ok(plan.ports.some(port => port.cells.some(cell => cell.r > 2)));
+ for (const port of plan.ports) {
+  assert.ok(port.cells.every(cell => cell.r < 2) || port.cells.every(cell => cell.r > 2));
+ }
+});
+
 test('power routing settings round-trip independently of signal settings', () => {
  const screen = makeScreen(panel);
  const project = {version: 1 as const, name: 'Bandymas', screens: [screen]};

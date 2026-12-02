@@ -1,6 +1,6 @@
 import type {Screen} from './project.ts';
 import {cabinetPositions} from './mixed-panels.ts';
-import {routeBounds, type Cell, type PanelRoute} from './signal.ts';
+import {routeBounds, type Cell} from './signal.ts';
 
 export interface PowerSettings {
  limitW: number;
@@ -80,7 +80,7 @@ function splitPowerLine(line:Cell[],limit:number,watts:(cell:Cell)=>number) {
 }
 
 function powerCircuits(lines: Cell[][], limit: number, byRows: boolean, watts:(cell:Cell)=>number, track:(cell:Cell)=>number) {
- const ports: PanelRoute[] = [];
+ const ports: Cell[][] = [];
  const alongGap=(a:Cell,b:Cell)=>byRows
   ? Math.max(0,a.c-b.c-(b.span??1)+1,b.c-a.c-(a.span??1)+1)
   : Math.abs(a.r-b.r);
@@ -92,17 +92,13 @@ function powerCircuits(lines: Cell[][], limit: number, byRows: boolean, watts:(c
   byTrack.get(index)!.add(line);
  }
  let splitLines = 0;
- function add(cells: Cell[]) {
-  const {columns, rows} = routeBounds(cells);
-  ports.push({number: ports.length + 1, cells, columns, rows});
- }
 
  for (const line of lines) {
   if (!byTrack.get(track(line[0]))?.delete(line)) continue;
   let used = lineWatts.get(line)!;
   if (used > limit) {
    splitLines++;
-   for(const piece of splitPowerLine(line,limit,watts))add(piece);
+   ports.push(...splitPowerLine(line,limit,watts));
    continue;
   }
   const cells = [...line];
@@ -129,9 +125,78 @@ function powerCircuits(lines: Cell[][], limit: number, byRows: boolean, watts:(c
    backwards = best.backwards;
    cells.push(...(backwards ? [...best.line].reverse() : best.line));
   }
-  add(cells);
+  ports.push(cells);
  }
  return {ports, splitLines};
+}
+
+// Follow touching cabinet edges through stepped rows or columns. Choosing a
+// neighbour with few exits first avoids leaving isolated tips behind the route.
+function irregularCircuits(lines: Cell[][], limit: number, byRows: boolean, watts: (cell: Cell) => number, track: (cell: Cell) => number) {
+ const ordered = lines.flat();
+ const rank = new Map(ordered.map((cell, index) => [cell, index]));
+ const slots = new Map<string, Cell>();
+ for (const cell of ordered) {
+  for (let x = cell.c; x < cell.c + (cell.span ?? 1); x++) slots.set(x + ',' + cell.r, cell);
+ }
+ const neighbors = new Map<Cell, Cell[]>();
+ for (const cell of ordered) {
+  const {c, r, span = 1} = cell;
+  const adjacent = new Set<Cell>();
+  function visit(x: number, y: number) {
+   const other = slots.get(x + ',' + y);
+   if (other) adjacent.add(other);
+  }
+  visit(c - 1, r);
+  visit(c + span, r);
+  for (let x = c; x < c + span; x++) {
+   visit(x, r - 1);
+   visit(x, r + 1);
+  }
+  // Ties favour the chosen wiring axis, then the selected start side.
+  const offAxis = (next: Cell) => Number(byRows ? next.r !== r : next.r === r);
+  neighbors.set(cell, [...adjacent].sort((a, b) => offAxis(a) - offAxis(b) || rank.get(a)! - rank.get(b)!));
+ }
+ const remaining = new Set(ordered);
+ const degree = (cell: Cell) => neighbors.get(cell)!.reduce((n, next) => n + Number(remaining.has(next)), 0);
+ function leastExits(candidates: Cell[]) {
+  let best: Cell | undefined;
+  let exits = Infinity;
+  for (const candidate of candidates) {
+   if (!remaining.has(candidate)) continue;
+   const count = degree(candidate);
+   if (count < exits) { best = candidate; exits = count; }
+  }
+  return best;
+ }
+
+ const circuits: Cell[][] = [];
+ for (let start = 0; start < ordered.length;) {
+  let end = start + 1;
+  while (end < ordered.length && track(ordered[end]) === track(ordered[start])) end++;
+  const seeds = ordered.slice(start, end);
+  start = end;
+  // Start at the configured edge. On later tracks, start at a remaining tip.
+  let cell: Cell | undefined = circuits.length ? leastExits(seeds) : seeds[0];
+  while (cell) {
+   let circuit: Cell[] = [];
+   let load = 0;
+   do {
+    if (load + watts(cell) > limit) {
+     circuits.push(circuit);
+     circuit = [];
+     load = 0;
+    }
+    circuit.push(cell);
+    load += watts(cell);
+    remaining.delete(cell);
+    cell = leastExits(neighbors.get(cell)!);
+   } while (cell);
+   circuits.push(circuit);
+   cell = leastExits(seeds);
+  }
+ }
+ return circuits;
 }
 
 export function powerPlan(screen: Screen, settings = screen.powerRouting ?? defaultPowerSettings) {
@@ -151,12 +216,26 @@ export function powerPlan(screen: Screen, settings = screen.powerRouting ?? defa
  // Number vertical circuits from the selected side, including the width of mixed cabinets.
  const track = ({c,r,span=1}:Cell) => byRows ? r : settings.edge === 'right' ? screen.cols-c-span : c;
  const lines = !missingPower && !overLimit ? contiguousLines(cells,byRows,reverse,track) : [];
- const {ports,splitLines}=powerCircuits(lines,settings.limitW,byRows,watts,track);
+ const wholeLines = powerCircuits(lines,settings.limitW,byRows,watts,track);
+ let ports = wholeLines.ports;
+ if (screen.removed.length && ports.length > 1 && totalWatts !== null) {
+  const {columns, rows} = routeBounds(cells);
+  const occupied = cells.reduce((count, cell) => count + (cell.span ?? 1), 0);
+  const crossesTracks = (route: Cell[]) => route.some(cell => track(cell) !== track(route[0]));
+  const separateLines = !ports.some(crossesTracks) && totalWatts < ports.length * settings.limitW;
+  if (occupied < columns * rows && (ports.length > Math.ceil(totalWatts / settings.limitW) || separateLines)) {
+   const routed = irregularCircuits(lines, settings.limitW, byRows, watts, track);
+   if (routed.length < ports.length || (routed.length === ports.length && separateLines && routed.some(crossesTracks))) {
+    ports = routed;
+   }
+  }
+ }
  return {
-  cells,panelWatts,panelsPerCircuit,splitLines,totalWatts,missingPower,overLimit,
-  ports: ports.map(port=>{
-   const load=port.cells.reduce((sum,cell)=>sum+watts(cell),0);
-   return {...port,watts:load,remaining:Math.max(0,settings.limitW-load)};
+  cells,panelWatts,panelsPerCircuit,splitLines:wholeLines.splitLines,totalWatts,missingPower,overLimit,
+  ports: ports.map((cells,index)=>{
+   const {columns,rows}=routeBounds(cells);
+   const load=cells.reduce((sum,cell)=>sum+watts(cell),0);
+   return {number:index+1,cells,columns,rows,watts:load,remaining:Math.max(0,settings.limitW-load)};
   })
  };
 }
