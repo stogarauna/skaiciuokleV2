@@ -1,6 +1,6 @@
 import type {Screen} from './project.ts';
 import {cabinetPositions} from './mixed-panels.ts';
-import {defaultMap,mapColor,pixelMapDimensions,type Box,type MapItem,type MapSettings,type MapStyle} from './map-layout.ts';
+import {defaultMap,mapColor,pixelMapDimensions,sceneExportScale,type Box,type MapItem,type MapSettings,type MapStyle} from './map-layout.ts';
 
 export {pixelMapDimensions};
 export type PixelMapFormat = 'png' | 'jpg';
@@ -43,7 +43,45 @@ function badge(ctx:CanvasRenderingContext2D,text:string,x:number,y:number,font:n
  ctx.fillStyle=light?'#101920':'#f4f7f8';ctx.textAlign='center';ctx.textBaseline='middle';
  ctx.fillText(text,left+w/2,y+h*.52,Math.max(1,w-2*pad));
 }
-function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,scene:boolean) {
+function drawSceneLabel(ctx:CanvasRenderingContext2D,area:Box,title:string,resolution:string,dimensions:string,preferredFont:number) {
+ const fields=[
+  {text:title,weight:'bold',scale:1.05,color:'#ffffff'},
+  {text:resolution,weight:'bold',scale:1,color:'#a8f4ec'},
+  {text:dimensions,weight:'normal',scale:.83,color:'#e0e9ef'}
+ ];
+ // Measure in ems so the same layout scales from the on-screen preview to print.
+ const widths=fields.map(field=>{
+  ctx.font=`${field.weight} ${100*field.scale}px ${ui}`;
+  return ctx.measureText(field.text).width/100;
+ });
+ const width=area.width*.96,height=area.height*.91;
+ // A very long screen name may use the remaining space; keep the two numeric fields legible.
+ const nameWidth=Math.min(widths[0],14),pad=.48,gap=.85;
+ const sideWidth=widths[1]+widths[2]+2*gap;
+ const inlineFont=Math.min(preferredFont,width/(2*pad+nameWidth+sideWidth),height/1.58);
+ const stackedFont=Math.min(preferredFont,width/(2*pad+Math.max(widths[1],widths[2])),height/3.85);
+ const inline=area.width>=area.height*3 && inlineFont>=stackedFont;
+ const font=inline?inlineFont:stackedFont;
+ if(font<=0)return;
+ const contentWidth=width-2*pad*font;
+ const titleWidth=Math.max(0,Math.min(widths[0]*font,contentWidth-(inline?sideWidth*font:0)));
+ const cardWidth=2*pad*font+(inline?titleWidth+sideWidth*font:Math.max(titleWidth,widths[1]*font,widths[2]*font));
+ const cardHeight=(inline?1.58:3.85)*font;
+ const cx=area.x+area.width/2,cy=area.y+area.height/2;
+ const x=cx-cardWidth/2,y=cy-cardHeight/2;
+ ctx.fillStyle='#101a23';ctx.fillRect(x,y,cardWidth,cardHeight);
+ ctx.textAlign=inline?'left':'center';ctx.textBaseline='middle';
+ const lineCentres=[.78,2.02,3.10];
+ let left=x+pad*font;
+ fields.forEach((field,i)=>{
+  const textWidth=i===0?titleWidth:widths[i]*font;
+  ctx.font=`${field.weight} ${font*field.scale}px ${ui}`;ctx.fillStyle=field.color;
+  ctx.fillText(field.text,inline?left:cx,inline?cy:y+lineCentres[i]*font,Math.max(.01,textWidth));
+  left+=textWidth+gap*font;
+ });
+}
+function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,sceneFont:number) {
+ const scene=sceneFont>0;
  const {screen:s,color}=item,part=scene?undefined:item.part;
  const {width:w,height:h}=part?pixelMapDimensions(s):item;
  const cw=w/s.cols,ch=h/s.rows,unit=Math.min(cw,ch);
@@ -96,7 +134,9 @@ function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,sce
  const grid=s.mixed?`${s.cols} × ${s.rows} lang.`:`${s.cols} × ${s.rows} panelių`;
  const xy=part?'X 0   Y 0':`X ${item.x}   Y ${item.y}`;
  const title=s.name.trim()||'Ekranas';
- if(test){
+ if(scene){
+  drawSceneLabel(ctx,{x:ax,y:ay,width:aw,height:ah},title,res,size,sceneFont);
+ }else if(test){
   const font=Math.min(aw*.12,ah*.105,Math.max(14,Math.min(w,h)*.07));
   badge(ctx,title,cx,cy-font*1.29,font,aw*.94,'center',true,true);
   badge(ctx,res,cx,cy+font*.08,font*.65,aw*.94,'center');
@@ -104,25 +144,20 @@ function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,sce
   badge(ctx,xy,first.c*cw+line,first.r*ch+line,corner,Math.min(w-first.c*cw,aw)*.98,'left');
   badge(ctx,`${size}  ·  ${grid}  ·  ${cabinets.length} vnt.`,cx,ay+ah-corner*1.38-line,corner,aw*.96,'center',true);
  }else{
-  const font=Math.min(aw*.115,ah*.12,Math.max(14,Math.min(w,h)*(scene?.12:.09)));
-  const cardW=Math.min(aw*.94,Math.max(font*10.4,aw*.48)),cardH=Math.min(ah*.88,font*(scene?3.5:5.1));
+  const font=Math.min(aw*.115,ah*.12,Math.max(14,Math.min(w,h)*.09));
+  const cardW=Math.min(aw*.94,Math.max(font*10.4,aw*.48)),cardH=Math.min(ah*.88,font*5.1);
   const x=cx-cardW/2,y=cy-cardH/2,pad=font*.40;
   ctx.fillStyle='rgba(9,20,27,.94)';ctx.fillRect(x,y,cardW,cardH);
-  ctx.textAlign=scene?'center':'left';ctx.textBaseline='middle';
-  const tx=scene?cx:x+pad,tw=Math.max(1,cardW-2*pad);
+  ctx.textAlign='left';ctx.textBaseline='middle';
+  const tx=x+pad,tw=Math.max(1,cardW-2*pad);
   const write=(text:string,offset:number,fs:number,face:string,ink:string)=>{
    ctx.font=`${fs}px ${face}`;ctx.fillStyle=ink;ctx.fillText(text,tx,y+cardH*offset,tw);
   };
-  if(scene){
-   ctx.font=`bold ${font}px ${ui}`;ctx.fillStyle='#fff';ctx.fillText(title,tx,y+cardH*.30,tw);
-   write(size,.60,font*.62,mono,color);write(res,.83,font*.43,mono,'#d7e3ed');
-  }else{
-   write(part?'ŠALTINIS':'OUT '+item.output,.13,font*.32,mono,color);
-   ctx.font=`bold ${font}px ${ui}`;ctx.fillStyle='#fff';ctx.fillText(title,tx,y+cardH*.34,tw);
-   write(res,.54,font*.62,ui,'#f3f7fa');
-   ctx.fillStyle='#38505c';ctx.fillRect(x+pad,y+cardH*.65,tw,Math.max(.5,font*.018));
-   write(xy,.76,font*.40,mono,color);write(`${size}  ·  ${grid}  ·  ${cabinets.length} vnt.`,.91,font*.36,ui,'#d9e3eb');
-  }
+  write(part?'ŠALTINIS':'OUT '+item.output,.13,font*.32,mono,color);
+  ctx.font=`bold ${font}px ${ui}`;ctx.fillStyle='#fff';ctx.fillText(title,tx,y+cardH*.34,tw);
+  write(res,.54,font*.62,ui,'#f3f7fa');
+  ctx.fillStyle='#38505c';ctx.fillRect(x+pad,y+cardH*.65,tw,Math.max(.5,font*.018));
+  write(xy,.76,font*.40,mono,color);write(`${size}  ·  ${grid}  ·  ${cabinets.length} vnt.`,.91,font*.36,ui,'#d9e3eb');
  }
  ctx.restore();
 }
@@ -154,14 +189,17 @@ function drawSceneFrame(ctx:CanvasRenderingContext2D,items:MapItem[],size:MapSet
 export function paintMap(ctx:CanvasRenderingContext2D,items:MapItem[],size:MapSettings,view:MapView,name:string) {
  ctx.save();ctx.fillStyle=view==='output'?'#000':'#101820';ctx.fillRect(0,0,size.width,size.height);
  if(view==='scene')drawSceneFrame(ctx,items,size,name);
- for(const item of items)drawScreen(ctx,item,size.style,view==='scene');
+ const sceneFont=view==='scene'?Math.min(size.width/94,size.height/50):0;
+ for(const item of items)drawScreen(ctx,item,size.style,sceneFont);
  ctx.restore();
 }
 export async function exportMap(items:MapItem[],size:MapSettings,view:MapView,projectName:string,basename:string,format:PixelMapFormat) {
- const {width,height}=size,canvas=document.createElement('canvas');
+ const scale=view==='scene'?sceneExportScale(size):1;
+ const width=size.width*scale,height=size.height*scale,canvas=document.createElement('canvas');
  try {
   canvas.width=width;canvas.height=height;
   const ctx=canvas.getContext('2d');if(!ctx)throw Error('Nepavyko sukurti pikselių žemėlapio.');
+  if(scale!==1)ctx.scale(scale,scale);
   paintMap(ctx,items,size,view,projectName);
   const mime=format==='png'?'image/png':'image/jpeg';
   const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(image=>{

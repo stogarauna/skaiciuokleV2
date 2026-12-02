@@ -2,7 +2,9 @@ import type {Screen} from './project.ts';
 
 export type MapStyle = 'test' | 'technical';
 export type MapOutput = {id:number; width:number; height:number};
-export type MapSettings = {width:number; height:number; style:MapStyle; outputs?:MapOutput[]};
+const sceneScales = [1,2,4] as const;
+export type SceneExportScale = typeof sceneScales[number];
+export type MapSettings = {width:number; height:number; style:MapStyle; outputs?:MapOutput[]; sceneExportScale?:SceneExportScale};
 export type MapPosition = {output:number; x:number; y:number};
 export type SplitCount = 2 | 3 | 4;
 export type SplitAxis = 'x' | 'y' | 'grid';
@@ -26,8 +28,18 @@ export function mapColor(s:Screen,index:number) {return s.pixelMap?.color ?? pal
 export function validMapSize(w:number,h:number) {
  return [w,h].every(n=>Number.isInteger(n)&&n>=1&&n<=16384)&&w*h<=67108864;
 }
+export function sceneExportScales(size:MapSettings) {
+ return sceneScales.filter(scale=>validMapSize(size.width*scale,size.height*scale));
+}
+export function sceneExportScale(size:MapSettings) {
+ const available=sceneExportScales(size);
+ if(size.sceneExportScale && available.includes(size.sceneExportScale))return size.sceneExportScale;
+ // Default to an 8K-class image for common project formats, keeping the project's aspect ratio.
+ return available.filter(scale=>Math.max(size.width,size.height)*scale<=8192).at(-1)??1;
+}
 export function validMapSettings(s:MapSettings) {
  if(!s || !validMapSize(s.width,s.height) || !['test','technical'].includes(s.style))return false;
+ if(s.sceneExportScale!==undefined && !sceneScales.includes(s.sceneExportScale))return false;
  if(s.outputs===undefined)return true;
  if(!Array.isArray(s.outputs) || s.outputs.length>maxMapOutputs)return false;
  const ids=new Set<number>();

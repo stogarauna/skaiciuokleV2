@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createPixelMap,exportMap} from '../src/lib/pixel-map.ts';
+import {defaultMap,sceneExportScale,sceneExportScales,validMapSettings} from '../src/lib/map-layout.ts';
 import type {Screen} from '../src/lib/project.ts';
 
 test('pixel mapping preserves the native cabinet grid and encodes the requested format', async t => {
@@ -94,4 +95,39 @@ test('pixel mapping preserves the native cabinet grid and encodes the requested 
 
  fallback = true;
  await assert.rejects(createPixelMap(screen, 'jpg'), /pasirinktu formatu/);
+});
+
+test('scene export renders at the selected density and output maps retain native pixels',async t=>{
+ const transforms:number[][]=[];
+ const ctx={save(){},restore(){},fillRect(){},scale(x:number,y:number){transforms.push([x,y]);}};
+ const encoded:{width:number;height:number;mime:string}[]=[];
+ const canvas={
+  width:0,height:0,getContext:()=>ctx,
+  toBlob(done:(file:Blob)=>void,mime:string){
+   encoded.push({width:this.width,height:this.height,mime});
+   done(new Blob(['image'],{type:mime}));
+  }
+ };
+ const descriptor=Object.getOwnPropertyDescriptor(globalThis,'document');
+ Object.defineProperty(globalThis,'document',{configurable:true,value:{createElement:()=>canvas}});
+ t.after(()=>{
+  if(descriptor)Object.defineProperty(globalThis,'document',descriptor);
+  else Reflect.deleteProperty(globalThis,'document');
+ });
+ const png=await exportMap([],defaultMap,'scene','LED','Scena','png');
+ assert.equal(png.filename,'Scena-7680x4320.png');
+ await exportMap([],{...defaultMap,sceneExportScale:1},'scene','LED','Scena','jpg');
+ await exportMap([],{...defaultMap,sceneExportScale:2},'output','LED','OUT-1','png');
+ assert.deepEqual(encoded,[
+  {width:7680,height:4320,mime:'image/png'},
+  {width:3840,height:2160,mime:'image/jpeg'},
+  {width:3840,height:2160,mime:'image/png'}
+ ]);
+ assert.deepEqual(transforms,[[2,2]]);
+ assert.equal(sceneExportScale({...defaultMap,width:1920,height:1080}),4);
+ const wide={...defaultMap,width:10000,height:1000,sceneExportScale:2 as const};
+ assert.deepEqual(sceneExportScales(wide),[1]);
+ assert.equal(sceneExportScale(wide),1);
+ assert.equal(validMapSettings({...defaultMap,sceneExportScale:2}),true);
+ assert.equal(validMapSettings({...defaultMap,sceneExportScale:3 as 2}),false);
 });

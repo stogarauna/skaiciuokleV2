@@ -2,8 +2,8 @@
  import type {Project,Screen} from './project.ts';
  import {
   canSplitScreen,changeMapSplit,defaultMap,findOutputSpace,mapItemKey,mapItemName,mapOutputs,maxMapOutputs,
-  outputDimensions,outputIssues,outputLayout,sceneLayout,validMapSize,withMapPositions,
-  type MapItem,type MapOutput,type MapPosition,type MapSettings,type SplitAxis,type SplitCount
+  outputDimensions,outputIssues,outputLayout,sceneExportScale,sceneExportScales,sceneLayout,validMapSize,withMapPositions,
+  type MapItem,type MapOutput,type MapPosition,type MapSettings,type SceneExportScale,type SplitAxis,type SplitCount
  } from './map-layout.ts';
  import {paintMap,exportMap,type MapView,type PixelMapFormat} from './pixel-map.ts';
  export let project:Project;
@@ -22,6 +22,7 @@
  let canvas:HTMLCanvasElement,frame:HTMLDivElement;
  let drag:{id:string;pointer:number;sx:number;sy:number;dx:number;dy:number;items:MapItem[];scale:number;snapshot:Project}|null=null;
  $: settings=project.pixelMap??defaultMap;
+ $: exportScale=sceneExportScale(settings);
  $: packed=outputLayout(project.screens,settings);
  $: scene=sceneLayout(project.screens,settings);
  $: picked=view==='scene'?(scene.items.find(p=>p.screen.id===selected)??scene.items[0]):
@@ -235,7 +236,7 @@
   </div>
  {/if}
  <div class="settings">
-  <label>{view==='output'?'OUT '+page+' raiška':'Kompozicijos raiška'}<select aria-label={view==='output'?'OUT '+page+' raiška':'Kompozicijos raiška'} value={frameSize.width+'x'+frameSize.height} on:change={e=>{const [w,h]=e.currentTarget.value.split('x').map(Number);resizeFrame(w,h);}}>
+  <label>{view==='output'?'OUT '+page+' raiška':'Kompozicijos drobė'}<select aria-label={view==='output'?'OUT '+page+' raiška':'Kompozicijos drobė'} value={frameSize.width+'x'+frameSize.height} on:change={e=>{const [w,h]=e.currentTarget.value.split('x').map(Number);resizeFrame(w,h);}}>
    {#each presets as preset}<option value={preset.join('x')}>{preset.join(' × ')}</option>{/each}
    {#if !presets.some(p=>p[0]===frameSize.width&&p[1]===frameSize.height)}
     <option value={frameSize.width+'x'+frameSize.height}>Pasirinktinė</option>
@@ -249,6 +250,12 @@
     <option value="test">Testinis raštas</option><option value="technical">Techninis tinklelis</option>
    </select></label>
    {#if !items.length&&pages.length>1}<button on:click={removeEmptyOutput}>Pašalinti tuščią OUT</button>{/if}
+  {:else}
+   <label>Eksporto raiška<select value={exportScale} on:change={e=>editSettings({sceneExportScale:Number(e.currentTarget.value) as SceneExportScale})}>
+    {#each sceneExportScales(settings) as scale}
+     <option value={scale}>{settings.width*scale} × {settings.height*scale} px{settings.width*scale===7680&&settings.height*scale===4320?' (8K)':''}</option>
+    {/each}
+   </select></label>
   {/if}
  </div>
  {#if view==='output'}
