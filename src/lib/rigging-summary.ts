@@ -39,8 +39,11 @@ function partsList(parts:Segment[]){
  return Array.from(counts,([text,count])=>count===1?text:count+' × '+text).join(' + ');
 }
 export const riggingColumns=['Ekranas','Ekrano plotis','Pakabinimo rėmai','Stropai','Šekeliai','Santvaros segmentai (VWX)','Santvaros ilgis'];
-export function riggingRows(project:Project,trusses:ReadonlyMap<string,ReportTruss>){
- return project.screens.filter(s=>s.mounting?.mode!=='standing').map(screen=>{
+export function riggingRows(project:Project,trusses:ReadonlyMap<string,ReportTruss>,groupByConfiguration=false){
+ const rows:string[][]=[];
+ const grouped=new Map<string,string[]>();
+ for(const [index,screen] of project.screens.entries()){
+  if(screen.mounting?.mode==='standing')continue;
   const t:ReportTruss=trusses.get(screen.id)??configuredTruss(screen,!!project.drawings?.vwxModels?.length);
   const plan=hangingPlan(screen);
   const frames=[plan.fullFrames&&plan.fullFrames+' × 1 m',plan.halfFrames&&plan.halfFrames+' × 0,5 m'].filter(Boolean).join(' + ');
@@ -49,10 +52,26 @@ export function riggingRows(project:Project,trusses:ReadonlyMap<string,ReportTru
   let total=t.metres===null?'Nenustatytas':(approx?'apie ':'')+f(t.metres)+' m';
   if(t.source==='width')total+=' (pagal plotį)';
   if(measured)total+=' (įvesta ranka)';
-  return [screen.name,f(plan.width)+' m',plan.supported?frames||'—':'Tikslinti',
+  const hardware=[plan.supported?frames||'—':'Tikslinti',
    plan.supported?plan.attachments+' × '+selectedSlingLength(screen.mounting??defaultMounting())+' m':'Tikslinti',
    plan.supported?plan.attachments+' vnt.':'Tikslinti',partsList(t.segments??[])||'—',total];
- });
+  if(!groupByConfiguration){
+   rows.push([screen.name,f(plan.width)+' m',...hardware]);
+   continue;
+  }
+  // Equal counts can refer to incompatible frames or different truss types.
+  const key=JSON.stringify([screen.panel.name,screen.mixed?.large.name,screen.mounting?.truss??defaultMounting().truss,
+   plan.width,t.source,...hardware]);
+  const existing=grouped.get(key);
+  if(existing){
+   existing[0]+=', '+(index+1);
+  }else{
+   const row=[String(index+1),...hardware];
+   grouped.set(key,row);
+   rows.push(row);
+  }
+ }
+ return rows;
 }
 
 // Object IDs are local to a VWX file. Segment keys include the model hash.

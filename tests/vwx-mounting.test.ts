@@ -122,6 +122,22 @@ test('a project with a VWX file never substitutes width for missing truss geomet
  }
 });
 
+test('the numbered cover groups equal equipment per screen and retains the diagram numbers',()=>{
+ const copy=(id:string)=>({...screen,id,name:'Tas pats pavadinimas'});
+ const floor={...copy('floor'),mounting:{...defaultMounting(),mode:'standing' as const}};
+ const longerSlings={...copy('long'),mounting:{...defaultMounting(),slingLength:3 as const}};
+ const otherModel={...copy('other'),panel:{...screen.panel,name:'Kitas modelis'}};
+ const otherTruss={...copy('h30'),mounting:{...defaultMounting(),truss:'truss30' as const}};
+ const project={version:1 as const,name:'Kabinimas',screens:[copy('first'),floor,copy('third'),longerSlings,otherModel,otherTruss]};
+ const individual=riggingRows(project,new Map());
+ const compact=riggingRows(project,new Map(),true);
+ assert.deepEqual(compact.map(row=>row[0]),['1, 3','4','5','6']);
+ assert.deepEqual(compact[0].slice(1),individual[0].slice(2));
+ assert.equal(compact[1][2],'7 × 3 m');
+ assert.equal(individual.length,5);
+ assert.deepEqual(individual[0].slice(0,2),['Tas pats pavadinimas','3,5 m']);
+});
+
 test('the project weighs each suspended screen and its hardware, and a shared VWX segment only once',async()=>{
  const drawings={...emptyDrawings(),vwxModels:[model]};
  const second={...screen,id:'second',cols:2,mounting:{...defaultMounting(),vwxTrusses:{rig:['b']},slingLength:1 as const}};

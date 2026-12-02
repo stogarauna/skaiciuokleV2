@@ -42,6 +42,26 @@ test('download names distinguish report modes and an empty selection cannot expo
  assert.equal(pdfFilename('M/1',['overview']),'M-1-suvestine-pasirinktos-dalys.pdf');
  assert.throws(()=>createProjectPDF(project(1),font,date,new Map(),[]),/bent vieną/);
 });
+test('the overview identifies the installed models beside each screen and uses its occupied dimensions',async()=>{
+ const example=project(1);
+ const screen=example.screens[0];
+ screen.name='Šoninis';
+ screen.cols=4;screen.rows=1;screen.removed=['3,0'];
+ const wide={...panel,name:'P4 plati',widthM:1,resX:208};
+ const overview=async()=>(await pages(example,['overview'])).flat().join(' ');
+ assert.match(await overview(),/Šoninis P4 1,5 × 0,5 312 × 104 3/);
+ screen.mixed={large:wide,anchors:['0,0']};
+ assert.match(await overview(),/Šoninis P4 P4 plati 1,5 × 0,5 312 × 104 2/);
+ screen.removed=['2,0','3,0'];
+ assert.match(await overview(),/Šoninis P4 plati 1 × 0,5 208 × 104 1/);
+});
+test('equipment notes list all affected screen numbers once when a numbered overview is present',async()=>{
+ const example=project(2);
+ for(const screen of example.screens)screen.vwxSource={layerId:'rig',wallIds:[]};
+ const text=(await pages(example,['overview','equipment'])).flat().join(' ');
+ assert.match(text,/Nr\. 1, 2 · Nenustatytas VWX santvaros ilgis/);
+ assert.equal(text.match(/Nenustatytas VWX santvaros ilgis/g)?.length,1);
+});
 test('custom reports contain the chosen sections and have consecutive page numbers',async()=>{
  const example=project(1);
  const headings:Record<ReportSection,string>={

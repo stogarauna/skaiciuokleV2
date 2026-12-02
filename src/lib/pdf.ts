@@ -3,8 +3,9 @@ import {reportSections,type ReportSelection,type ReportSection} from './report-s
 import {riggingColumns,riggingRows,trussStockRows,type ReportTruss} from './rigging-summary.ts';
 import {configuredTruss,mountingSummary,trussSourceLabels} from './mounting.ts';
 import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
+import autoTable,{type RowInput} from 'jspdf-autotable';
 import { stats, type Project } from './project.ts';
+import {cabinetCounts} from './mixed-panels.ts';
 import {outletsPerPhase,phaseLimitW,phaseNames,stageboxPlan,type StageboxPlan} from './stagebox.ts';
 import {signalOutputs,signalLineSummary} from './signal-output.ts';
 import {appendSignalSheet} from './pdf-signal.ts';
@@ -15,32 +16,41 @@ const f=(n:number,d=2)=>new Intl.NumberFormat('lt-LT',{maximumFractionDigits:d})
 function drawOverviewSection(doc:jsPDF,screens:Project['screens'],outputs:ReturnType<typeof signalOutputs>[],top:number) {
  if(!screens.length)return top;
  const rows=screens.map((screen,index)=>{
-  const {pxW,pxH,n}=stats(screen),parts=outputs[index].parts;
+  const {width,height,pxW,pxH,n,cells}=stats(screen),parts=outputs[index].parts;
   const partNames=parts.length>4?`Dalys 1–${parts.length}`:parts.map(part=>'Dalis '+part.number).join(' · ');
   const name=screen.name.trim()||'Ekranas';
-  return [String(index+1),parts.length>1?name+'\n'+partNames:name,
-   `${f(screen.cols*screen.panel.widthM)} × ${f(screen.rows*screen.panel.heightM)}`,`${pxW} × ${pxH}`,String(n)];
+  const models=screen.mixed && n
+   ? cabinetCounts(screen,cells.length).map(({panel})=>panel.name).join('\n')
+   : screen.panel.name;
+  return [String(index+1),parts.length>1?name+'\n'+partNames:name,models.trim()||'—',
+   `${f(width)} × ${f(height)}`,`${pxW} × ${pxH}`,String(n)];
  });
- const fontSize=8.5,sideNameWidth=40;
+ const fontSize=8.5,padding=1.1;
+ const sideWidths=[8,32,30,21,23,21];
  doc.setFontSize(fontSize);
- const nameLines=rows.reduce((total,row)=>total+doc.splitTextToSize(row[1],sideNameWidth-3).length,0);
+ const lineCount=rows.reduce((total,row)=>total+Math.max(...row.map((value,i)=>
+  doc.splitTextToSize(value,sideWidths[i]-2*padding).length)),0);
  // Keep a compact key beside the drawing. Larger keys run full-width below it and paginate normally.
- const sideBySide=rows.length<=18 && nameLines<=23;
- const chartWidth=sideBySide?138:273;
- const chartHeight=sideBySide?Math.min(105,Math.max(64,8+rows.length*6.35)):70;
+ const sideBySide=rows.length<=18 && lineCount<=23;
+ const chartWidth=sideBySide?273-4-sideWidths.reduce((sum,w)=>sum+w,0):273;
+ const keyHeight=(lineCount+1)*doc.getLineHeight()/doc.internal.scaleFactor+(rows.length+1)*2*padding;
+ const chartHeight=sideBySide?Math.min(105,Math.max(64,keyHeight)):70;
  doc.setFontSize(10);doc.setTextColor(36,67,79);doc.text('Ekranų išdėstymas',12,top+2);
  const chartTop=top+5;
  doc.setDrawColor(214,223,231);doc.setFillColor(247,250,252);doc.setLineWidth(.2);
  doc.rect(12,chartTop,chartWidth,chartHeight,'FD');
  drawScreenOverview(doc,screens,outputs,{x:14,y:chartTop+2,width:chartWidth-4,height:chartHeight-4});
- const tableX=sideBySide?154:12;
+ const tableX=sideBySide?12+chartWidth+4:12;
  autoTable(doc,{
   startY:sideBySide?chartTop:chartTop+chartHeight+4,
   margin:{top:12,left:tableX,right:12,bottom:14},
-  head:[['Nr.','Ekranas','Dydis, m','Raiška, px','Panelės, vnt.']],body:rows,
-  rowPageBreak:'avoid',styles:{font:'OpenSans',fontStyle:'normal',fontSize,cellPadding:1.3, valign:'middle'},
+  head:[['Nr.','Ekranas','Panelės modelis','Dydis, m','Raiška, px','Panelės, vnt.']],body:rows,
+  rowPageBreak:'avoid',styles:{font:'OpenSans',fontStyle:'normal',fontSize,cellPadding:padding,valign:'middle'},
   headStyles:{fillColor:[35,65,72]},alternateRowStyles:{fillColor:[244,247,248]},
-  columnStyles:{0:{cellWidth:9,halign:'center'},1:{cellWidth:sideBySide?sideNameWidth:'auto'},4:{cellWidth:21,halign:'right'}}
+  columnStyles:{
+   ...(sideBySide?Object.fromEntries(sideWidths.map((cellWidth,i)=>[i,{cellWidth}])):{}),
+   0:{cellWidth:sideWidths[0],halign:'center'},5:{cellWidth:sideWidths[5],halign:'right'}
+  }
  });
  const end=(doc as unknown as {lastAutoTable:{finalY:number}}).lastAutoTable.finalY;
  return sideBySide?Math.max(chartTop+chartHeight,end)+4:end+4;
@@ -48,8 +58,9 @@ function drawOverviewSection(doc:jsPDF,screens:Project['screens'],outputs:Return
 function drawEquipment(doc:jsPDF,project:Project,trusses:ReadonlyMap<string,ReportTruss>,outputPlans:ReturnType<typeof signalOutputs>[],
  distribution:StageboxPlan,equipmentY:number,sections:ReadonlySet<ReportSection>) {
  const equipment=new Map<string,{name:string;quantity:number;unit:string}>();
- const mountingIssues:string[][]=[];
- for(const screen of project.screens){
+ const numbered=sections.has('overview');
+ const mountingIssues=new Map<string,string[]>();
+ for(const [index,screen] of project.screens.entries()){
   const summary=mountingSummary(screen,project.equipmentWeights,trusses.get(screen.id)??configuredTruss(screen,!!project.drawings?.vwxModels?.length));
   for(const line of summary.lines){
    if(line.unit==='m')continue; // Physical VWX segments are counted once across screens below.
@@ -62,30 +73,41 @@ function drawEquipment(doc:jsPDF,project:Project,trusses:ReadonlyMap<string,Repo
    const key=name+'\0'+line.unit;
    equipment.set(key,{name,quantity:(equipment.get(key)?.quantity??0)+line.quantity,unit:line.unit});
   }
-  for(const issue of summary.issues)mountingIssues.push([`${screen.name} · ${issue}`,'']);
+  for(const issue of summary.issues){
+   if(!mountingIssues.has(issue))mountingIssues.set(issue,[]);
+   mountingIssues.get(issue)!.push(numbered?String(index+1):screen.name);
+  }
  }
- const quantityRows=Array.from(equipment.values(),item=>[item.name,`${f(item.quantity)} ${item.unit}`]);
- quantityRows.push(...trussStockRows(project,trusses));
+ const hardware=Array.from(equipment.values(),item=>[item.name,`${f(item.quantity)} ${item.unit}`]);
+ const infrastructure=trussStockRows(project,trusses);
  const signalLines=outputPlans.map(signalLineSummary);
  const signalCount=signalLines.reduce((sum,lines)=>sum+lines.count,0);
  const signalIncomplete=signalLines.some(lines=>!lines.complete);
  const powerCount=distribution.screenPlans.reduce((sum,{plan})=>sum+plan.ports.length,0);
- quantityRows.push(
+ infrastructure.push(
   ['UTP linijos (pagrindinės + atsarginės)',`${f(signalCount,0)} + ${f(signalCount,0)} = ${f(signalCount*2,0)}${signalIncomplete?' · nepilna':''}`],
   ['Maitinimo grandinės',`${f(powerCount,0)} vnt.`],
   ['Nepriklausomi 32 A įvadai',`${f(distribution.feeds.length,0)} vnt.`],
   ['Stagebox',`${f(distribution.boxCount,0)} vnt.`]
  );
- const routingIncomplete=signalIncomplete||distribution.incomplete;
- if(routingIncomplete){
+ const head=numbered?['Panelės ir kabinimo įranga','Iš viso','Santvaros, jungtys ir maitinimas','Iš viso']:['Reikalinga įranga ir jungtys','Kiekis'];
+ const body:RowInput[]=numbered
+  ? Array.from({length:Math.max(hardware.length,infrastructure.length)},(_,i)=>[...(hardware[i]??['','']),...(infrastructure[i]??['',''])])
+  : [...hardware,...infrastructure];
+ const notes=Array.from(mountingIssues,([issue,screens])=>
+  `${numbered?'Nr. ':''}${screens.join(', ')} · ${issue}`);
+ if(signalIncomplete||distribution.incomplete){
   const drawingsIncluded=(!signalIncomplete||sections.has('signalDrawing'))&&(!distribution.incomplete||sections.has('powerDrawing'));
-  quantityRows.push([drawingsIncluded?'Komutacija nepilna. Žr. ekranų brėžinius.':'Komutacija nepilna.','']);
+  notes.unshift(drawingsIncluded?'Komutacija nepilna. Žr. ekranų brėžinius.':'Komutacija nepilna.');
  }
+ for(const note of notes)body.push([{content:note,colSpan:head.length}]);
  autoTable(doc,{
-  startY:equipmentY,head:[['Reikalinga įranga ir jungtys','Kiekis']],body:[...quantityRows,...mountingIssues],
+  startY:equipmentY,head:[head],body,
   margin:{top:12,left:12,right:12,bottom:14},
-  styles:{font:'OpenSans',fontStyle:'normal',fontSize:9,cellPadding:1.25},
-  headStyles:{fillColor:[35,65,72]},columnStyles:{1:{halign:'right',cellWidth:42}},
+  styles:{font:'OpenSans',fontStyle:'normal',fontSize:numbered?8.5:9,cellPadding:numbered?1:1.25},
+  headStyles:{fillColor:[35,65,72]},columnStyles:numbered
+   ? {0:{cellWidth:100},1:{cellWidth:25,halign:'right'},3:{cellWidth:38,halign:'right'}}
+   : {1:{halign:'right',cellWidth:42}},
   rowPageBreak:'avoid'
  });
  return (doc as unknown as {lastAutoTable:{finalY:number}}).lastAutoTable.finalY+6;
@@ -144,11 +166,13 @@ export function createProjectPDF(project:Project,fontBase64:string,date=new Date
  }
  const hangingScreens=screens.filter(screen=>screen.mounting?.mode!=='standing');
  if(sections.has('mounting') && hangingScreens.length){
+  const numbered=sections.has('overview');
+  const columns=numbered?['Ekranų Nr. (kiekiai vienam ekranui)',...riggingColumns.slice(2)]:riggingColumns;
   autoTable(doc,{
-   startY:summaryY,head:[riggingColumns],body:riggingRows(project,trusses),
+   startY:summaryY,head:[columns],body:riggingRows(project,trusses,numbered),
    margin:{top:12,left:12,right:12,bottom:14},rowPageBreak:'avoid',
    styles:{font:'OpenSans',fontStyle:'normal',fontSize:8,cellPadding:1.5},
-   headStyles:{fillColor:[35,65,72]},columnStyles:{5:{cellWidth:52}}
+   headStyles:{fillColor:[35,65,72]},columnStyles:{[numbered?4:5]:{cellWidth:52}}
   });
   summaryY=(doc as unknown as {lastAutoTable:{finalY:number}}).lastAutoTable.finalY+4;
   if(firstPage && doc.getNumberOfPages()>1)return finishReport(doc,true);
