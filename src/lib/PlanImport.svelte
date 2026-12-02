@@ -31,6 +31,7 @@
  import {withDrawingSupportCount} from './vwx-rig-assignments';
  export let screens:Screen[],catalog:Panel[],apply:(items:Screen[],action:'create'|'mounting',drawings:DrawingProject,images:Partial<Record<'front'|'plan',HTMLImageElement>>)=>void;
  export let selectedScreen:Screen|undefined=undefined;
+ export let revision:string|undefined=undefined;
  export let initial:DrawingProject|undefined;
  export let onchange:(drawings:DrawingProject)=>void;
  export let onclear:()=>void;
@@ -843,6 +844,7 @@
  }
  async function exportDrawing(view:'front'|'plan'|'both',format:'jpg'|'png'){
   try{
+   const exportRevision=revision;
    const sheets:DrawingSheet[]=[];
    const model=exportScene;
    const nativeData=model&&((!front&&view!=='plan')||(nativePlan&&view!=='front'))?modelView.getExportScreens(model.panels,selectedFields):undefined;
@@ -865,7 +867,7 @@
    }
    const name=(view!=='front'&&nativePlan?model?.fileName:view!=='plan'?front?.name??model?.fileName:plan?.name)??'Brėžinys';
    const suffix=view==='both'?' - priekis ir planas':view==='front'?' - priekis':' - planas';
-   await downloadImage(composeDrawingSheets(sheets,format),name.replace(/\.[^.]+$/,'')+suffix,format);
+   await downloadImage(composeDrawingSheets(sheets,format,exportRevision),name.replace(/\.[^.]+$/,'')+suffix,format);
   }catch(e){status=(e instanceof Error&&e.message)||'Nepavyko eksportuoti brėžinio '+format.toUpperCase()+' formatu.';}
  }
 </script>

@@ -94,7 +94,16 @@ test('drawing assignments, incomplete edits, calibration and separate chains sur
  assert.throws(()=>parseProject({...project,drawings:{...drawings,chain:[{x:2,y:0}]}}));
 });
 test('projects predating drawings still save and reopen without any image store',async()=>{
- assert.deepEqual(await openProjectFile(await projectFile(project)),project);
+ const legacy=new Blob([JSON.stringify(project)],{type:'application/json'});
+ assert.deepEqual(await openProjectFile(legacy),project);
+ const saved=await projectFile(project);
+ const data=JSON.parse(await saved.text());
+ assert.equal(data.version,1);
+ assert.equal(data.revision,'1.0');
+ assert.equal(data.copyright,'© Video Projektai');
+ assert.deepEqual(await openProjectFile(saved),{...project,revision:'1.0'});
+ const revised={...project,revision:'R2.1 – peržiūra'};
+ assert.deepEqual(await openProjectFile(await projectFile(revised)),revised);
 });
 test('roof references, point colours and individual exclusions survive a project round trip',()=>{
  const state:DrawingProject={...drawings,mode:'datum',rigColors:{blue:true,red:false},

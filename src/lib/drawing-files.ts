@@ -1,4 +1,5 @@
 import {parseProject,type Panel,type Project} from './project.ts';
+import {exportMark,getProjectRevision,projectCopyright} from './export-mark.ts';
 import {drawingSources,type DrawingSource,type VwxDrawing} from './drawing-project.ts';
 import {validVwxScene,type VwxScene,type VwxVec3} from './vwx-types.ts';
 
@@ -157,7 +158,8 @@ export async function projectFile(project:Project){
  for(const model of project.drawings?.vwxModels??[]){
   models[model.hash]=await (await readDrawingImage(model)).text();
  }
- const payload={...project,...(Object.keys(images).length?{drawingImages:images}:{}),...(Object.keys(models).length?{drawingModels:models}:{})};
+ const payload={...project,revision:getProjectRevision(project),copyright:projectCopyright,
+  ...(Object.keys(images).length?{drawingImages:images}:{}),...(Object.keys(models).length?{drawingModels:models}:{})};
  return new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
 }
 
@@ -268,7 +270,7 @@ export async function projectPackage(project:Project){
   const ext=image.type==='image/jpeg'?'jpg':image.type==='image/webp'?'webp':'png';
   entries[label+'.'+ext]=new Uint8Array(await image.arrayBuffer());
  }
- return new Blob([new Uint8Array(zipSync(entries,{level:0}))],{type:'application/zip'});
+ return new Blob([new Uint8Array(zipSync(entries,{level:0,comment:exportMark(project)}))],{type:'application/zip'});
 }
 
 export async function openProjectFile(file:Blob,catalog:Panel[]=[]){
@@ -282,7 +284,7 @@ export async function openProjectFile(file:Blob,catalog:Panel[]=[]){
  }
  const raw=JSON.parse(await file.text());
  if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('Netinkamas projekto failas.');
- const {drawingImages,drawingModels,...metadata}=raw;
+ const {drawingImages,drawingModels,copyright,...metadata}=raw;
  if(file.size>5_000_000&&!metadata.drawings?.files?.length&&!metadata.drawings?.vwxModels?.length)throw Error('Failas per didelis.');
  const project=parseProject(metadata,catalog);
  const entries:ImageEntry[]=[];

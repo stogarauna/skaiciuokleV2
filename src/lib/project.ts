@@ -8,12 +8,13 @@ import {angleIssue} from './geometry.ts';
 import {validateFoh,type FohDiagram} from './foh-diagram.ts';
 import {validDrawings,type DrawingProject} from './drawing-project.ts';
 import {cabinetCounts,validMixed,type MixedPanels} from './mixed-panels.ts';
+import {getProjectRevision,maxRevisionLength} from './export-mark.ts';
 export interface Panel {
  name:string; resX:number; resY:number; widthM:number; heightM:number; depthM?:number|null; frameHalfKg?:number|null; frame1Kg?:number|null;
  power:number|null; weightKg:number|null; [key:string]:unknown;
 }
 export interface Screen { pixelMap?:ScreenMap; id:string; name:string; panel:Panel; cols:number; rows:number; removed:string[]; mixed?:MixedPanels; vwxSource?:{layerId:string;wallIds:string[];folded?:boolean}; x:number; y:number; curvature?:{angleDeg:number}; mounting?:Mounting; signal?:SignalSettings; powerRouting?:PowerSettings }
-export interface Project { pixelMap?:MapSettings; version:1; name:string; screens:Screen[]; equipmentWeights?:EquipmentWeights; fohDiagram?:FohDiagram; transport?:Plan; bridle?:Bridle; drawings?:DrawingProject }
+export interface Project { pixelMap?:MapSettings; version:1; revision?:string; name:string; screens:Screen[]; equipmentWeights?:EquipmentWeights; fohDiagram?:FohDiagram; transport?:Plan; bridle?:Bridle; drawings?:DrawingProject }
 export const uid=()=>globalThis.crypto.randomUUID();
 export function makeScreen(panel:Panel,index=0):Screen { return {id:uid(),name:index===0?'Pagrindinis ekranas':`Ekranas ${index+1}`,panel:structuredClone(panel),cols:8,rows:5,removed:[],x:index*5,y:0}; }
 export function stats(s:Screen){
@@ -45,6 +46,7 @@ export function parseProject(value:unknown,catalog:Panel[]=[]):Project {
  if(!value||typeof value!=='object')throw Error('Netinkamas projekto failas.');
  const p=value as Project;
  if(p.version!==1||typeof p.name!=='string'||!Array.isArray(p.screens)||p.screens.length>50)throw Error('Nepalaikomas projekto formatas.');
+ if(p.revision!==undefined&&(typeof p.revision!=='string'||[...p.revision.trim()].length>maxRevisionLength))throw Error('Netinkama projekto versijos žyma.');
  if(p.equipmentWeights!==undefined&&(!p.equipmentWeights||equipmentKeys.some(k=>p.equipmentWeights![k]!==null&&(!Number.isFinite(p.equipmentWeights![k])||p.equipmentWeights![k]!<0))))throw Error('Netinkami įrangos svoriai.');
  if(p.fohDiagram!==undefined&&!validateFoh(p.fohDiagram))throw Error('Netinkami FOH signalo schemos duomenys.');
  if(p.bridle!==undefined&&!validBridle(p.bridle))throw Error('Netinkami bridle duomenys.');
@@ -72,6 +74,7 @@ export function parseProject(value:unknown,catalog:Panel[]=[]):Project {
  if(s.removed.some(k=>typeof k!=='string'||!/^\d+,\d+$/.test(k)||Number(k.split(',')[0])>=s.cols||Number(k.split(',')[1])>=s.rows)||new Set(s.removed).size!==s.removed.length)throw Error('Netinkamas panelių išdėstymas.');
  }
  const project=structuredClone(p);
+ if(project.revision!==undefined)project.revision=getProjectRevision(project);
  project.screens=project.screens.map(screen=>({...screen,panel:resolvePanelDepth(screen.panel,catalog),
   ...(screen.mixed?{mixed:{...screen.mixed,large:resolvePanelDepth(screen.mixed.large,catalog)}}:{})}));
  return project;

@@ -1,5 +1,6 @@
 <script lang="ts">
- import ProjectNameField from './ProjectNameField.svelte';
+ import ProjectTextField from './ProjectTextField.svelte';
+ import {exportMark} from './export-mark.ts';
  import type {Project,Screen} from './project.ts';
  import {
   canSplitScreen,changeMapSplit,defaultMap,findOutputSpace,mapItemKey,mapItemName,mapOutputs,maxMapOutputs,
@@ -40,12 +41,12 @@
  $: items=view==='scene'?scene.items:packed.filter(p=>p.output===page);
  $: visible=drag&&drag.snapshot===project?drag.items.map(p=>mapItemKey(p)===drag?.id?{...p,x:p.x+drag.dx,y:p.y+drag.dy}:p):items;
  $: issues=view==='output'?outputIssues(visible,settings):[];
- $: if(canvas)preview(canvas,visible,frameSize,view,project.name);
- function preview(el:HTMLCanvasElement,entries:MapItem[],size:MapSettings,mode:MapView,name:string){
+ $: if(canvas)preview(canvas,visible,frameSize,view,project.name,exportMark(project));
+ function preview(el:HTMLCanvasElement,entries:MapItem[],size:MapSettings,mode:MapView,name:string,mark:string){
   const k=Math.min(1,1800/size.width,1250/size.height);
   el.width=Math.max(1,Math.round(size.width*k));el.height=Math.max(1,Math.round(size.height*k));
   const ctx=el.getContext('2d');if(!ctx)return;
-  ctx.scale(el.width/size.width,el.height/size.height);paintMap(ctx,entries,size,mode,name);
+  ctx.scale(el.width/size.width,el.height/size.height);paintMap(ctx,entries,size,mode,name,mark);
  }
  function editSettings(patch:Partial<MapSettings>){
   error='';drag=null;onchange({...project,pixelMap:{...settings,...patch}});
@@ -208,7 +209,7 @@
   try{
    const suffix=view==='output'?'OUT-'+page:'scenine-kompozicija';
    const basename=(project.name.trim().slice(0,100)||'LED projektas')+'-'+suffix;
-   const file=await exportMap(items,frameSize,view,project.name,basename,format);
+   const file=await exportMap(items,frameSize,view,project.name,basename,format,exportMark(project));
    download(file.blob,file.filename);
   }catch(e){error=e instanceof Error?e.message:'Nepavyko eksportuoti vaizdo.';}
   finally{busy=false;}
@@ -239,7 +240,7 @@
  {/if}
  <div class="settings">
   {#if view==='scene'}
-   <ProjectNameField name={project.name} onrename={(name,first)=>onchange({...project,name},first)}/>
+   <ProjectTextField label="Projekto pavadinimas" value={project.name} fallback="Naujas LED projektas" onchange={(name,first)=>onchange({...project,name},first)}/>
   {/if}
   <label>{view==='output'?'OUT '+page+' raiška':'Kompozicijos drobė'}<select aria-label={view==='output'?'OUT '+page+' raiška':'Kompozicijos drobė'} value={frameSize.width+'x'+frameSize.height} on:change={e=>{const [w,h]=e.currentTarget.value.split('x').map(Number);resizeFrame(w,h);}}>
    {#each presets as preset}<option value={preset.join('x')}>{preset.join(' × ')}</option>{/each}

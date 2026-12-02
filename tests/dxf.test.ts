@@ -89,6 +89,24 @@ test('R12 exports closed classic polylines without any modern DXF entity fields'
  assert.ok(closed.length>=4);
 });
 
+test('the project revision is a separate Unicode CAD annotation above the drawing',()=>{
+ const s={...makeScreen(panel),x:8,y:-3};
+ const mark='© Video Projektai · Projekto versija M1–ė';
+ const plain=cadEntities([s],'M1');
+ const annotated=cadEntities([s],'M1',[],mark);
+ assert.deepEqual(annotated.filter(entity=>entity.layer!=='AUTORYSTE'),plain);
+ const stamp=annotated.find(entity=>entity.layer==='AUTORYSTE');
+ assert.ok(stamp?.type==='text');
+ assert.equal(stamp.text,mark);
+ const top=Math.max(...plain.flatMap(entity=>entity.type==='text'?[entity.at.y+entity.height]:
+  (entity.type==='line'?[entity.a,entity.b]:entity.points).map(point=>point.y)));
+ assert.ok(stamp.at.y-stamp.height>top);
+ const dxf=createDXF([s],'M1',[],'M1–ė');
+ assert.ok(dxf.includes('0\r\nTEXT\r\n8\r\nAUTORYSTE\r\n'));
+ assert.ok(dxf.includes('\\U+00A9 Video Projektai \\U+00B7 Projekto versija M1\\U+2013\\U+0117'));
+ assert.ok(createDXF([s],'M1').includes('Projekto versija 1.0'));
+});
+
 test('catalog depth drives separate thick segments and signed angles for old projects',()=>{
  for(const angle of [-10,10]){
   const s={...makeScreen({...panel,depthM:angle<0?null:.8}),cols:4,rows:2,curvature:{angleDeg:angle}};

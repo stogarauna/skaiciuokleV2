@@ -1,7 +1,9 @@
 import type {Screen} from './project.ts';
 import {cabinetPositions} from './mixed-panels.ts';
 import {drawVideoProjektaiLogo,videoProjektaiLogoAspect} from './videoprojektai-logo.ts';
-import {defaultMap,mapColor,pixelMapDimensions,sceneExportScale,type Box,type MapItem,type MapSettings,type MapStyle} from './map-layout.ts';
+import {exportMark} from './export-mark.ts';
+import {addRasterExportMark} from './raster-export-mark.ts';
+import {defaultMap,mapColor,pixelMapDimensions,sceneExportScale,screenOutputItems,type Box,type MapItem,type MapSettings,type MapStyle} from './map-layout.ts';
 
 export {pixelMapDimensions};
 export type PixelMapFormat = 'png' | 'jpg';
@@ -81,13 +83,53 @@ function drawSceneLabel(ctx:CanvasRenderingContext2D,area:Box,title:string,resol
   left+=textWidth+gap*font;
  });
 }
-function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,sceneFont:number) {
+function drawMapMark(ctx:CanvasRenderingContext2D,mark:string,box:Box,background=false){
+ const {x,y,width,height}=box;
+ if(width<=2||height<=2)return;
+ const separator=mark.indexOf(' · '),lines=separator<0?[mark]:[mark.slice(0,separator),mark.slice(separator+3)];
+ ctx.font=`100px ${ui}`;
+ const fit=(lines:string[])=>Math.min(height/(lines.length*1.2),(width*.94)*100/Math.max(1,...lines.map(line=>ctx.measureText(line).width)));
+ const single=fit([mark]),stacked=fit(lines);
+ const texts=single>=stacked?[mark]:lines,font=Math.max(single,stacked);
+ if(background){ctx.fillStyle='#101920';ctx.fillRect(x,y,width,height);}
+ ctx.font=`${font}px ${ui}`;ctx.fillStyle='#dce9ec';ctx.textAlign='center';ctx.textBaseline='middle';
+ texts.forEach((text,index)=>ctx.fillText(text,x+width/2,y+height/2+(index-(texts.length-1)/2)*font*1.2,width*.94));
+}
+function drawOutputMarks(ctx:CanvasRenderingContext2D,mark:string,item:MapItem,primary:Box,test:boolean,cabinets:ReturnType<typeof cabinetPositions>,cw:number,ch:number,inset:number){
+ const pieces=item.screen.pixelMap?.split?screenOutputItems(item.screen,0):[];
+ if(!pieces[0]?.part){drawMapMark(ctx,mark,primary,test);return;}
+ // Use the configured source partition for both the full map and individual
+ // OUTs, including cuts halfway through a cabinet. Destination X/Y never enter.
+ for(const piece of pieces){
+  if(item.part && item.part.index!==piece.part!.index)continue;
+  const {sourceX:x,sourceY:y}=piece.part!;
+  const right=x+piece.width,bottom=y+piece.height;
+  if(primary.x>=x && primary.y>=y && primary.x+primary.width<=right && primary.y+primary.height<=bottom){
+   drawMapMark(ctx,mark,primary,test);
+   continue;
+  }
+  // Prefer a complete cabinet. A narrow slice still gets its own intact mark
+  // inside the largest available cabinet fragment, clear of all panel edges.
+  let best:Box|undefined;
+  for(let i=cabinets.length-1;i>=0;i--){
+   const cell=cabinets[i];
+   const left=Math.max(x,cell.c*cw)+inset,top=Math.max(y,cell.r*ch)+inset;
+   const width=Math.min(right,(cell.c+cell.span)*cw)-inset-left;
+   const height=Math.min(ch*.23,Math.min(bottom,(cell.r+1)*ch)-inset-top);
+   if(width>2 && height>2 && (!best || width*height>best.width*best.height))best={x:left,y:top,width,height};
+  }
+  if(best)drawMapMark(ctx,mark,best,true);
+ }
+}
+function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,sceneFont:number,mark:string) {
  const scene=sceneFont>0;
  const {screen:s,color}=item,part=scene?undefined:item.part;
  const {width:w,height:h}=part?pixelMapDimensions(s):item;
  const cw=w/s.cols,ch=h/s.rows,unit=Math.min(cw,ch);
  const cabinets=cabinetPositions(s);
- if(!cabinets.length)return;
+ if(!cabinets.length)return false;
+ if(part && !cabinets.some(({c,r,span})=>c*cw<part.sourceX+item.width && (c+span)*cw>part.sourceX &&
+  r*ch<part.sourceY+item.height && (r+1)*ch>part.sourceY))return false;
  const test=style==='test'&&!scene;
  ctx.save();ctx.translate(item.x,item.y);
  if(part){
@@ -133,7 +175,8 @@ function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,sce
  const px=pixelMapDimensions(s),res=`${px.width} × ${px.height} px`;
  const size=`${m(s.cols*s.panel.widthM)} × ${m(s.rows*s.panel.heightM)} m`;
  const grid=s.mixed?`${s.cols} × ${s.rows} lang.`:`${s.cols} × ${s.rows} panelių`;
- const xy=part?'X 0   Y 0':`X ${item.x}   Y ${item.y}`;
+ const source=part||s.pixelMap?.split;
+ const xy=source?'X 0   Y 0':`X ${item.x}   Y ${item.y}`;
  const title=s.name.trim()||'Ekranas';
  if(scene){
   drawSceneLabel(ctx,{x:ax,y:ay,width:aw,height:ah},title,res,size,sceneFont);
@@ -143,7 +186,17 @@ function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,sce
   badge(ctx,res,cx,cy+font*.08,font*.65,aw*.94,'center');
   const corner=Math.min(font*.52,unit*.27),first=cabinets[0];
   badge(ctx,xy,first.c*cw+line,first.r*ch+line,corner,Math.min(w-first.c*cw,aw)*.98,'left');
-  badge(ctx,`${size}  ·  ${grid}  ·  ${cabinets.length} vnt.`,cx,ay+ah-corner*1.38-line,corner,aw*.96,'center',true);
+  const bottomLabel=ay+ah-corner*1.38-line;
+  badge(ctx,`${size}  ·  ${grid}  ·  ${cabinets.length} vnt.`,cx,bottomLabel,corner,aw*.96,'center',true);
+  // Attach the imprint to the bottom label inside a single installed cabinet.
+  // Source coordinates keep it continuous if this screen is split over OUTs.
+  const col=area.x+Math.floor(area.width/2),row=area.y+area.height-1;
+  const cabinet=cabinets.find(cell=>cell.r===row && cell.c<=col && cell.c+cell.span>col);
+  if(cabinet){
+   const inset=Math.max(line,1),markHeight=Math.min(ch*.23,bottomLabel-row*ch-2*inset);
+   drawOutputMarks(ctx,mark,item,{x:cabinet.c*cw+inset,y:bottomLabel-inset-markHeight,
+    width:cabinet.span*cw-2*inset,height:markHeight},true,cabinets,cw,ch,inset);
+  }
  }else{
   const font=Math.min(aw*.115,ah*.12,Math.max(14,Math.min(w,h)*.09));
   const cardW=Math.min(aw*.94,Math.max(font*10.4,aw*.48)),cardH=Math.min(ah*.88,font*5.1);
@@ -154,13 +207,15 @@ function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,sce
   const write=(text:string,offset:number,fs:number,face:string,ink:string)=>{
    ctx.font=`${fs}px ${face}`;ctx.fillStyle=ink;ctx.fillText(text,tx,y+cardH*offset,tw);
   };
-  write(part?'ŠALTINIS':'OUT '+item.output,.13,font*.32,mono,color);
-  ctx.font=`bold ${font}px ${ui}`;ctx.fillStyle='#fff';ctx.fillText(title,tx,y+cardH*.34,tw);
-  write(res,.54,font*.62,ui,'#f3f7fa');
-  ctx.fillStyle='#38505c';ctx.fillRect(x+pad,y+cardH*.65,tw,Math.max(.5,font*.018));
-  write(xy,.76,font*.40,mono,color);write(`${size}  ·  ${grid}  ·  ${cabinets.length} vnt.`,.91,font*.36,ui,'#d9e3eb');
+  write(source?'ŠALTINIS':'OUT '+item.output,.085,font*.32,mono,color);
+  ctx.font=`bold ${font}px ${ui}`;ctx.fillStyle='#fff';ctx.fillText(title,tx,y+cardH*.25,tw);
+  write(res,.42,font*.62,ui,'#f3f7fa');
+  ctx.fillStyle='#38505c';ctx.fillRect(x+pad,y+cardH*.54,tw,Math.max(.5,font*.018));
+  write(xy,.63,font*.40,mono,color);write(`${size}  ·  ${grid}  ·  ${cabinets.length} vnt.`,.74,font*.36,ui,'#d9e3eb');
+  drawOutputMarks(ctx,mark,item,{x:tx,y:y+cardH*.80,width:tw,height:cardH*.18},false,cabinets,cw,ch,Math.max(line,1));
  }
  ctx.restore();
+ return true;
 }
 
 function drawSceneHeader(ctx:CanvasRenderingContext2D,size:MapSettings,name:string) {
@@ -193,10 +248,12 @@ function drawSceneHeader(ctx:CanvasRenderingContext2D,size:MapSettings,name:stri
  lines.forEach((line,i)=>ctx.fillText(line,margin,h*.139+(i-.5)*fittedFont*1.15,titleWidth));
 }
 
-function drawSceneFrame(ctx:CanvasRenderingContext2D,items:MapItem[],size:MapSettings,name:string){
+function drawSceneFrame(ctx:CanvasRenderingContext2D,items:MapItem[],size:MapSettings,name:string,mark:string){
+ const {width:w,height:h}=size,unit=Math.min(w/16,h/9);
+ ctx.fillStyle='#a4b7c1';ctx.textAlign='right';ctx.textBaseline='middle';
+ ctx.font=`${unit*.15}px ${ui}`;ctx.fillText(mark,w*.95,h*.955,w*.90);
  if(!items.length)return;
  drawSceneHeader(ctx,size,name);
- const {width:w,height:h}=size,unit=Math.min(w/16,h/9);
  const bottom=Math.max(...items.map(p=>p.y+p.height)),sorted=[...items].sort((a,b)=>a.x-b.x);
  const scale=sorted[0].width/(sorted[0].screen.cols*sorted[0].screen.panel.widthM);
  function drawGap(start:number,end:number){
@@ -212,31 +269,38 @@ function drawSceneFrame(ctx:CanvasRenderingContext2D,items:MapItem[],size:MapSet
  let edge=sorted[0].x+sorted[0].width;
  for(const p of sorted.slice(1)){if(p.x>edge)drawGap(edge,p.x);edge=Math.max(edge,p.x+p.width);}
 }
-export function paintMap(ctx:CanvasRenderingContext2D,items:MapItem[],size:MapSettings,view:MapView,name:string) {
+export function paintMap(ctx:CanvasRenderingContext2D,items:MapItem[],size:MapSettings,view:MapView,name:string,mark=exportMark()) {
  ctx.save();ctx.fillStyle=view==='output'?'#000':'#101820';ctx.fillRect(0,0,size.width,size.height);
- if(view==='scene')drawSceneFrame(ctx,items,size,name);
+ if(view==='scene')drawSceneFrame(ctx,items,size,name,mark);
  const sceneFont=view==='scene'?Math.min(size.width/94,size.height/50):0;
- for(const item of items)drawScreen(ctx,item,size.style,sceneFont);
+ let hasCabinets=false;
+ for(const item of items)if(drawScreen(ctx,item,size.style,sceneFont,mark))hasCabinets=true;
+ if(view==='output'&&!hasCabinets)drawMapMark(ctx,mark,{
+  x:size.width*.05,y:size.height*.91,width:size.width*.9,height:Math.min(size.height*.05,size.width*.024)
+ });
  ctx.restore();
 }
-export async function exportMap(items:MapItem[],size:MapSettings,view:MapView,projectName:string,basename:string,format:PixelMapFormat) {
+export async function exportMap(items:MapItem[],size:MapSettings,view:MapView,projectName:string,basename:string,format:PixelMapFormat,mark=exportMark()) {
  const scale=view==='scene'?sceneExportScale(size):1;
  const width=size.width*scale,height=size.height*scale,canvas=document.createElement('canvas');
  try {
   canvas.width=width;canvas.height=height;
   const ctx=canvas.getContext('2d');if(!ctx)throw Error('Nepavyko sukurti pikselių žemėlapio.');
   if(scale!==1)ctx.scale(scale,scale);
-  paintMap(ctx,items,size,view,projectName);
+  paintMap(ctx,items,size,view,projectName,mark);
   const mime=format==='png'?'image/png':'image/jpeg';
   const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(image=>{
    if(image?.size && image.type===mime)resolve(image);
    else reject(Error('Nepavyko išsaugoti pikselių žemėlapio pasirinktu formatu.'));
   },mime,format==='jpg'?1:undefined));
-  const safe=basename.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').slice(0,140)||'Ekranas';
-  return {blob,filename:`${safe}-${width}x${height}.${format}`};
+  const safe=(value:string)=>value.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g,'-');
+  const suffix=`-${safe(mark)}-${width}x${height}.${format}`;
+  const letters=Array.from(safe(basename)||'Ekranas').slice(0,140),encoder=new TextEncoder();
+  while(letters.length && encoder.encode(letters.join('')+suffix).length>255)letters.pop();
+  return {blob:await addRasterExportMark(blob,mark),filename:letters.join('')+suffix};
  }finally{canvas.width=0;canvas.height=0;}
 }
-export async function createPixelMap(screen:Screen,format:PixelMapFormat,style:MapStyle='test',color=mapColor(screen,0)) {
+export async function createPixelMap(screen:Screen,format:PixelMapFormat,style:MapStyle='test',color=mapColor(screen,0),mark=exportMark()) {
  const dims=pixelMapDimensions(screen);
- return exportMap([{screen,...dims,color,output:1,x:0,y:0}],{...defaultMap,...dims,style},'output','',screen.name.trim().slice(0,90),format);
+ return exportMap([{screen,...dims,color,output:1,x:0,y:0}],{...defaultMap,...dims,style},'output','',screen.name.trim().slice(0,90),format,mark);
 }

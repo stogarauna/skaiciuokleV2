@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {cableIssue,diagramView,exampleFoh,fohCsv,gearCsv,validateFoh} from '../src/lib/foh-diagram.ts';
 import {diagramSvg} from '../src/lib/signal-diagram-export.ts';
+import {exportMark} from '../src/lib/export-mark.ts';
 import {parseProject} from '../src/lib/project.ts';
 
 test('FOH cable identifiers, zones and links survive a project JSON round trip',()=>{
@@ -46,4 +47,21 @@ test('a project keeps custom equipment and cable metadata on JSON round trip',()
  assert.deepEqual(restored.fohDiagram,graph);
  assert.match(fohCsv(graph),/"Atsarginis";"36";"CAT dėžė"/);
  assert.match(diagramSvg(graph,'A&B <FOH>',true,true).markup,/A&amp;B &lt;FOH&gt;/);
+});
+
+test('FOH exports preserve device and cable records and carry the selected revision',()=>{
+ const graph=exampleFoh();
+ const mark=exportMark({revision:'2.1 <A&B>; "scena"'});
+ const quoted='"'+mark.replaceAll('"','""')+'"';
+ for(const encode of [fohCsv,gearCsv]){
+  const [header,...rows]=encode(graph,mark).split('\r\n');
+  assert.ok(header.endsWith(';"Eksporto žyma"'));
+  assert.ok(rows.length>0 && rows.every(row=>row.endsWith(';'+quoted)));
+  const empty=encode({...graph,devices:[],cables:[]},mark);
+  assert.equal(empty.split('\r\n').length,1);
+  assert.ok(empty.endsWith(mark.replaceAll('"','""')+'"'));
+ }
+ const svg=diagramSvg(graph,'Schema',true,true,mark);
+ assert.ok(svg.markup.includes('2.1 &lt;A&amp;B&gt;; &quot;scena&quot;'));
+ assert.ok(diagramSvg(graph,'Schema',true,true).markup.includes(exportMark()));
 });

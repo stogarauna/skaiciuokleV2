@@ -1,11 +1,13 @@
 import type {CadEntity} from './dxf.ts';
+import {drawExportFooter,exportFooterHeight} from './export-footer.ts';
+import {exportMark} from './export-mark.ts';
 
 const palette: Record<string,string> = {
  PANELES:'#77bec2', GEOMETRIJA:'#77d8cd', MATMENYS:'#aae8b3',
  ISGAUBIMAS:'#ffcf7b', KAMPAI:'#ffcf7b', NUMERIAI:'#d4e0ee', PASTABOS:'#eef4fa'
 };
 
-export function drawCad(entities: CadEntity[],canvas=document.createElement('canvas')): HTMLCanvasElement {
+export function drawCad(entities: CadEntity[],canvas=document.createElement('canvas'),mark?:string): HTMLCanvasElement {
  const ctx=canvas.getContext('2d');
  if(!ctx)throw Error('Nepavyko sukurti PNG brėžinio.');
  const font=(height:number)=>`${height*1.3}px Arial, sans-serif`;
@@ -28,11 +30,14 @@ export function drawCad(entities: CadEntity[],canvas=document.createElement('can
  }
  const padding=160;
  const scale=3200/Math.max(right-left+2*padding,top-bottom+2*padding);
- canvas.width=Math.ceil((right-left+2*padding)*scale);
- canvas.height=Math.ceil((top-bottom+2*padding)*scale);
+ const drawingWidth=Math.ceil((right-left+2*padding)*scale);
+ const drawingHeight=Math.ceil((top-bottom+2*padding)*scale);
+ canvas.width=mark?Math.max(480,drawingWidth):drawingWidth;
+ const footer=mark?exportFooterHeight(canvas.width):0;
+ canvas.height=drawingHeight+footer;
  ctx.fillStyle='#101923';
  ctx.fillRect(0,0,canvas.width,canvas.height);
- ctx.setTransform(scale,0,0,scale,(padding-left)*scale,(padding+top)*scale);
+ ctx.setTransform(scale,0,0,scale,(padding-left)*scale+(canvas.width-drawingWidth)/2,(padding+top)*scale);
  ctx.textAlign='center';
  ctx.textBaseline='middle';
  ctx.lineWidth=Math.max(8,1/scale);
@@ -60,11 +65,12 @@ export function drawCad(entities: CadEntity[],canvas=document.createElement('can
   ctx.strokeStyle=color;
   ctx.stroke();
  }
+ if(mark)drawExportFooter(ctx,mark,canvas.width,drawingHeight,footer);
  return canvas;
 }
 
-export async function downloadCadPNG(entities:CadEntity[],filename:string){
- const canvas=drawCad(entities);
+export async function downloadCadPNG(entities:CadEntity[],filename:string,revision?:string){
+ const canvas=drawCad(entities,undefined,exportMark({revision}));
  const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(result=>{
   if(result)resolve(result);
   else reject(Error('Nepavyko sukurti PNG brėžinio.'));

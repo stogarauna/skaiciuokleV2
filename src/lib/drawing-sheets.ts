@@ -1,4 +1,6 @@
 import {drawAnnotations,type DrawingAnnotations} from './plan-annotations.ts';
+import {exportMark} from './export-mark.ts';
+import {drawExportFooter,exportFooterHeight} from './export-footer.ts';
 
 export type DrawingSheet = {
  title:string;
@@ -11,13 +13,14 @@ export function imageSheet(title:string,image:HTMLCanvasElement):DrawingSheet {
  return {title,width:image.width,height:image.height,paint:ctx=>ctx.drawImage(image,0,0)};
 }
 
-export function composeDrawingSheets(sheets:DrawingSheet[],format:'jpg'|'png'){
+export function composeDrawingSheets(sheets:DrawingSheet[],format:'jpg'|'png',revision?:string){
  const combined=sheets.length>1;
- const width=Math.max(...sheets.map(sheet=>sheet.width));
+ const width=Math.max(480,...sheets.map(sheet=>sheet.width));
  const titleSize=Math.max(16,Math.round(width/100)),header=combined?titleSize*2:0;
+ const footerHeight=exportFooterHeight(width);
  const canvas=document.createElement('canvas');
  canvas.width=width;
- canvas.height=sheets.reduce((sum,sheet)=>sum+header+sheet.height,0);
+ canvas.height=sheets.reduce((sum,sheet)=>sum+header+sheet.height,0)+footerHeight;
  const ctx=canvas.getContext('2d');
  if(!ctx)throw Error('Nepavyko paruošti brėžinio vaizdo.');
  if(combined||format==='jpg'){ctx.fillStyle='white';ctx.fillRect(0,0,width,canvas.height);}
@@ -34,6 +37,7 @@ export function composeDrawingSheets(sheets:DrawingSheet[],format:'jpg'|'png'){
   ctx.restore();
   y+=sheet.height;
  }
+ drawExportFooter(ctx,exportMark({revision}),width,y,footerHeight,true);
  return canvas;
 }
 

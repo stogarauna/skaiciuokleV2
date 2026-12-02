@@ -1,3 +1,5 @@
+import {exportMark} from './export-mark.ts';
+
 export const signals = ['HDMI','DVI','SDI','DisplayPort','LED duomenys','Optika (LED)','Valdymo tinklas','NDI','Dante','AES3','Analoginis garsas','DMX','USB','Timecode',"1/4\" TRS","12VDC","3.5mm TRS","AES/EBU","BNC","Cam-Lock","DB-9","Edison","Fiber","GPIO","Generic","IEC","Optical","Phoenix","PowerCon","PowerCon In","PowerCon Out","RJ11","RJ45","RS-232","SPDIF","SpeakON","Thunderbolt","Wiegand","XLR"] as const;
 export type SignalKind = typeof signals[number];
 export type Port = {id:string; name:string; direction:'in'|'out'|'io'; signal:SignalKind};
@@ -98,19 +100,21 @@ export function validateFoh(v:unknown):v is FohDiagram {
  }
  return true;
 }
-function csv(rows:string[][]){
- return '\ufeff'+rows.map(row=>row.map(value=>'"'+(/^\s*[=+\-@]|^[\t\r]/.test(value)?"'":'')+value.replaceAll('"','""')+'"').join(';')).join('\r\n');
+function csv(rows:string[][],mark:string){
+ // An empty list still carries its mark in the header, without creating a fictitious cable or device.
+ const header=rows.length===1?'Eksporto žyma · '+mark:'Eksporto žyma';
+ return '\ufeff'+rows.map((row,index)=>[...row,index===0?header:mark].map(value=>'"'+(/^\s*[=+\-@]|^[\t\r]/.test(value)?"'":'')+value.replaceAll('"','""')+'"').join(';')).join('\r\n');
 }
-export function fohCsv(graph:FohDiagram) {
+export function fohCsv(graph:FohDiagram,mark=exportMark()) {
  const rows=[['ID','Signalas','Tipas','Iš zonos','Iš įrenginio','Iš prievado','Į zoną','Į įrenginį','Į prievadą','Paskirtis','Ilgis (m)','Pastabos']];
  for(const c of graph.cables){
   const a=getEnd(graph,c.from),b=getEnd(graph,c.to);
   if(a&&b)rows.push([c.id,c.name,a.port.signal,zoneName(graph,a.device.zone),a.device.name,a.port.name,
    zoneName(graph,b.device.zone),b.device.name,b.port.name,c.role==='backup'?'Atsarginis':c.role==='main'?'Pagrindinis':'',String(c.length??''),c.notes??'']);
  }
- return csv(rows);
+ return csv(rows,mark);
 }
-export function gearCsv(graph:FohDiagram){
+export function gearCsv(graph:FohDiagram,mark=exportMark()){
  const counts=new Map<string,{zone:string;model:string;count:number}>();
  for(const device of graph.devices){
   const key=JSON.stringify([device.zone,device.model]);
@@ -118,7 +122,7 @@ export function gearCsv(graph:FohDiagram){
   item.count++;
   counts.set(key,item);
  }
- return csv([['Zona','Modelis','Kiekis'],...[...counts.values()].map(item=>[item.zone,item.model,String(item.count)])]);
+ return csv([['Zona','Modelis','Kiekis'],...[...counts.values()].map(item=>[item.zone,item.model,String(item.count)])],mark);
 }
 
 export function diagramView(graph:FohDiagram,zone:string):FohDiagram {

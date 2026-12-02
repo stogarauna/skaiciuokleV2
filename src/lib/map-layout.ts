@@ -83,7 +83,7 @@ export function canSplitScreen(screen:Screen,count:1|SplitCount,axis:SplitAxis) 
  const {width,height}=pixelMapDimensions(screen);
  return axis==='grid'?width>=2&&height>=2:axis==='x'?width>=count:height>=count;
 }
-function screenOutputItems(screen:Screen,screenIndex:number,automatic=false):MapItem[] {
+export function screenOutputItems(screen:Screen,screenIndex:number,automatic=false):MapItem[] {
  const {width,height}=pixelMapDimensions(screen),color=mapColor(screen,screenIndex);
  const unplaced={output:0,x:0,y:0},split=screen.pixelMap?.split;
  if(!split || !canSplitScreen(screen,split.count,split.axis)){

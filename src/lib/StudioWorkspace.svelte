@@ -1,14 +1,16 @@
 <script lang="ts">
  import ProjectPixelMap from '$lib/ProjectPixelMap.svelte';
- import ProjectNameField from '$lib/ProjectNameField.svelte';
+ import ProjectTextField from '$lib/ProjectTextField.svelte';
  import ReportExportDialog from '$lib/ReportExportDialog.svelte';
  import type {ReportSelection} from '$lib/report-sections';
+ import {defaultProjectRevision,exportMark,getProjectRevision,maxRevisionLength} from '$lib/export-mark';
  import {mapColor} from '$lib/map-layout';
  import {stageboxPlan} from '$lib/stagebox';
  import PanelSpecs from '$lib/PanelSpecs.svelte';
  import ScreenGrid from '$lib/ScreenGrid.svelte';
  import {compatiblePair,enableMixed,disableMixed,autoPlaceMixed,mergeCabinets,splitCabinet,reconcileMixed,cabinetCounts} from '$lib/mixed-panels';
  import {downloadDXF} from '$lib/dxf';
+ import {drawExportFooter,exportFooterHeight} from '$lib/export-footer';
  import {createPixelMap,pixelMapDimensions,type PixelMapFormat} from '$lib/pixel-map';
  import UsagePreference from '$lib/UsagePreference.svelte';
  import RiggingSummary from '$lib/RiggingSummary.svelte';
@@ -36,7 +38,7 @@
  $: catalog=data.panels;
  $: equipmentWeights=resolveEquipmentWeights(project.equipmentWeights,data.equipmentWeights);
  const first=data.panels.find(p=>p.name==='P2 YESTECH')??data.panels[0];
- let project:Project={version:1,name:'Naujas LED projektas',screens:first?[makeScreen(first)]:[]};
+ let project:Project={version:1,revision:defaultProjectRevision,name:'Naujas LED projektas',screens:first?[makeScreen(first)]:[]};
  let selected=project.screens[0]?.id??'';
  let ready=false;let saveState='';let message='';let showCatalog=false;let query='';
  let failedRestore:Project|undefined;
@@ -311,6 +313,11 @@
  function endDrag(event:PointerEvent){
   if(drag?.pointerId===event.pointerId)drag=null;
  }
+ let pageMarginFooter=false;
+ function prepareBrowserPrint(){
+  pageMarginFooter='CSSMarginRule' in window;
+  document.documentElement.style.setProperty('--led-print-mark',JSON.stringify(exportMark(project)));
+ }
  async function exportPDF(selection:ReportSelection){
   const snapshot=structuredClone(project);
   snapshot.equipmentWeights=structuredClone(equipmentWeights);
@@ -334,7 +341,7 @@
   const {width,height}=pixelMapDimensions(target);
   pixelMapBusy=true;
   try{
-   const {blob,filename}=await createPixelMap(target,format,project.pixelMap?.style,mapColor(target,project.screens.indexOf(target)));
+   const {blob,filename}=await createPixelMap(target,format,project.pixelMap?.style,mapColor(target,project.screens.indexOf(target)),exportMark(project));
    download(blob,filename);
   }catch{
    message=`Nepavyko eksportuoti ${width} × ${height} px pikselių žemėlapio ${format.toUpperCase()} formatu.`;
@@ -342,8 +349,35 @@
    pixelMapBusy=false;
   }
  }
- function exportDXF(){try{downloadDXF(visible,mode==='project'?project.name:screen.name,catalog);}catch{message='Nepavyko eksportuoti DXF.';}}
- async function exportPNG(){if(!svg)return;const clone=svg.cloneNode(true) as SVGSVGElement;clone.querySelectorAll('[data-centre-guides],[data-size-selection]').forEach(node=>node.remove());clone.setAttribute('xmlns','http://www.w3.org/2000/svg');clone.setAttribute('width','2000');clone.setAttribute('height','1400');const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)],{type:'image/svg+xml'}));try{const img=new Image();img.src=url;await img.decode();const canvas=document.createElement('canvas');canvas.width=2000;canvas.height=1400;const ctx=canvas.getContext('2d')!;ctx.fillStyle='#10151d';ctx.fillRect(0,0,2000,1400);ctx.drawImage(img,0,0);canvas.toBlob(b=>{if(b)download(b,'LED-2D-planas.png');},'image/png');}catch{message='Nepavyko eksportuoti PNG.';}finally{URL.revokeObjectURL(url);}}
+ function exportDXF(){try{downloadDXF(visible,mode==='project'?project.name:screen.name,catalog,project.revision);}catch{message='Nepavyko eksportuoti DXF.';}}
+ async function exportPNG(){
+  if(!svg)return;
+  const mark=exportMark(project);
+  const width=2000,drawingHeight=1400,footer=exportFooterHeight(width);
+  const clone=svg.cloneNode(true) as SVGSVGElement;
+  clone.querySelectorAll('[data-centre-guides],[data-size-selection]').forEach(node=>node.remove());
+  clone.setAttribute('xmlns','http://www.w3.org/2000/svg');
+  clone.setAttribute('width',String(width));
+  clone.setAttribute('height',String(drawingHeight));
+  const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)],{type:'image/svg+xml'}));
+  try{
+   const img=new Image();
+   img.src=url;
+   await img.decode();
+   const canvas=document.createElement('canvas');
+   canvas.width=width;
+   canvas.height=drawingHeight+footer;
+   const ctx=canvas.getContext('2d');
+   if(!ctx)throw Error('Nepavyko sukurti brėžinio.');
+   ctx.fillStyle='#10151d';
+   ctx.fillRect(0,0,width,drawingHeight);
+   ctx.drawImage(img,0,0);
+   drawExportFooter(ctx,mark,width,drawingHeight,footer);
+   const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/png'));
+   if(!blob)throw Error('Nepavyko sukurti PNG.');
+   download(blob,'LED-2D-planas.png');
+  }catch{message='Nepavyko eksportuoti PNG.';}finally{URL.revokeObjectURL(url);}
+ }
 </script>
 
 {#snippet routingViewHeader()}
@@ -351,13 +385,20 @@
   ontoggle={toggleRoutingModel} bind:button={routingViewButton}/>
 {/snippet}
 
-<svelte:window on:keydown={e=>{if(e.key==='Escape'&&pending)pending=null;}}/>
+<svelte:window on:beforeprint={prepareBrowserPrint} on:afterprint={()=>document.documentElement.style.removeProperty('--led-print-mark')} on:keydown={e=>{if(e.key==='Escape'&&pending)pending=null;}}/>
 <svelte:head><title>{betaTitle ? betaTitle+' · LED Studija' : 'LED Studija · 2D projektavimas'}</title><meta name="description" content="LED ekranų 2D planavimas, panelių katalogas, svorio ir galios skaičiuoklė." /></svelte:head>
 
 <div class="app-shell">
  <header class="topbar">
   <a href="/" class="brand"><span class="brand-mark">▦</span><span>LED<span class="brand-light">STUDIJA</span><small>EKRANŲ PLANAVIMAS</small></span></a>
-  <div class="project-title"><ProjectNameField name={project.name} onrename={(name,first)=>changeProject({...project,name},first)}/><span><i></i> {drawingBusy?'Ruošiami brėžiniai…':saveState||'2D darbo aplinka'}</span></div>
+  <div class="project-title">
+   <div class="project-fields">
+    <ProjectTextField label="Projekto pavadinimas" value={project.name} fallback="Naujas LED projektas" onchange={(name,first)=>changeProject({...project,name},first)}/>
+    <ProjectTextField label="Projekto versija" value={getProjectRevision(project)} fallback={defaultProjectRevision} maxlength={maxRevisionLength}
+     onchange={(revision,first)=>changeProject({...project,revision:getProjectRevision({revision})},first)}/>
+   </div>
+   <span><i></i> {drawingBusy?'Ruošiami brėžiniai…':saveState||'2D darbo aplinka'}</span>
+  </div>
   <div class="header-actions"><label class="button secondary">↥ <span>Atidaryti</span><input class="file-input" type="file" accept=".zip,.json,application/zip,application/json" on:change={importJSON} /></label><button class="secondary" disabled={fileBusy||drawingBusy||opening} on:click={exportJSON}>↓ <span>{fileBusy?'Išsaugoma…':'Išsaugoti'}</span></button><button class="primary" aria-label="Suvestinė" aria-haspopup="dialog" on:click={e=>reportDialog.open(e.currentTarget)} disabled={!project.screens.length}>↓ <span>Suvestinė</span></button>{#if data.user.role==='admin'}<a href="/admin" class="button secondary">Administravimas</a>{/if}<form method="POST" action="/logout"><button class="secondary" title={data.user.username}>Atsijungti</button></form></div>
  </header>
  <div class="workspace" class:beta-workspace={!!betaTitle}>
@@ -420,7 +461,7 @@
    {#if ready&&drawingsVisited}
     <div hidden={mode!=='importPlan'}>
     {#key drawingRevision}
-    <PlanImport selectedScreen={screen} overview={sectionOverview('importPlan',sectionViews,baseView)} ontoggle={()=>toggleSection('importPlan')} visible={mode==='importPlan'} initial={project.drawings} onchange={saveDrawings} onclear={()=>clearProjectContent(false)} clearDisabled={fileBusy||opening} bind:busy={drawingBusy} screens={project.screens} {catalog} apply={applyDrawingScreens}/>
+    <PlanImport revision={project.revision} selectedScreen={screen} overview={sectionOverview('importPlan',sectionViews,baseView)} ontoggle={()=>toggleSection('importPlan')} visible={mode==='importPlan'} initial={project.drawings} onchange={saveDrawings} onclear={()=>clearProjectContent(false)} clearDisabled={fileBusy||opening} bind:busy={drawingBusy} screens={project.screens} {catalog} apply={applyDrawingScreens}/>
     {/key}
     </div>
    {/if}
@@ -452,7 +493,7 @@
      {/key}
     </div>
    {:else if mode==='geometry'}
-    {#key screen.id}<Geometry {screen} screens={project.screens} projectName={project.name} overview={sectionOverview('geometry',sectionViews,baseView)} ontoggle={()=>toggleSection('geometry')} {catalog} onchange={angle=>update({curvature:{angleDeg:angle}})} />{/key}
+    {#key screen.id}<Geometry {screen} screens={project.screens} projectName={project.name} revision={project.revision} overview={sectionOverview('geometry',sectionViews,baseView)} ontoggle={()=>toggleSection('geometry')} {catalog} onchange={angle=>update({curvature:{angleDeg:angle}})} />{/key}
    {:else if mode==='mounting'}
     <Mounting {screen} overview={sectionOverview('mounting',sectionViews,baseView)} ontoggle={()=>toggleSection('mounting')} screens={project.screens} drawings={project.drawings} weights={equipmentWeights} onchange={mounting=>update({mounting})} />
    {:else}
@@ -533,16 +574,24 @@
  <div class="catalog-grid">{#each filtered as p}<article class="catalog-card"><span class="mini-panel">▦</span><h3>{p.name}</h3><p>{f(p.widthM*1000,0)} × {f(p.heightM*1000,0)}{p.depthM?` × ${f(p.depthM*1000)}`:''} mm · {p.resX} × {p.resY} px</p><div class="catalog-metrics"><span>{p.weightKg===null?'—':`${f(p.weightKg)} kg`}</span><span>{p.power===null?'—':`${f(p.power)} W`}</span></div><div class="form-actions"><button class="primary" on:click={()=>add(p)}>＋ Ekranas</button></div></article>{/each}{#if !filtered.length}<p>Modelių nerasta.</p>{/if}</div>
  <p class="catalog-footnote">Ekrano specifikacijos išsaugomos projekto JSON faile.</p></div></div>
 {/if}
-<section class="print-report"><h1>{project.name}</h1><p>LED ekranų suvestinė · {new Date().toLocaleDateString('lt-LT')}</p><table><thead><tr><th>Ekranas / modelis</th><th>Geometrija</th><th>Rezoliucija</th><th>Panelės</th><th>Plotas</th><th>Svoris</th><th>Galia</th></tr></thead><tbody>{#each project.screens as s}{@const t=stats(s)}{@const geo=geometry({...s,panel:resolvePanelDepth(s.panel,catalog)})}<tr><td>{s.name}{#if s.mixed}{#each cabinetCounts(s) as item}<br/>{item.panel.name} · {item.count} vnt.{/each}{:else}<br/>{s.panel.name}{/if}</td><td>{f(geo.angle)}° / jungtis<br/>{f(geo.width)} × {f(geo.depth)} m (plotis × gylis)<br/>R: {geo.radius===null?'∞':`${f(geo.radius)} m`}</td><td>{t.pxW} × {t.pxH}</td><td>{t.n}</td><td>{f(t.area)} m²</td><td>{t.weight===null?'—':`${f(t.weight)} kg`}</td><td>{t.power===null?'—':`${f(t.power/1000)} kW`}</td></tr>{/each}</tbody></table><p>Iš viso: {totals.n} panelių · {f(totals.area)} m² · {f(totals.weight)} kg{totals.missingWeight?' (nepilna suma)':''} · {f(totals.power/1000)} kW{totals.missingPower?' (nepilna suma)':''}</p><p>Galia ir panelių svoris pagal projekto katalogą. Konstrukcijų svoris neįtrauktas. Duomenis reikia patikrinti.</p></section>
+<section class="print-report"><h1>{project.name}</h1><p>LED ekranų suvestinė · {new Date().toLocaleDateString('lt-LT')}</p><table><thead><tr><th>Ekranas / modelis</th><th>Geometrija</th><th>Rezoliucija</th><th>Panelės</th><th>Plotas</th><th>Svoris</th><th>Galia</th></tr></thead><tbody>{#each project.screens as s}{@const t=stats(s)}{@const geo=geometry({...s,panel:resolvePanelDepth(s.panel,catalog)})}<tr><td>{s.name}{#if s.mixed}{#each cabinetCounts(s) as item}<br/>{item.panel.name} · {item.count} vnt.{/each}{:else}<br/>{s.panel.name}{/if}</td><td>{f(geo.angle)}° / jungtis<br/>{f(geo.width)} × {f(geo.depth)} m (plotis × gylis)<br/>R: {geo.radius===null?'∞':`${f(geo.radius)} m`}</td><td>{t.pxW} × {t.pxH}</td><td>{t.n}</td><td>{f(t.area)} m²</td><td>{t.weight===null?'—':`${f(t.weight)} kg`}</td><td>{t.power===null?'—':`${f(t.power/1000)} kW`}</td></tr>{/each}</tbody></table><p>Iš viso: {totals.n} panelių · {f(totals.area)} m² · {f(totals.weight)} kg{totals.missingWeight?' (nepilna suma)':''} · {f(totals.power/1000)} kW{totals.missingPower?' (nepilna suma)':''}</p><p>Galia ir panelių svoris pagal projekto katalogą. Konstrukcijų svoris neįtrauktas. Duomenis reikia patikrinti.</p>{#if !pageMarginFooter}<p class="print-export-mark">{exportMark(project)}</p>{/if}</section>
 
 <style>
+ .project-fields{display:grid;grid-template-columns:minmax(6rem,25rem) minmax(5.6rem,8rem);gap:10px}
+ @media(max-width:760px){
+  .project-title{min-width:min(100%,13rem)}
+  .project-fields{grid-template-columns:minmax(0,1fr) 5.6rem}
+ }
  .ratio-suggestion{margin-top:14px;padding:12px;border:1px solid #354352;border-radius:8px;background:#1d2b33}
  .ratio-heading{display:flex;justify-content:space-between;gap:8px;align-items:center}.ratio-heading strong{color:#66ddc8;font-size:16px}.ratio-heading span{font-size:10px;color:#9eb0c1}
  .ratio-suggestion p{font-size:11px;line-height:1.6;margin:8px 0 10px}.ratio-suggestion p span{display:block;color:#a0afbc}.ratio-suggestion small{display:block;color:#8f9eae;font-size:10px;line-height:1.5;margin-top:9px}
  .remove-screen,.clear-screens{margin-top:8px;color:#f0aaa7}
  .toast .undo-clear{font-size:inherit;color:inherit;text-decoration:underline;white-space:nowrap}
  .workspace-footer{display:flex;justify-content:flex-end;border-top:1px solid #303a47;padding:5px 16px 12px}
- @media print{.workspace-footer{display:none}}
+ @media print{
+  .workspace-footer{display:none}
+  @page{@bottom-left{content:var(--led-print-mark);font:8pt Arial,sans-serif;color:#44535d}}
+ }
  .empty-project{min-height:240px;display:grid;align-content:center;justify-items:center;gap:14px;padding:20px}
  .empty-project p{margin:0;color:#afbdcc}
  .empty-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}

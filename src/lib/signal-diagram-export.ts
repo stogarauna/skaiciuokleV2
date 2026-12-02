@@ -1,11 +1,16 @@
 import {portSide,anchor,cablePath,cardWidth,deviceHeight,getEnd,headerHeight,rowHeight,signalColor,zoneName,type FohDiagram} from './foh-diagram.ts';
+import {exportMark} from './export-mark.ts';
+import {addRasterExportMark} from './raster-export-mark.ts';
 
 const xml=(text:string)=>text.replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[char]??char));
 const short=(text:string,max:number)=>text.length>max?text.slice(0,max-1)+'…':text;
 
-export function diagramSvg(graph:FohDiagram,title:string,showLabels:boolean,showUnused:boolean){
- const width=Math.max(520,...graph.devices.map(d=>d.x+cardWidth+24),...graph.cables.map(c=>(c.bend??0)+24));
- const height=Math.max(260,...graph.devices.map(d=>d.y+deviceHeight(d)+24))+50;
+export function diagramSvg(graph:FohDiagram,title:string,showLabels:boolean,showUnused:boolean,mark=exportMark()){
+ const diagramWidth=Math.max(520,...graph.devices.map(d=>d.x+cardWidth+24),...graph.cables.map(c=>(c.bend??0)+24));
+ const diagramHeight=Math.max(260,...graph.devices.map(d=>d.y+deviceHeight(d)+24))+50;
+ const footerSize=Math.max(14,Math.round(Math.max(diagramWidth,diagramHeight)/120));
+ const width=Math.max(diagramWidth,48+Array.from(mark).length*footerSize);
+ const height=diagramHeight+footerSize*2;
  const list=[
   '<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'">',
   '<rect width="100%" height="100%" fill="#111923"/>',
@@ -39,12 +44,12 @@ export function diagramSvg(graph:FohDiagram,title:string,showLabels:boolean,show
   }
   list.push('</g>');
  }
- list.push('</g></g></svg>');
+ list.push('</g><text x="24" y="'+(height-footerSize)+'" font-size="'+footerSize+'" fill="#b2c5d5">'+xml(mark)+'</text></g></svg>');
  return {width,height,markup:list.join('')};
 }
 
-export async function exportDiagram(graph:FohDiagram,title:string,format:'svg'|'png'|'pdf',showLabels:boolean,showUnused:boolean){
- const {width,height,markup}=diagramSvg(graph,title,showLabels,showUnused);
+export async function exportDiagram(graph:FohDiagram,title:string,format:'svg'|'png'|'pdf',showLabels:boolean,showUnused:boolean,mark=exportMark()){
+ const {width,height,markup}=diagramSvg(graph,title,showLabels,showUnused,mark);
  const svg=new Blob([markup],{type:'image/svg+xml;charset=utf-8'});
  if(format==='svg')return svg;
  const url=URL.createObjectURL(svg);
@@ -62,11 +67,13 @@ export async function exportDiagram(graph:FohDiagram,title:string,format:'svg'|'
   if(format==='pdf'){
    const {jsPDF}=await import('jspdf');
    const pdf=new jsPDF({orientation:width>=height?'landscape':'portrait',format:'a3'});
+   pdf.setProperties({title,subject:mark,author:'Video Projektai',creator:'LED Studija'});
    const pageWidth=pdf.internal.pageSize.getWidth(),pageHeight=pdf.internal.pageSize.getHeight();
    const ratio=Math.min((pageWidth-20)/canvas.width,(pageHeight-20)/canvas.height);
    pdf.addImage(canvas,'PNG',10,10,canvas.width*ratio,canvas.height*ratio);
    return pdf.output('blob');
   }
-  return await new Promise<Blob>((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('PNG unavailable')),'image/png'));
+  const png=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('PNG unavailable')),'image/png'));
+  return await addRasterExportMark(png,mark);
  }finally{URL.revokeObjectURL(url);}
 }

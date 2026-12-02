@@ -1,11 +1,12 @@
 import {geometry} from './geometry.ts';
 import {stats,resolvePanelDepth,type Panel,type Screen} from './project.ts';
 import {cabinetCounts,cabinetPositions} from './mixed-panels.ts';
+import {exportMark} from './export-mark.ts';
 type Point={x:number;y:number};
 export type CadEntity={layer:string}&({type:'polyline';points:Point[];closed:boolean}|{type:'line';a:Point;b:Point}|{type:'text';at:Point;text:string;height:number;rotation?:number});
 const fmt=(n:number)=>{if(!Number.isFinite(n))throw Error('Netinkama CAD koordinatė.');return String(Math.round(n*1e6)/1e6);};
 const label=(n:number)=>new Intl.NumberFormat('lt-LT',{maximumFractionDigits:2}).format(n).replace(/\u00a0/g,' ');
-export function cadEntities(screens:Screen[],name:string,catalog:Panel[]=[]):CadEntity[]{
+export function cadEntities(screens:Screen[],name:string,catalog:Panel[]=[],mark?:string):CadEntity[]{
  if(!screens.length)throw Error('Pasirinkite ekraną.');
  screens=screens.map(screen=>({...screen,panel:resolvePanelDepth(screen.panel,catalog),
   ...(screen.mixed?{mixed:{...screen.mixed,large:resolvePanelDepth(screen.mixed.large,catalog)}}:{})}));
@@ -35,6 +36,7 @@ export function cadEntities(screens:Screen[],name:string,catalog:Panel[]=[]):Cad
  };
  const minX=Math.min(...screens.map(s=>s.x*1000)),maxY=Math.max(...screens.map(s=>-s.y*1000));
  const minY=Math.min(...screens.map(s=>-(s.y+s.rows*s.panel.heightM)*1000));
+ if(mark)text({x:minX,y:maxY+1630},mark,100,'AUTORYSTE');
  text({x:minX,y:maxY+1300},name,150);
  text({x:minX,y:maxY+1000},'2D CAD · mastelis 1:1 · visi matmenys mm',85);
  for(const s of screens){
@@ -114,8 +116,8 @@ export function cadEntities(screens:Screen[],name:string,catalog:Panel[]=[]):Cad
 }
 // R12/AC1009 interchange: no subclass markers, owner graph or modern objects.
 // All coordinates are millimetres (R12 has no $INSUNITS variable).
-export function createDXF(screens:Screen[],name:string,catalog:Panel[]=[]):string{
- const entities=cadEntities(screens,name,catalog);
+export function createDXF(screens:Screen[],name:string,catalog:Panel[]=[],revision?:string):string{
+ const entities=cadEntities(screens,name,catalog,exportMark({revision}));
  // R12 is an ASCII/codepage format. Encode every non-ASCII UTF-16 unit using
  // DXF Unicode escapes, including both halves of supplementary characters.
  const ascii=(s:string)=>s.replace(/[\x00-\x1f\x7f]/g,' ').replace(/[^\x20-\x7e]/g,c=>'\\U+'+c.charCodeAt(0).toString(16).toUpperCase().padStart(4,'0'));
@@ -127,7 +129,7 @@ export function createDXF(screens:Screen[],name:string,catalog:Panel[]=[]):strin
  };
  const fields=(...items:(string|number)[])=>{let s='';for(let i=0;i<items.length;i+=2)s+=pair(items[i] as number,items[i+1]);return s;};
  const point=(p:Point,code=10)=>fields(code,p.x,code+10,p.y,code+20,0);
- const layers=[['0',7],['PANELES',4],['NUMERIAI',7],['MATMENYS',3],['ISGAUBIMAS',2],['GEOMETRIJA',6],['KAMPAI',2],['PASTABOS',7]] as const;
+ const layers=[['0',7],['PANELES',4],['NUMERIAI',7],['MATMENYS',3],['ISGAUBIMAS',2],['GEOMETRIJA',6],['KAMPAI',2],['PASTABOS',7],['AUTORYSTE',7]] as const;
  let out=fields(0,'SECTION',2,'HEADER',9,'$ACADVER',1,'AC1009',9,'$DWGCODEPAGE',3,'ANSI_1252',9,'$LUNITS',70,2,9,'$LUPREC',70,2,9,'$INSBASE',10,0,20,0,30,0,0,'ENDSEC');
  out+=fields(0,'SECTION',2,'TABLES',0,'TABLE',2,'LTYPE',70,1,0,'LTYPE',2,'CONTINUOUS',70,0,3,'Solid line',72,65,73,0,40,0,0,'ENDTAB',0,'TABLE',2,'LAYER',70,layers.length);
  for(const [layer,color] of layers)out+=fields(0,'LAYER',2,layer,70,0,62,color,6,'CONTINUOUS');
@@ -143,7 +145,7 @@ export function createDXF(screens:Screen[],name:string,catalog:Panel[]=[]):strin
  return out+fields(0,'ENDSEC',0,'EOF');
 }
 export function dxfFilename(name:string){return (name.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').slice(0,90)||'LED-geometrija')+'-R12.dxf';}
-export function downloadDXF(screens:Screen[],name:string,catalog:Panel[]=[]){
- const url=URL.createObjectURL(new Blob([createDXF(screens,name,catalog)],{type:'application/dxf;charset=utf-8'}));
+export function downloadDXF(screens:Screen[],name:string,catalog:Panel[]=[],revision?:string){
+ const url=URL.createObjectURL(new Blob([createDXF(screens,name,catalog,revision)],{type:'application/dxf;charset=utf-8'}));
  const a=document.createElement('a');a.href=url;a.download=dxfFilename(name);a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }

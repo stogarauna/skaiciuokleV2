@@ -10,6 +10,7 @@
  export let catalog:Panel[]=[];
  export let screens:Screen[]=[screen];
  export let projectName='Projektas';
+ export let revision:string|undefined=undefined;
  let modelCanvas:HTMLCanvasElement;
  export let onchange:(angle:number)=>void;
  let error='';
@@ -38,13 +39,13 @@
  async function downloadPNG(){
   try{
    error='';
-   await downloadCadPNG(cadEntities(exportScreens,exportName,catalog),dxfFilename(exportName).replace(/-R12\.dxf$/,'.png'));
+   await downloadCadPNG(cadEntities(exportScreens,exportName,catalog),dxfFilename(exportName).replace(/-R12\.dxf$/,'.png'),revision);
   }catch{error='Nepavyko eksportuoti PNG.';}
  }
  function exportDXF(){
   try{
    error='';
-   downloadDXF(exportScreens,exportName,catalog);
+   downloadDXF(exportScreens,exportName,catalog,revision);
   }catch{error='Nepavyko eksportuoti DXF.';}
  }
 </script>

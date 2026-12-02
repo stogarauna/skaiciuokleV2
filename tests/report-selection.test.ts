@@ -42,6 +42,28 @@ test('download names distinguish report modes and an empty selection cannot expo
  assert.equal(pdfFilename('M/1',['overview']),'M-1-suvestine-pasirinktos-dalys.pdf');
  assert.throws(()=>createProjectPDF(project(1),font,date,new Map(),[]),/bent vieną/);
 });
+test('each exported sheet records its project revision and keeps the mark clear of the page number',async()=>{
+ const example={...project(4),revision:'2.4 – Šiauliai (žiemos rep.)'};
+ const mark='© Video Projektai · Projekto versija '+example.revision;
+ for(const selection of ['all','firstPage',['powerDrawing']] as const){
+  const report=createProjectPDF(example,font,date,new Map(),selection);
+  const task=getDocument({data:new Uint8Array(report.output('arraybuffer')),useSystemFonts:true});
+  try{
+   const pdf=await task.promise;
+   const {info}=await pdf.getMetadata();
+   assert.ok((info as {Subject:string}).Subject.includes(mark));
+   for(let number=1;number<=pdf.numPages;number++){
+    const page=await pdf.getPage(number);
+    const items=(await page.getTextContent()).items.filter(item=>'str' in item);
+    const footer=items.find(item=>item.str.includes(mark));
+    const counter=items.find(item=>item.str===`${number} / ${pdf.numPages}`);
+    assert.ok(footer && counter);
+    assert.equal(footer.transform[5],counter.transform[5]);
+    assert.ok(footer.transform[4]+footer.width<counter.transform[4]-8);
+   }
+  }finally{await task.destroy();}
+ }
+});
 test('the overview identifies the installed models beside each screen and uses its occupied dimensions',async()=>{
  const example=project(1);
  const screen=example.screens[0];

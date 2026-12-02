@@ -1,9 +1,11 @@
 <script lang="ts">
  import {portSide,anchor,cableIssue,cablePath,cardWidth,deviceHeight,diagramView,exampleFoh,fohCsv,gearCsv,getEnd,library,sameEnd,signalColor,signals,zoneName,zonesFor,type Cable,type Device,type End,type FohDiagram,type Port,type SavedDevice} from './foh-diagram';
  import {exportDiagram} from './signal-diagram-export';
+ import {exportMark} from './export-mark';
  import {onMount} from 'svelte';
  import type {DeviceLibrary} from './device-library';
  export let projectName:string;
+ export let revision:string|undefined=undefined;
  export let deviceLibrary:DeviceLibrary;
  export let canManageLibrary:boolean;
  export let diagram:FohDiagram|undefined;
@@ -40,6 +42,7 @@
  let preview:{device:string;x:number;y:number}|null=null;
 
  $: graph=diagram??empty;
+ $: mark=exportMark({revision});
  $: zones=zonesFor(graph);
  $: if(zone&&!zones.some(item=>item.id===zone))zone='';
  $: currentZone=zones.find(item=>item.id===zone);
@@ -171,7 +174,7 @@
   exporting=true;
   const title=projectName+' · '+(currentZone?.name??'Signalo schema');
   try{
-   const blob=await exportDiagram(view,title,format,showLabels,showUnused);
+   const blob=await exportDiagram(view,title,format,showLabels,showUnused,mark);
    ondownload(blob,title.replace(/[<>:"/\|?*]/g,'-')+'.'+format);
   }catch{notice='Nepavyko eksportuoti schemos.';}
   finally{exporting=false;}
@@ -279,8 +282,8 @@
    {#if !diagram}<button class="primary" type="button" on:click={()=>change(exampleFoh())}>Atidaryti FOH pavyzdį</button>{/if}
    <button class="secondary" type="button" disabled={!canUndo} on:click={()=>{from=null;notice='';onundo();}}>Atšaukti</button>
    <button class="secondary" type="button" disabled={!canRedo} on:click={()=>{from=null;notice='';onredo();}}>Pakartoti</button>
-   <button class="secondary" type="button" disabled={!graph.cables.length} on:click={()=>ondownload(new Blob([fohCsv(graph)],{type:'text/csv;charset=utf-8'}),'Signalo-kabeliai.csv')}>↓ Kabeliai CSV</button>
-   <button class="secondary" type="button" disabled={!graph.devices.length} on:click={()=>ondownload(new Blob([gearCsv(graph)],{type:'text/csv;charset=utf-8'}),'Įranga.csv')}>↓ Įranga CSV</button>
+   <button class="secondary" type="button" disabled={!graph.cables.length} on:click={()=>ondownload(new Blob([fohCsv(graph,mark)],{type:'text/csv;charset=utf-8'}),'Signalo-kabeliai.csv')}>↓ Kabeliai CSV</button>
+   <button class="secondary" type="button" disabled={!graph.devices.length} on:click={()=>ondownload(new Blob([gearCsv(graph,mark)],{type:'text/csv;charset=utf-8'}),'Įranga.csv')}>↓ Įranga CSV</button>
    {#each (['svg','png','pdf'] as const) as format}
     <button class="secondary" type="button" disabled={!view.devices.length||exporting} on:click={()=>downloadDiagram(format)}>↓ {format.toUpperCase()}</button>
    {/each}
