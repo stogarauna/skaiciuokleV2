@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {test} from 'node:test';
+import {getDocument} from 'pdfjs-dist/legacy/build/pdf.mjs';
+import {createProjectPDF,pdfFilename} from '../src/lib/pdf.ts';
+import {makeScreen,type Project} from '../src/lib/project.ts';
+import type {ReportSection,ReportSelection} from '../src/lib/report-sections.ts';
+
+const font=readFileSync(new URL('../static/fonts/OpenSans-Latin.base64',import.meta.url),'utf8');
+const panel={name:'P4',resX:104,resY:104,widthM:.5,heightM:.5,power:160,weightKg:8};
+const date=new Date('2026-12-02T12:00:00Z');
+function project(count:number):Project {
+ return {version:1,name:'LED scenos planas',screens:Array.from({length:count},(_,i)=>makeScreen(panel,i))};
+}
+async function pages(project:Project,selection?:ReportSelection){
+ const report=createProjectPDF(project,font,date,new Map(),selection);
+ const task=getDocument({data:new Uint8Array(report.output('arraybuffer')),useSystemFonts:true});
+ try{
+  const pdf=await task.promise;
+  const contents:string[][]=[];
+  for(let i=1;i<=pdf.numPages;i++){
+   const page=await pdf.getPage(i),content=await page.getTextContent();
+   contents.push(content.items.flatMap(item=>'str' in item && item.str.trim()?[item.str.trim()]:[]));
+  }
+  return contents;
+ }finally{await task.destroy();}
+}
+test('first page exports the full report cover, including tables reaching it, and renumbers the footer',async()=>{
+ for(const count of [1,11]){
+  const example=project(count);
+  const full=await pages(example),first=await pages(example,'firstPage');
+  assert.ok(full.length>1);
+  assert.equal(first.length,1);
+  assert.equal(first[0].at(-1),'1 / 1');
+  assert.equal(full[0].at(-1),'1 / '+full.length);
+  assert.deepEqual(first[0].slice(0,-1),full[0].slice(0,-1));
+ }
+});
+test('download names distinguish report modes and an empty selection cannot export',()=>{
+ assert.equal(pdfFilename('M/1'),'M-1-suvestine.pdf');
+ assert.equal(pdfFilename('M/1','firstPage'),'M-1-pirmas-lapas.pdf');
+ assert.equal(pdfFilename('M/1',['overview']),'M-1-suvestine-pasirinktos-dalys.pdf');
+ assert.throws(()=>createProjectPDF(project(1),font,date,new Map(),[]),/bent vieną/);
+});
+test('custom reports contain the chosen sections and have consecutive page numbers',async()=>{
+ const example=project(1);
+ const headings:Record<ReportSection,string>={
+  overview:'Ekranų išdėstymas',equipment:'Reikalinga įranga ir jungtys',
+  mounting:'Kabinimo suvestinė',powerDistribution:'Projekto maitinimo paskirstymas',
+  signalDrawing:'Signalo komutacija',powerDrawing:'Maitinimo komutacija'
+ };
+ const singles=Object.keys(headings).map(id=>[id as ReportSection]);
+ for(const selected of [...singles,['equipment','signalDrawing','powerDrawing'] as ReportSection[]]){
+  const result=await pages(example,selected),text=result.flat().join(' ');
+  for(const [id,heading] of Object.entries(headings)){
+   assert.equal(text.includes(heading),selected.includes(id as ReportSection),selected.join(',')+' / '+heading);
+  }
+  for(const [i,page] of result.entries()){
+   assert.equal(page.at(-1),(i+1)+' / '+result.length);
+   assert.ok(page.length>3,'no empty cover or trailing page');
+  }
+ }
+});

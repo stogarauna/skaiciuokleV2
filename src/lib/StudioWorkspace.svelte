@@ -1,6 +1,8 @@
 <script lang="ts">
  import ProjectPixelMap from '$lib/ProjectPixelMap.svelte';
  import ProjectNameField from '$lib/ProjectNameField.svelte';
+ import ReportExportDialog from '$lib/ReportExportDialog.svelte';
+ import type {ReportSelection} from '$lib/report-sections';
  import {mapColor} from '$lib/map-layout';
  import {stageboxPlan} from '$lib/stagebox';
  import PanelSpecs from '$lib/PanelSpecs.svelte';
@@ -71,7 +73,7 @@
   await tick();
   routingViewButton?.focus();
  }
- let pdfBusy=false;
+ let reportDialog:ReportExportDialog;
  let pixelMapBusy=false;
  let drawingsVisited=false,drawingBusy=false,drawingRevision=0,fileBusy=false,opening=false,openRequest=0;
  let layoutBusy=false;
@@ -309,17 +311,23 @@
  function endDrag(event:PointerEvent){
   if(drag?.pointerId===event.pointerId)drag=null;
  }
- async function exportPDF(){if(pdfBusy)return;pdfBusy=true;const snapshot=structuredClone(project);
+ async function exportPDF(selection:ReportSelection){
+  const snapshot=structuredClone(project);
   snapshot.equipmentWeights=structuredClone(equipmentWeights);
   if(mode==='power'){
    const active=snapshot.screens.find(s=>s.id===screen?.id);
    if(active&&!active.powerRouting)active.powerRouting={...defaultPowerSettings};
   }
-  try{
-   const [{createProjectPDF,pdfFilename},response]=await Promise.all([import('$lib/pdf'),fetch('/fonts/OpenSans-Latin.base64')]);
-   if(!response.ok)throw Error('Nepavyko įkelti PDF šrifto.');
-   const trusses=await projectTrusses(snapshot,mountingDrawingReader(readVwxScene));
-   const doc=createProjectPDF(snapshot,await response.text(),new Date(),trusses);download(doc.output('blob'),pdfFilename(snapshot.name));}catch(e){message='Nepavyko sukurti PDF. Bandykite dar kartą.';console.error(e);}finally{pdfBusy=false;}}
+  const needsTrusses=selection==='all'||selection==='firstPage'||selection.includes('equipment')||selection.includes('mounting');
+  const [{createProjectPDF,pdfFilename},response,trusses]=await Promise.all([
+   import('$lib/pdf'),fetch('/fonts/OpenSans-Latin.base64'),
+   needsTrusses?projectTrusses(snapshot,mountingDrawingReader(readVwxScene)):undefined
+  ]);
+  if(!response.ok)throw Error('Nepavyko įkelti PDF šrifto.');
+  const doc=createProjectPDF(snapshot,await response.text(),new Date(),trusses,selection);
+  download(doc.output('blob'),pdfFilename(snapshot.name,selection));
+ }
+
  async function exportPixelMap(format:PixelMapFormat){
   if(!screen||pixelMapBusy)return;
   const target=screen;
@@ -350,7 +358,7 @@
  <header class="topbar">
   <a href="/" class="brand"><span class="brand-mark">▦</span><span>LED<span class="brand-light">STUDIJA</span><small>EKRANŲ PLANAVIMAS</small></span></a>
   <div class="project-title"><ProjectNameField name={project.name} onrename={(name,first)=>changeProject({...project,name},first)}/><span><i></i> {drawingBusy?'Ruošiami brėžiniai…':saveState||'2D darbo aplinka'}</span></div>
-  <div class="header-actions"><label class="button secondary">↥ <span>Atidaryti</span><input class="file-input" type="file" accept=".zip,.json,application/zip,application/json" on:change={importJSON} /></label><button class="secondary" disabled={fileBusy||drawingBusy||opening} on:click={exportJSON}>↓ <span>{fileBusy?'Išsaugoma…':'Išsaugoti'}</span></button><button class="primary" on:click={exportPDF} disabled={pdfBusy||!project.screens.length}>↓ <span>{pdfBusy?'Ruošiamas PDF…':'Suvestinė'}</span></button>{#if data.user.role==='admin'}<a href="/admin" class="button secondary">Administravimas</a>{/if}<form method="POST" action="/logout"><button class="secondary" title={data.user.username}>Atsijungti</button></form></div>
+  <div class="header-actions"><label class="button secondary">↥ <span>Atidaryti</span><input class="file-input" type="file" accept=".zip,.json,application/zip,application/json" on:change={importJSON} /></label><button class="secondary" disabled={fileBusy||drawingBusy||opening} on:click={exportJSON}>↓ <span>{fileBusy?'Išsaugoma…':'Išsaugoti'}</span></button><button class="primary" aria-label="Suvestinė" aria-haspopup="dialog" on:click={e=>reportDialog.open(e.currentTarget)} disabled={!project.screens.length}>↓ <span>Suvestinė</span></button>{#if data.user.role==='admin'}<a href="/admin" class="button secondary">Administravimas</a>{/if}<form method="POST" action="/logout"><button class="secondary" title={data.user.username}>Atsijungti</button></form></div>
  </header>
  <div class="workspace" class:beta-workspace={!!betaTitle}>
   <aside class="sidebar">
@@ -519,6 +527,7 @@
  {/if}
 </div>
 {#if message}<div class="toast" role="status">{message}{#if project===clearedProject&&undoStack.length}<button class="undo-clear" on:click={()=>{undo();message='';}}>Atšaukti išvalymą</button>{/if}<button aria-label="Uždaryti pranešimą" on:click={()=>message=''}>×</button></div>{/if}
+<ReportExportDialog bind:this={reportDialog} onexport={exportPDF}/>
 {#if showCatalog}
  <div class="modal-backdrop"><div class="catalog-modal" use:focusModal role="dialog" aria-modal="true" aria-label="Panelių katalogas" tabindex="-1"><div class="modal-header"><div><span class="eyebrow">ĮRANGOS BIBLIOTEKA</span><h2>Panelių katalogas <small>{catalog.length} modelių</small></h2></div><button aria-label="Uždaryti katalogą" on:click={()=>{showCatalog=false;}}>×</button></div><div class="catalog-tools"><input aria-label="Ieškoti panelių" placeholder="Ieškoti pagal modelį…" bind:value={query}/>{#if data.user.role==='admin'}<a class="button secondary" href="/admin">Administravimas</a>{/if}</div>
  <div class="catalog-grid">{#each filtered as p}<article class="catalog-card"><span class="mini-panel">▦</span><h3>{p.name}</h3><p>{f(p.widthM*1000,0)} × {f(p.heightM*1000,0)}{p.depthM?` × ${f(p.depthM*1000)}`:''} mm · {p.resX} × {p.resY} px</p><div class="catalog-metrics"><span>{p.weightKg===null?'—':`${f(p.weightKg)} kg`}</span><span>{p.power===null?'—':`${f(p.power)} W`}</span></div><div class="form-actions"><button class="primary" on:click={()=>add(p)}>＋ Ekranas</button></div></article>{/each}{#if !filtered.length}<p>Modelių nerasta.</p>{/if}</div>

@@ -1,10 +1,11 @@
 import {supportLoads,supportScopeNote} from './support-loads.ts';
+import {reportSections,type ReportSelection,type ReportSection} from './report-sections.ts';
 import {riggingColumns,riggingRows,trussStockRows,type ReportTruss} from './rigging-summary.ts';
 import {configuredTruss,mountingSummary,trussSourceLabels} from './mounting.ts';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { stats, type Project } from './project.ts';
-import {outletsPerPhase,phaseLimitW,phaseNames,stageboxPlan} from './stagebox.ts';
+import {outletsPerPhase,phaseLimitW,phaseNames,stageboxPlan,type StageboxPlan} from './stagebox.ts';
 import {signalOutputs,signalLineSummary} from './signal-output.ts';
 import {appendSignalSheet} from './pdf-signal.ts';
 import {drawScreenOverview} from './pdf-overview.ts';
@@ -44,31 +45,11 @@ function drawOverviewSection(doc:jsPDF,screens:Project['screens'],outputs:Return
  const end=(doc as unknown as {lastAutoTable:{finalY:number}}).lastAutoTable.finalY;
  return sideBySide?Math.max(chartTop+chartHeight,end)+4:end+4;
 }
-export function createProjectPDF(project:Project,fontBase64:string,date=new Date(),trusses:ReadonlyMap<string,ReportTruss>=new Map()):jsPDF {
- const doc=new jsPDF({orientation:'landscape',unit:'mm',format:'a4',compress:true});
- doc.addFileToVFS('OpenSans.ttf',fontBase64);doc.addFont('OpenSans.ttf','OpenSans','normal');doc.setFont('OpenSans');
- doc.setProperties({title:project.name,subject:'LED ekranų brėžinys ir suvestinė',creator:'LED Studija'});
- const logoWidth=43,logoX=285-logoWidth;
- drawPdfVideoProjektaiLogo(doc,logoX,8,logoWidth);
- const title=project.name.trim()||'LED projektas',titleWidth=logoX-12-8;
- doc.setFontSize(17);
- let titleLines:string[]=doc.splitTextToSize(title,titleWidth);
- if(titleLines.length>2){
-  doc.setFontSize(13);
-  titleLines=doc.splitTextToSize(title,titleWidth);
- }
- if(titleLines.length>4)titleLines=[...titleLines.slice(0,3),titleLines[3].slice(0,-1)+'…'];
- doc.text(titleLines,12,15);
- const top=15+titleLines.length*6;
- doc.setFontSize(9);doc.setTextColor(85,100,115);doc.text(`LED ekranų suvestinė · ${date.toLocaleDateString('lt-LT',{timeZone:'Europe/Vilnius'})}`,12,top);
- const screens=project.screens;
- const outputPlans=screens.map(screen=>signalOutputs(screen));
- const distribution=stageboxPlan(screens);
- let equipmentY=drawOverviewSection(doc,screens,outputPlans,top+6);
+function drawEquipment(doc:jsPDF,project:Project,trusses:ReadonlyMap<string,ReportTruss>,outputPlans:ReturnType<typeof signalOutputs>[],
+ distribution:StageboxPlan,equipmentY:number,sections:ReadonlySet<ReportSection>) {
  const equipment=new Map<string,{name:string;quantity:number;unit:string}>();
  const mountingIssues:string[][]=[];
- const hangingScreens=screens.filter(screen=>screen.mounting?.mode!=='standing');
- for(const screen of screens){
+ for(const screen of project.screens){
   const summary=mountingSummary(screen,project.equipmentWeights,trusses.get(screen.id)??configuredTruss(screen,!!project.drawings?.vwxModels?.length));
   for(const line of summary.lines){
    if(line.unit==='m')continue; // Physical VWX segments are counted once across screens below.
@@ -96,15 +77,9 @@ export function createProjectPDF(project:Project,fontBase64:string,date=new Date
   ['Stagebox',`${f(distribution.boxCount,0)} vnt.`]
  );
  const routingIncomplete=signalIncomplete||distribution.incomplete;
- if(routingIncomplete)quantityRows.push(['Komutacija nepilna. Žr. ekranų brėžinius.','']);
- if(hangingScreens.length){
-  autoTable(doc,{
-   startY:equipmentY,head:[riggingColumns],body:riggingRows(project,trusses),
-   margin:{top:12,left:12,right:12,bottom:14},rowPageBreak:'avoid',
-   styles:{font:'OpenSans',fontStyle:'normal',fontSize:8,cellPadding:1.5},
-   headStyles:{fillColor:[35,65,72]},columnStyles:{5:{cellWidth:52}}
-  });
-  equipmentY=(doc as unknown as {lastAutoTable:{finalY:number}}).lastAutoTable.finalY+4;
+ if(routingIncomplete){
+  const drawingsIncluded=(!signalIncomplete||sections.has('signalDrawing'))&&(!distribution.incomplete||sections.has('powerDrawing'));
+  quantityRows.push([drawingsIncluded?'Komutacija nepilna. Žr. ekranų brėžinius.':'Komutacija nepilna.','']);
  }
  autoTable(doc,{
   startY:equipmentY,head:[['Reikalinga įranga ir jungtys','Kiekis']],body:[...quantityRows,...mountingIssues],
@@ -113,8 +88,81 @@ export function createProjectPDF(project:Project,fontBase64:string,date=new Date
   headStyles:{fillColor:[35,65,72]},columnStyles:{1:{halign:'right',cellWidth:42}},
   rowPageBreak:'avoid'
  });
- let rigY=(doc as unknown as {lastAutoTable:{finalY:number}}).lastAutoTable.finalY+6;
- for(const screen of hangingScreens){
+ return (doc as unknown as {lastAutoTable:{finalY:number}}).lastAutoTable.finalY+6;
+}
+
+function finishReport(doc:jsPDF,firstPage:boolean) {
+ // Tables can span more than one physical page even within a single selected section.
+ if(firstPage)for(let page=doc.getNumberOfPages();page>1;page--)doc.deletePage(page);
+ const count=doc.getNumberOfPages();
+ for(let i=1;i<=count;i++){
+  doc.setPage(i);doc.setFont('OpenSans');doc.setFontSize(7);doc.setTextColor(90,105,115);
+  doc.text('LED Studija',12,201);doc.text(`${i} / ${count}`,285,201,{align:'right'});
+ }
+ return doc;
+}
+
+function emptySection(doc:jsPDF,label:string,y:number){
+ if(y>189){doc.addPage();y=15;}
+ doc.setFont('OpenSans');doc.setFontSize(9);doc.setTextColor(60,75,88);doc.text(label,12,y);
+ return y+8;
+}
+
+export function createProjectPDF(project:Project,fontBase64:string,date=new Date(),trusses:ReadonlyMap<string,ReportTruss>=new Map(),selection:ReportSelection='all'):jsPDF {
+ const firstPage=selection==='firstPage';
+ const enabled=reportSections.filter(section=>typeof selection==='string'||selection.includes(section.id));
+ const sections=new Set<ReportSection>(enabled.map(section=>section.id));
+ if(!sections.size)throw Error('Pasirinkite bent vieną suvestinės dalį.');
+ const custom=sections.size<reportSections.length;
+ const hasSummary=sections.has('overview')||sections.has('equipment')||sections.has('mounting')||sections.has('powerDistribution');
+ const doc=new jsPDF({orientation:'landscape',unit:'mm',format:'a4',compress:true});
+ doc.addFileToVFS('OpenSans.ttf',fontBase64);doc.addFont('OpenSans.ttf','OpenSans','normal');doc.setFont('OpenSans');
+ doc.setProperties({title:project.name,subject:'LED ekranų brėžinys ir suvestinė',creator:'LED Studija'});
+ let summaryY=12;
+ if(hasSummary){
+  const logoWidth=43,logoX=285-logoWidth;
+  drawPdfVideoProjektaiLogo(doc,logoX,8,logoWidth);
+  const title=project.name.trim()||'LED projektas',titleWidth=logoX-12-8;
+  doc.setFontSize(17);
+  let titleLines:string[]=doc.splitTextToSize(title,titleWidth);
+  if(titleLines.length>2){
+   doc.setFontSize(13);
+   titleLines=doc.splitTextToSize(title,titleWidth);
+  }
+  if(titleLines.length>4)titleLines=[...titleLines.slice(0,3),titleLines[3].slice(0,-1)+'…'];
+  doc.text(titleLines,12,15);
+  const top=15+titleLines.length*6;
+  doc.setFontSize(9);doc.setTextColor(85,100,115);doc.text(`LED ekranų suvestinė · ${date.toLocaleDateString('lt-LT',{timeZone:'Europe/Vilnius'})}`,12,top);
+  summaryY=top+6;
+ }
+ const screens=project.screens;
+ const needSignal=sections.has('overview')||sections.has('signalDrawing')||sections.has('equipment');
+ const outputPlans=needSignal?screens.map(screen=>signalOutputs(screen)):[];
+ if(sections.has('overview')){
+  summaryY=drawOverviewSection(doc,screens,outputPlans,summaryY);
+  if(firstPage && doc.getNumberOfPages()>1)return finishReport(doc,true);
+ }
+ const hangingScreens=screens.filter(screen=>screen.mounting?.mode!=='standing');
+ if(sections.has('mounting') && hangingScreens.length){
+  autoTable(doc,{
+   startY:summaryY,head:[riggingColumns],body:riggingRows(project,trusses),
+   margin:{top:12,left:12,right:12,bottom:14},rowPageBreak:'avoid',
+   styles:{font:'OpenSans',fontStyle:'normal',fontSize:8,cellPadding:1.5},
+   headStyles:{fillColor:[35,65,72]},columnStyles:{5:{cellWidth:52}}
+  });
+  summaryY=(doc as unknown as {lastAutoTable:{finalY:number}}).lastAutoTable.finalY+4;
+  if(firstPage && doc.getNumberOfPages()>1)return finishReport(doc,true);
+ }else if(custom && sections.has('mounting')){
+  summaryY=emptySection(doc,'Kabinimo suvestinė · projekte nėra kabinamų ekranų.',summaryY);
+ }
+ const needPower=sections.has('equipment')||sections.has('powerDistribution')||sections.has('powerDrawing');
+ const distribution=needPower?stageboxPlan(screens):undefined;
+ if(sections.has('equipment') && distribution){
+  summaryY=drawEquipment(doc,project,trusses,outputPlans,distribution,summaryY,sections);
+  if(firstPage && doc.getNumberOfPages()>1)return finishReport(doc,true);
+ }
+ let rigY=summaryY;
+ for(const screen of (sections.has('mounting')?hangingScreens:[])){
   const truss=trusses.get(screen.id)??configuredTruss(screen,!!project.drawings?.vwxModels?.length);
   const summary=mountingSummary(screen,project.equipmentWeights,truss);
   const load=supportLoads(screen,project.equipmentWeights,truss);
@@ -124,7 +172,10 @@ export function createProjectPDF(project:Project,fontBase64:string,date=new Date
   const topOffset=title.length*5;
   const noteOffset=load.ready?28:6;
   const blockHeight=topOffset+noteOffset+notes.length*3.5;
-  if(rigY+blockHeight>194){doc.addPage();rigY=14;}
+  if(rigY+blockHeight>194){
+   if(firstPage)return finishReport(doc,true);
+   doc.addPage();rigY=14;
+  }
   doc.setTextColor(36,67,79);doc.setFontSize(11);doc.text(title,12,rigY);
   const diagramY=rigY+topOffset;
   doc.setFontSize(8);
@@ -144,9 +195,11 @@ export function createProjectPDF(project:Project,fontBase64:string,date=new Date
   doc.setFontSize(7);doc.setTextColor(80,95,105);doc.text(notes,12,diagramY+noteOffset);
   rigY+=blockHeight+7;
  }
- if(distribution.feeds.length||distribution.incomplete){
+ if(sections.has('powerDistribution') && distribution && (distribution.feeds.length||distribution.incomplete)){
   let headingY=rigY;
-  if(headingY+28+13*distribution.feeds.length>194){
+  const hasEarlierContent=sections.has('overview')||sections.has('mounting')||sections.has('equipment');
+  if(hasEarlierContent && headingY+28+13*distribution.feeds.length>194){
+   if(firstPage)return finishReport(doc,true);
    doc.addPage();
    headingY=16;
   }
@@ -155,7 +208,7 @@ export function createProjectPDF(project:Project,fontBase64:string,date=new Date
   doc.setFontSize(9);
   doc.text('6 išvadai dėžėje · 3,6 kW išvadui · 7,2 kW fazei · 21,6 kW vienam 32 A įvadui',12,headingY+7);
   doc.text('Kiekvienas ekranas turi atskirus įvadus. Sujungti stagebox dalijasi savo įvado rezervu.',12,headingY+12);
-  if(distribution.incomplete)doc.text('Paskirstymas nepilnas. Žr. ekranų maitinimo schemas.',12,headingY+17);
+  if(distribution.incomplete)doc.text(sections.has('powerDrawing')?'Paskirstymas nepilnas. Žr. ekranų maitinimo schemas.':'Paskirstymas nepilnas.',12,headingY+17);
   autoTable(doc,{
    startY:headingY+(distribution.incomplete?22:17),
    head:[['Ekranas','32 A įvadas','Stagebox','L1 apkrova / rezervas','L2 apkrova / rezervas','L3 apkrova / rezervas','Bendra apkrova']],
@@ -170,11 +223,27 @@ export function createProjectPDF(project:Project,fontBase64:string,date=new Date
    styles:{font:'OpenSans',fontStyle:'normal',fontSize:9,cellPadding:2},
    headStyles:{fillColor:[35,65,72]},rowPageBreak:'avoid'
   });
+ }else if(custom && sections.has('powerDistribution')){
+  emptySection(doc,'Maitinimo paskirstymas · projekte nėra maitinimo grandinių.',rigY);
  }
- appendSignalSheet(doc,screens,outputPlans);
- appendPowerSheet(doc,distribution);
- const count=doc.getNumberOfPages();
- for(let i=1;i<=count;i++){doc.setPage(i);doc.setFont('OpenSans');doc.setFontSize(7);doc.setTextColor(90,105,115);doc.text('LED Studija',12,201);doc.text(`${i} / ${count}`,285,201,{align:'right'});}
- return doc;
+ if(!firstPage){
+  if(sections.has('signalDrawing'))appendSignalSheet(doc,screens,outputPlans);
+  if(sections.has('powerDrawing') && distribution)appendPowerSheet(doc,distribution);
+  if(!hasSummary){
+   // Routing sheets normally start on a fresh page after the cover and tables.
+   if(doc.getNumberOfPages()>1)doc.deletePage(1);
+   doc.setPage(1);doc.setFont('OpenSans');doc.setFontSize(8);doc.setTextColor(60,75,88);
+   const name=project.name.trim()||'LED projektas';
+   const nameWidth=doc.getTextWidth(name);
+   doc.setFontSize(Math.min(8,8*235/Math.max(nameWidth,1)));doc.text(name,12,8);
+   drawPdfVideoProjektaiLogo(doc,258,3,27);
+   if(!screens.length)emptySection(doc,'Komutacijos brėžiniai · projekte nėra ekranų.',22);
+  }
+ }
+ return finishReport(doc,firstPage);
 }
-export function pdfFilename(name:string){return (name.trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g,'-').slice(0,90)||'LED-projektas')+'-suvestine.pdf';}
+export function pdfFilename(name:string,selection:ReportSelection='all'){
+ const projectName=name.trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g,'-').slice(0,90)||'LED-projektas';
+ const suffix=selection==='firstPage'?'pirmas-lapas':selection==='all'?'suvestine':'suvestine-pasirinktos-dalys';
+ return projectName+'-'+suffix+'.pdf';
+}
