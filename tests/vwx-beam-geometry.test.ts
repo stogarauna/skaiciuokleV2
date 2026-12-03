@@ -100,11 +100,12 @@ test('refuses mismatched project widths and incomplete CAD panel rows',()=>{
  assert.match(r.calculate().beamIssue!,/stačiakampį/);
 });
 
-test('keeps confirmed support positions when one or both screen edges overhang the truss',()=>{
- for(const [cols,left,extent] of [
-  [6,-286.3,'pradžioje 286 mm'],
-  [6,2286.4,'pabaigoje 286 mm'],
-  [11,-286.3,'pradžioje 286 mm, pabaigoje 214 mm']
+test('preserves the signed wall footprint and actual beam positions for overhanging frames',()=>{
+ for(const [cols,left] of [
+  [6,-200],
+  [6,-286.3],
+  [6,2286.4],
+  [11,-286.3]
  ] as const){
   const r=rig();
   r.wall.cols=cols;
@@ -114,11 +115,14 @@ test('keeps confirmed support positions when one or both screen edges overhang t
    return {...original,id:'cad'+i,front:original.front.map(([x,y,z])=>xyz(x+shift,y,z))};
   });
   const {supportLayout,beam,beamIssue}=r.calculate();
-  assert.equal(beam,undefined);
+  assert.equal(beamIssue,undefined);
+  assert.ok(beam);
   assert.ok(supportLayout);
   assert.equal(supportLayout.width,5);
   assert.deepEqual(supportLayout.points.map(p=>[p.name,p.x]),[['T3',.11],['T4',1.8],['T2',4.7]]);
-  assert.ok(beamIssue?.includes('('+extent+')'));
-  assert.match(beamIssue!,/rėmų stropai/);
+  assert.ok(Math.abs(beam.screenStart-left/1000)<1e-10);
+  assert.ok(Math.abs(beam.screenEnd-(left/1000+cols*.5))<1e-10);
+  assert.equal(beam.segments[0].start,0);
+  assert.equal(beam.segments.at(-1)!.end,5);
  }
 });

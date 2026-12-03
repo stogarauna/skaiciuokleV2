@@ -20,7 +20,7 @@ export function resolveEquipmentWeights(saved:EquipmentWeights|undefined,catalog
 }
 export const emptyWeights=():EquipmentWeights=>({truss30:null,trussF45:null,shackle:null,sling1:null,sling2:null,sling3:null});
 // Previous quantity fields remain readable for older JSON projects; current totals use hangingPlan.
-export interface Mounting {vwxSegmentMetres?:Record<string,Record<string,number>>;manualTrussM?:number;vwxTrusses?:Record<string,string[]>;mode:'standing'|'hanging';truss:'truss30'|'trussF45';length:number;shackles:number;sling1:number;sling2:number;sling3:number;frames:number;frameKg:number|null;frameLength?:0.5|1;slingLength?:1|2|3;frame1Kg?:number|null;frameHalfKg?:number|null;supportCount?:number;supportOffset?:0.5|1}
+export interface Mounting {vwxSegmentMetres?:Record<string,Record<string,number>>;manualTrussM?:number;vwxTrusses?:Record<string,string[]>;mode:'standing'|'hanging';truss:'truss30'|'trussF45';length:number;shackles:number;sling1:number;sling2:number;sling3:number;frames:number;frameKg:number|null;frameLength?:0.5|1;slingLength?:1|2|3;frame1Kg?:number|null;frameHalfKg?:number|null;supportCount?:number;supportOffset?:0.5|1;halfFrameAfter?:number}
 export const catalogWeights=():EquipmentWeights=>({truss30:3.3,trussF45:14.22,shackle:.6,sling1:1.1,sling2:1.8,sling3:null});
 export function frameWeight(name:string,length:0.5|1){return frameWeights[name]?.[length===.5?0:1]??null;}
 export const defaultMounting=():Mounting=>({mode:'hanging',truss:'trussF45',slingLength:2,length:0,shackles:0,sling1:0,sling2:0,sling3:0,frames:0,frameKg:null});
@@ -85,6 +85,7 @@ export function validateMounting(m:Mounting){
  const isRecord=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
  const validLength=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&v>0&&v<=1000;
  const overrides=m?.vwxSegmentMetres;
+ if(m?.halfFrameAfter!==undefined&&(!Number.isSafeInteger(m.halfFrameAfter)||m.halfFrameAfter<0))return false;
  if(overrides!==undefined&&(!isRecord(overrides)||!Object.values(overrides).every(row=>isRecord(row)&&Object.values(row).every(validLength))))return false;
  const optionalWeight=(v:unknown)=>v===undefined||v===null||(typeof v==='number'&&Number.isFinite(v)&&v>=0);
  return !!m&&(m.manualTrussM===undefined||validLength(m.manualTrussM))&&(m.vwxTrusses===undefined||(m.vwxTrusses!==null&&typeof m.vwxTrusses==="object"&&!Array.isArray(m.vwxTrusses)&&Object.values(m.vwxTrusses).every(ids=>Array.isArray(ids)&&ids.every(id=>typeof id==="string"))))&&(m.supportOffset===undefined||m.supportOffset===0.5||m.supportOffset===1)&&(m.supportCount===undefined||(Number.isInteger(m.supportCount)&&m.supportCount>=2&&m.supportCount<=8))&&(m.slingLength===undefined||[1,2,3].includes(m.slingLength))&&optionalWeight(m.frame1Kg)&&optionalWeight(m.frameHalfKg)&&(m.frameLength===undefined||m.frameLength===.5||m.frameLength===1)&&['standing','hanging'].includes(m.mode)&&['truss30','trussF45'].includes(m.truss)&&Number.isFinite(m.length)&&m.length>=0&&m.length<=1000&&[m.shackles,m.sling1,m.sling2,m.sling3,m.frames].every(n=>Number.isInteger(n)&&n>=0&&n<=10000)&&(m.frameKg===null||(Number.isFinite(m.frameKg)&&m.frameKg>=0));

@@ -5,6 +5,10 @@
  export let onoffset:(offset:0.5|1)=>void;
  const f=(n:number,d=2)=>new Intl.NumberFormat('lt-LT',{maximumFractionDigits:d}).format(n);
  const markerColor=(kg:number|null,peak:number|null)=>kg!==null&&kg===peak?'#f4b85b':'#64d7c3';
+ $: slings=load.slingPositions;
+ $: start=Math.min(0,slings[0]??0);
+ $: end=Math.max(load.width,slings[slings.length-1]??load.width);
+ $: xOnDrawing=(x:number)=>20+760*(x-start)/(end-start);
 </script>
 
 <section aria-label="Santvaros kabinimo taškų apkrovos">
@@ -19,12 +23,12 @@
   </div>
  {/if}
  {#each load.issues as issue}<p class="issue">{issue}</p>{/each}
- {#if load.points.length && load.width>0}
+ {#if (load.points.length || slings.length) && load.width>0}
   <figure>
-   <svg viewBox="0 0 800 90" role="img" aria-label="Taškų padėtis išilgai santvaros nuo 0 iki {f(load.width,3)} m">
-    <line x1="20" y1="58" x2="780" y2="58" stroke="#466371" stroke-width="6"/>
+   <svg viewBox="0 0 800 102" role="img" aria-label="Viršutiniai kabinimo taškai ir apatinės stropų vietos išilgai santvaros">
+    <line x1={xOnDrawing(0)} y1="58" x2={xOnDrawing(load.width)} y2="58" stroke="#466371" stroke-width="6"/>
     {#each load.points as point,index}
-     {@const x=20+760*point.x/load.width}
+     {@const x=xOnDrawing(point.x)}
      {@const labelX=20+760*(index+0.5)/load.points.length}
      <g><title>{point.name} · {f(point.x,3)} m</title>
       <text x={labelX} y="19" text-anchor="middle">{index+1}</text>
@@ -32,9 +36,32 @@
       <circle cx={x} cy="58" r="4" fill={markerColor(point.kg,load.peak)}/>
      </g>
     {/each}
-    <text x="20" y="82">0 m</text><text x="780" y="82" text-anchor="end">{f(load.width,3)} m</text>
+    {#each slings as position,index}
+     {@const x=xOnDrawing(position)}
+     {@const outside=position<0 || position>load.width}
+     <g><title>S{index+1} · {f(position,3)} m{outside?' · už santvaros ribų':''}</title>
+      {#if outside}
+       <path d={`M${x-4} 70 l8 8 M${x+4} 70 l-8 8`} stroke="#ffaf75" stroke-width="2"/>
+      {:else}
+       <line x1={x} x2={x} y1="61" y2="70" stroke="#94bafa"/>
+       <path d={`M${x-3.5} 70 h7 l-3.5 6 Z`} fill="#94bafa"/>
+      {/if}
+     </g>
+    {/each}
+    <text x={xOnDrawing(0)} y="98">0 m</text><text x={xOnDrawing(load.width)} y="98" text-anchor="end">{f(load.width,3)} m</text>
    </svg>
+   <figcaption>
+    {#if load.points.length}<span>Viršuje · santvaros kabinimo taškai ({load.points.length})</span>{/if}
+    {#if slings.length}
+     <span>Apačioje · stropų vietos ({slings.length}).
+      {#if slings.length===1}S1 ties {f(slings[0],3)} m.
+      {:else}S1 ties {f(slings[0],3)} m, S{slings.length} ties {f(slings[slings.length-1],3)} m. Žingsnis {f(slings[1]-slings[0],3)} m.{/if}
+     </span>
+    {/if}
+   </figcaption>
   </figure>
+ {/if}
+ {#if load.points.length && load.width>0}
   <div class="table-wrap"><table>
    <thead><tr><th scope="col">Nr.</th><th scope="col">Taškas</th><th scope="col">Nuo santvaros pradžios</th><th scope="col">Nuo ankstesnio taško</th><th scope="col">Statinė apkrova</th><th scope="col">Dalis</th></tr></thead>
    <tbody>{#each load.points as point,index}
@@ -58,6 +85,7 @@
  select{display:block;margin-top:.3rem}
  figure,.table-wrap{background:#141b24;border:1px solid #354352;border-radius:8px;overflow-x:auto}
  figure{margin:.9rem 0 .5rem;padding:.25rem}
+ figcaption{display:flex;flex-wrap:wrap;gap:.25rem 1rem;padding:.4rem .6rem;color:#b2c1cd;font-size:.78rem}
  svg{width:100%;min-width:420px;display:block}
  svg text{fill:#dce8ed;font-size:13px}
  table{width:100%;border-collapse:collapse;font-size:.85rem;font-variant-numeric:tabular-nums}

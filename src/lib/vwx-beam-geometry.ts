@@ -116,14 +116,12 @@ export function vwxBeamGeometry(
  }
  if(!isRectangle(wallPanels,start,end)||Math.abs(end-start-hangingPlan(screen).width*1000)>geometryTolerance)
   return {supportLayout,beamIssue:'VWX panelių išdėstymas turi sudaryti vientisą stačiakampį ir atitikti dabartinį ekrano plotį.'};
- const overhangs=[];
- if(start<beamStart-geometryTolerance)overhangs.push('pradžioje '+Math.round(beamStart-start)+' mm');
- if(end>beamEnd+geometryTolerance)overhangs.push('pabaigoje '+Math.round(end-beamEnd)+' mm');
- if(overhangs.length)return {supportLayout,beamIssue:'Ekranas išsikiša už santvaros ('+overhangs.join(', ')+'). Apkrovoms reikia faktinių vietų ant santvaros, kuriose tvirtinami ekrano rėmų stropai.'};
  if(Math.abs(faceOffset)>550||originZ-top< -100||originZ-top>1800)
   return {supportLayout,beamIssue:'Patikrinkite, ar pasirinkta VWX santvara eina virš susieto ekrano.'};
+ // The frame may overhang either tip. Actual load application points are checked
+ // by the reaction model, so retain signed wall coordinates relative to the beam.
  return {supportLayout,beam:{
-  ...supportLayout,screenStart:metres(start),screenEnd:metres(end),
+  ...supportLayout,screenStart:(start-beamStart)/1000,screenEnd:(end-beamStart)/1000,
   segments:spans.map(s=>({start:metres(s.start),end:metres(s.end),metres:s.metres}))
  }};
 }

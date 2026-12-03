@@ -62,6 +62,8 @@ test('an existing project uses catalog weights for previously missing equipment 
  assert.equal(effective.sling1,0);
  assert.equal(effective.shackle,0.55);
  assert.equal(saved.sling3,null);
+ assert.match(supportLoads(screen,effective).issues.join(' '),/0,5 m rėmo vietą/);
+ screen.mounting.halfFrameAfter=3;
  assert.equal(supportLoads(screen,effective).ready,true);
 });
 test('irregular and curved screens use unfolded active width; unsupported frame lengths stay incomplete',()=>{

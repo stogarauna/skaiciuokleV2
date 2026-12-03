@@ -55,3 +55,31 @@ test('shared segments, missing drawing and unconfirmed supports never fall back 
   assert.ok(result.points.every(p=>p.kg===null));
  }
 });
+
+test('calculates an overhanging screen only when the vertical slings meet the truss',async()=>{
+ for(const [leftMm,valid] of [[-200,true],[-250,true],[-286,false],[2286,false]] as const){
+  const drawing=scene(4500);
+  for(const panel of drawing.panels)for(const corner of panel.front)corner[0]+=leftMm-1500;
+  const trusses=await projectTrusses({screens:[wall],drawings},mountingDrawingReader(async()=>drawing));
+  const result=supportLoads(wall,weights,trusses.get(wall.id));
+  assert.equal(result.ready,valid,result.issues.join(' '));
+  assert.equal(result.slingPositions.length,8);
+  assert.ok(Math.abs(result.slingPositions[0]-(leftMm/1000+.25))<1e-9);
+  assert.deepEqual(result.points.map(p=>p.x),[.5,4.5]);
+  if(!valid){
+   assert.match(result.issues.join(' '),/36 mm/);
+   assert.ok(result.points.every(p=>p.kg===null));
+  }
+ }
+});
+
+test('concentrated sling loads change three-hoist reactions even on a rectangular wall',()=>{
+ const points=[0,2,4].map((x,i)=>({id:String(i),name:'T'+i,x}));
+ const result=supportLoads(wall,{...weights,truss30:0},{metres:4,source:'vwx',beam:{
+  width:4,screenStart:0,screenEnd:4,segments:[{start:0,end:4,metres:4}],points
+ }});
+ assert.equal(result.ready,true,result.issues.join(' '));
+ assert.deepEqual(result.slingPositions,[.25,.75,1.25,1.75,2.25,2.75,3.25,3.75]);
+ // Compatibility at the middle support for eight individual 10 kg forces on a 4 m beam.
+ assert.deepEqual(result.points.map(p=>p.kg),[14.84375,50.3125,14.84375]);
+});

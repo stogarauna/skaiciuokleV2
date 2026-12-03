@@ -3,6 +3,7 @@
  export let ontoggle:()=>void=()=>overview=!overview;
  import {onDestroy} from 'svelte';
  import {supportLoads} from './support-loads';
+ import {requiresHalfFramePosition} from './sling-loads';
  import ScreenElevation from './ScreenElevation.svelte';
  import ModelViewBar from './ModelViewBar.svelte';
  import SupportLoads from './SupportLoads.svelte';
@@ -40,6 +41,7 @@
  $: rig=view?.scene?vwxMounting(screen,view.model,view.scene,parts):undefined;
  $: truss=rig?.truss??configuredTruss(screen,!!drawings?.vwxModels?.length);
  $: plan=hangingPlan(screen);
+ $: chooseHalfFrame=requiresHalfFramePosition(screen);
  $: summary=mountingSummary(screen,weights,truss);
  $: estimatedScreen=m.mode==='hanging'&&(truss.source==='bounds'||truss.source==='width');
  const weightGroups=[['panels','LED panelės'],['trusses','Santvaros'],['frames','Pakabinimo rėmai'],['slings','Stropai'],['shackles','Šekeliai']] as const;
@@ -72,6 +74,18 @@
   {#if m.mode==='hanging'}
    <label class="field">Santvaros tipas<select value={m.truss} on:change={e=>onchange({...m,truss:e.currentTarget.value as Mounting['truss']})}><option value="trussF45">Global Truss F45</option><option value="truss30">Prolyte H30V</option></select></label>
    <label class="field">Stropų ilgis<select value={selectedSlingLength(m)} on:change={e=>onchange({...m,slingLength:+e.currentTarget.value as 1|2|3})}>{#each [1,2,3] as n}<option value={n}>{n} m</option>{/each}</select></label>
+   {#if chooseHalfFrame}
+    <label class="field">0,5 m rėmo vieta ekrane
+     <select value={m.halfFrameAfter!==undefined&&m.halfFrameAfter<=plan.fullFrames?m.halfFrameAfter:''}
+      on:change={e=>onchange({...m,halfFrameAfter:e.currentTarget.value===''?undefined:Number(e.currentTarget.value)})}>
+      <option value="">Pasirinkite vietą</option>
+      {#each Array.from({length:plan.fullFrames+1},(_,i)=>i) as before}
+       <option value={before}>{f(before)}–{f(before+0.5)} m</option>
+      {/each}
+     </select>
+     <small>Nuo ekrano pradžios didėjančių santvaros koordinačių kryptimi.</small>
+    </label>
+   {/if}
   {/if}
  </div>
  <dl class="metrics">
