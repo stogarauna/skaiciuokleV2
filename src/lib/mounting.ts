@@ -42,7 +42,14 @@ export function hangingFrameWeight(s:Screen,length:0.5|1){
  const catalogWeight=length===1?model.frame1Kg:model.frameHalfKg;
  return catalogWeight!==undefined?catalogWeight:frameWeight(model.name,length);
 }
-export type TrussLength={metres:number|null;source:'width'|'manual'|'vwx'|'confirmed'|'bounds';issue?:string;pointIssue?:string};
+export type VwxBeamGeometry = {
+ width: number;
+ points: {id: string; name: string; x: number}[];
+ screenStart: number;
+ screenEnd: number;
+ segments: {start: number; end: number; metres: number}[];
+};
+export type TrussLength={metres:number|null;source:'width'|'manual'|'vwx'|'confirmed'|'bounds';issue?:string;pointIssue?:string;beam?:VwxBeamGeometry;beamIssue?:string};
 export const trussSourceLabels={width:'Įvertis pagal ekrano plotį',manual:'Įvesta ranka',vwx:'Pagal VWX segmentus',confirmed:'VWX segmentai su įvestais ilgiais',bounds:'Pagal VWX gabaritą (apytiksliai)'};
 export function configuredTruss(s:Screen,hasVwx=false):TrussLength{
  if(s.vwxSource||Object.keys(s.mounting?.vwxTrusses??{}).length)

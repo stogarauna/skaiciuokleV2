@@ -42,11 +42,18 @@
  $: plan=hangingPlan(screen);
  $: summary=mountingSummary(screen,weights,truss);
  $: estimatedScreen=m.mode==='hanging'&&(truss.source==='bounds'||truss.source==='width');
- $: load=supportLoads(screen,weights,truss);
  const weightGroups=[['panels','LED panelės'],['trusses','Santvaros'],['frames','Pakabinimo rėmai'],['slings','Stropai'],['shackles','Šekeliai']] as const;
  let showProjectWeight=false;
+ let showPointLoads=false;
  $: riggingProject={screens,drawings};
  $: projectTrussLengths=drawings?.vwxModels?.length?projectTrusses(riggingProject,readDrawing):undefined;
+ function screenLoad(current:Screen,equipment:EquipmentWeights,lengths:typeof projectTrussLengths){
+  const fallback=configuredTruss(current,!!lengths);
+  return lengths
+   ? lengths.then(trusses=>supportLoads(current,equipment,trusses.get(current.id)??fallback))
+   : supportLoads(current,equipment,fallback);
+ }
+ $: pointLoad=screenLoad(screen,weights,m.mode==='hanging'?projectTrussLengths:undefined);
  function projectWeight(project:typeof riggingProject,equipment:EquipmentWeights,lengths:typeof projectTrussLengths){
   return lengths?lengths.then(map=>projectHangingWeight(project,equipment,map)):projectHangingWeight(project,equipment,new Map());
  }
@@ -99,9 +106,15 @@
   <p class="help">{m.mode==='hanging'?'Į svorį įtrauktos panelės, santvara, pakabinimo rėmai, stropai ir šekeliai. Varikliai, grandinės ir kabeliai skaičiuojami atskirai.':'Rodomas panelių svoris. Statymo atramos ir pagrindo rėmai skaičiuojami atskirai.'}</p>
  </details>
  {#if m.mode==='hanging'}
-  <details><summary>Taškų apkrovos · vienodų tarpų modelis <small>{load.peak===null?'Apkrovos neskaičiuojamos':'Didžiausia '+f(load.peak)+' kg'}</small></summary>
-   <SupportLoads {load} onchange={supportCount=>onchange({...m,supportCount})} onoffset={supportOffset=>onchange({...m,supportOffset})}/>
-  </details>
+  {#await pointLoad}
+   <p role="status">Skaitomi kabinimo taškai iš VWX brėžinio…</p>
+  {:then load}
+   <details bind:open={showPointLoads}><summary>Taškų apkrovos · {load.source==='vwx'?'VWX brėžinys':'vienodi tarpai'} <small>{load.peak===null?'Apkrovos neskaičiuojamos':'Didžiausia '+f(load.peak)+' kg'}</small></summary>
+    <SupportLoads {load} onchange={supportCount=>onchange({...m,supportCount})} onoffset={supportOffset=>onchange({...m,supportOffset})}/>
+   </details>
+  {:catch}
+   <p class="warning" role="status">Nepavyko apskaičiuoti taškų apkrovų. Patikrinkite projekto kabinimo duomenis.</p>
+  {/await}
  {/if}
  {/key}
  {#await weight}

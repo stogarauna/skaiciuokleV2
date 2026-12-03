@@ -194,10 +194,16 @@ export function createProjectPDF(project:Project,fontBase64:string,date=new Date
   const summary=mountingSummary(screen,project.equipmentWeights,truss);
   const load=supportLoads(screen,project.equipmentWeights,truss);
   doc.setFont('OpenSans');doc.setFontSize(7);
-  const notes=doc.splitTextToSize([...load.issues,'Modelis: tiesi vienodo standumo santvara, tolygi apkrova, vienodo aukščio taškai vienodais tarpais.',supportScopeNote].join(' '),273) as string[];
+  const source=load.source==='vwx'?'Taškų padėtys pagal VWX brėžinį.':'Taškų padėtys pagal vienodų tarpų nustatymus.';
+  const notes=doc.splitTextToSize([source,...load.issues,load.modelNote,supportScopeNote].join(' '),273) as string[];
+  doc.setFontSize(11);
   const title=doc.splitTextToSize(`${screen.name} · Kabinimo suvestinė`,273).slice(0,2) as string[];
   const topOffset=title.length*5;
-  const noteOffset=load.ready?28:6;
+  doc.setFontSize(8);
+  const slotWidth=273/Math.max(1,load.points.length);
+  const labels=load.ready?load.points.map(point=>doc.splitTextToSize(point.name,slotWidth-2) as string[]):[];
+  const labelHeight=Math.max(1,...labels.map(lines=>lines.length))*3.5;
+  const noteOffset=load.ready?34+labelHeight:6;
   const blockHeight=topOffset+noteOffset+notes.length*3.5;
   if(rigY+blockHeight>194){
    if(firstPage)return finishReport(doc,true,dateVersion);
@@ -210,14 +216,17 @@ export function createProjectPDF(project:Project,fontBase64:string,date=new Date
   const beamKg=beam&&beam.kg!==null?' · '+f(beam.quantity*beam.kg)+' kg':'';
   doc.text(`${beam?.name??'Santvara'}: ${truss.metres===null?'nenustatyta':f(truss.metres,3)+' m'}${beamKg} · ${trussSourceLabels[truss.source]} · Bendras svoris: ${truss.source==='bounds'?'≈ ':''}${f(summary.total)} kg${summary.incomplete?' (nepilna suma)':''}`,12,diagramY);
   if(load.ready){
-   doc.setDrawColor(80,130,140);doc.setLineWidth(1);doc.line(30,diagramY+17,267,diagramY+17);
+   const beamY=diagramY+26+labelHeight;
+   doc.setDrawColor(80,130,140);doc.setLineWidth(1);doc.line(12,beamY,285,beamY);
    for(const [index,point] of load.points.entries()){
-    const x=load.width>0?30+237*point.x/load.width:30+237*index/(load.count-1);
-    doc.setLineWidth(.4);doc.line(x,diagramY+14,x,diagramY+17);
-    doc.text(point.name,x,diagramY+8,{align:'center'});
-    doc.text(point.kg===null?'—':f(point.kg)+' kg',x,diagramY+13,{align:'center'});
-    doc.text(f(point.x)+' m',x,diagramY+22,{align:'center'});
+    const x=12+273*point.x/load.width,labelX=12+slotWidth*(index+.5);
+    doc.text(labels[index],labelX,diagramY+7,{align:'center'});
+    doc.text(point.kg===null?'—':f(point.kg)+' kg',labelX,diagramY+8+labelHeight,{align:'center'});
+    doc.text(f(point.x,3)+' m',labelX,diagramY+12+labelHeight,{align:'center'});
+    doc.setLineWidth(.3);doc.line(labelX,diagramY+14+labelHeight,x,beamY-3);
+    doc.line(x,beamY-3,x,beamY);doc.circle(x,beamY,.7,'F');
    }
+   doc.text('0 m',12,beamY+4);doc.text(f(load.width,3)+' m',285,beamY+4,{align:'right'});
   }
   doc.setFontSize(7);doc.setTextColor(80,95,105);doc.text(notes,12,diagramY+noteOffset);
   rigY+=blockHeight+7;

@@ -1,6 +1,7 @@
 import {configuredTruss,hangingPlan,mountingSummary,type EquipmentWeights} from './mounting.ts';
 import type {Screen} from './project.ts';
 import {cabinetPositions} from './mixed-panels.ts';
+import {beamReactions} from './beam-reactions.ts';
 // DashMaster.xlsx, “15. Beam Even Load Distribution”, K7:R19.
 // Ideal continuous beam: uniform load, constant stiffness, equally spaced level supports,
 // end supports at the beam ends, no overhang. Rounded coefficients preserved from the source.
@@ -31,14 +32,18 @@ export function continuousBeamShares(width:number,count:number,offset:number):nu
  return reactions;
 }
 export function supportLoads(screen:Screen,weights?:EquipmentWeights,truss=configuredTruss(screen)){
- const count=screen.mounting?.supportCount??2,offset=screen.mounting?.supportOffset??0.5;
- if(!supportShares[count])throw Error('Pasirinkite nuo 2 iki 8 kabinimo taškų.');
- const summary=mountingSummary(screen,weights,truss),screenWidth=hangingPlan(screen).width,width=truss.metres??0;
+ const source:'manual'|'vwx'=truss.source==='manual'||truss.source==='width'?'manual':'vwx';
+ const summary=mountingSummary(screen,weights,truss),screenWidth=hangingPlan(screen).width;
+ const beam=truss.beam;
+ const width=beam?.width??truss.metres??0;
+ const count=source==='vwx'?(beam?.points.length??0):(screen.mounting?.supportCount??2);
+ const offset=screen.mounting?.supportOffset??0.5;
  const issues:string[]=[];
  if(truss.pointIssue)issues.push(truss.pointIssue);
+ if(truss.beamIssue)issues.push(truss.beamIssue);
  if(summary.mode!=='hanging')issues.push('Pasirinkite kabinamą ekraną.');
  if(screenWidth<=0)issues.push('Ekrane nėra aktyvių panelių.');
- if(truss.metres!==null&&Math.abs(width-screenWidth)>.001)issues.push('Santvaros ilgis skiriasi nuo ekrano pločio. Taškų apkrovoms reikia ekrano svorio padėties ant santvaros.');
+ if(source==='manual'&&truss.metres!==null&&Math.abs(width-screenWidth)>.001)issues.push('Santvaros ilgis skiriasi nuo ekrano pločio. Taškų apkrovoms reikia ekrano svorio padėties ant santvaros.');
  if(summary.incomplete)issues.push('Trūksta komplektacijos duomenų arba naudojamų dalių svorių.');
  if(screen.removed.length)issues.push('Šis tolygios apkrovos modelis netaikomas ekranui su išimtomis panelėmis.');
  if(screen.mixed&&!screen.removed.length&&!summary.incomplete){
@@ -52,13 +57,37 @@ export function supportLoads(screen:Screen,weights?:EquipmentWeights,truss=confi
  }
  if(screen.vwxSource?.folded)issues.push('Ekrano sekcijos VWX modelyje išdėstytos keliomis kryptimis. Tiesios santvaros apkrovų modelis joms netaikomas.');
  if(screen.curvature?.angleDeg)issues.push('Šis tiesios santvaros modelis netaikomas lenktam ekranui.');
- const geometryValid=Number.isFinite(offset)&&offset>=0&&width>2*offset;
- if(truss.metres!==null&&!geometryValid)issues.push('Santvara per trumpa pasirinktam atstumui nuo kraštų. Sumažinkite atstumą arba padidinkite plotį.');
- const shares=geometryValid?continuousBeamShares(width,count,offset):[];
- if(shares.some(v=>v<=1e-10))issues.push('Šiai schemai reikia neigiamos arba nulinės taško reakcijos: ne visi pakabinimo taškai liktų įtempti. Keiskite taškų skaičių arba atstumą nuo kraštų.');
+ let positions:{name:string;x:number}[]=[],shares:number[]=[],spacing:number|null=null;
+ if(source==='vwx'){
+  if(!beam&&!truss.beamIssue&&!truss.pointIssue)issues.push(truss.issue??'Trūksta VWX taškų arba ekrano padėties ant santvaros.');
+  if(beam){
+   positions=beam.points;
+   if(!issues.length){
+    const trussLine=summary.lines.find(line=>line.group==='trusses');
+    const screenKg=summary.lines.reduce((kg,line)=>kg+(line.group==='trusses'?0:line.quantity*line.kg!),0);
+    const loads=beam.segments.map(segment=>({start:segment.start,end:segment.end,kg:segment.metres*(trussLine?.kg??0)}));
+    loads.push({start:beam.screenStart,end:beam.screenEnd,kg:screenKg});
+    try{
+     const reactions=beamReactions(width,positions.map(p=>p.x),loads);
+     const computed=reactions.reduce((sum,kg)=>sum+kg,0);
+     if(summary.total<=0||Math.abs(computed-summary.total)>1e-8*summary.total)issues.push('Patikrinkite VWX segmentų ir ekrano masę.');
+     else shares=reactions.map(kg=>kg/summary.total);
+    }catch(e){issues.push(e instanceof Error?e.message:'Nepavyko apskaičiuoti taškų reakcijų.');}
+   }
+  }
+ }else{
+  if(!supportShares[count])throw Error('Pasirinkite nuo 2 iki 8 kabinimo taškų.');
+  if(Number.isFinite(offset)&&offset>=0&&width>2*offset){
+   spacing=(width-2*offset)/(count-1);
+   shares=continuousBeamShares(width,count,offset);
+   positions=shares.map((_,i)=>({name:`T${i+1}`,x:offset+(width-2*offset)*i/(count-1)}));
+  }else if(truss.metres!==null)issues.push('Santvara per trumpa pasirinktam atstumui nuo kraštų.');
+ }
+ if(shares.some(v=>v<=1e-10))issues.push('Modeliui reikia neigiamos arba nulinės taško reakcijos. Tikrinkite, ar visi taškai lieka įtempti.');
  const ready=issues.length===0,total=ready?summary.total:null;
- const points=shares.map((share,i)=>({name:`T${i+1}`,x:offset+(width-2*offset)*i/(count-1),share,kg:total===null?null:total*share}));
- return {count,width,offset,total,ready,issues,points,peak:total===null?null:total*Math.max(...shares),spacing:geometryValid?(width-2*offset)/(count-1):null};
+ const points=positions.map((p,i)=>({...p,share:shares[i]??0,kg:total===null?null:total*shares[i]}));
+ return {source,modelNote:source==='vwx'?vwxModelNote:supportModelNote,count,width,offset,total,ready,issues,points,peak:total===null?null:total*Math.max(...shares),spacing};
 }
+const vwxModelNote='Statinis vertikalių apkrovų įvertis pagal VWX taškų vietas tiesioje, vienodo standumo santvaroje. Atramos laikomos vienodo aukščio ir standžios. Santvaros svoris paskirstytas pagal segmentus, o ekrano, rėmų, stropų ir šekelių svoris – tolygiai per ekrano plotį.';
 export const supportModelNote='Ištisinės sijos modelis (trijų momentų lygtis): tiesi vienodo standumo santvara, tolygi apkrova per visą ilgį ir abi iškyšas, vienodo aukščio taškai vienodais tarpais, vienodas kraštinių taškų atstumas nuo galų.';
 export const supportScopeNote='Apskaičiuotos statinės apkrovos pagal nurodytą komplektaciją. Variklių, grandinių, kabelių ir kitos neįrašytos įrangos svoris bei dinaminės apkrovos neįtraukti. Tai nėra leistinos apkrovos patikra.';
