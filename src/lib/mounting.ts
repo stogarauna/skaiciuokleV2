@@ -19,8 +19,17 @@ export function resolveEquipmentWeights(saved:EquipmentWeights|undefined,catalog
  return resolved;
 }
 export const emptyWeights=():EquipmentWeights=>({truss30:null,trussF45:null,shackle:null,sling1:null,sling2:null,sling3:null});
+export type ManualSimulation={enabled:boolean;length:number;screenStart:number;points:number[]};
+const validTrussLength=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>0&&v<=1000;
+const validLocalCoordinate=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=1000;
+function validManualSimulation(value:unknown):value is ManualSimulation{
+ if(!value||typeof value!=='object'||Array.isArray(value))return false;
+ const s=value as Partial<ManualSimulation>;
+ return typeof s.enabled==='boolean'&&validTrussLength(s.length)&&validLocalCoordinate(s.screenStart)
+  &&Array.isArray(s.points)&&s.points.length>=2&&s.points.length<=8&&Array.from(s.points).every(validLocalCoordinate);
+}
 // Previous quantity fields remain readable for older JSON projects; current totals use hangingPlan.
-export interface Mounting {vwxSegmentMetres?:Record<string,Record<string,number>>;manualTrussM?:number;vwxTrusses?:Record<string,string[]>;mode:'standing'|'hanging';truss:'truss30'|'trussF45';length:number;shackles:number;sling1:number;sling2:number;sling3:number;frames:number;frameKg:number|null;frameLength?:0.5|1;slingLength?:1|2|3;frame1Kg?:number|null;frameHalfKg?:number|null;supportCount?:number;supportOffset?:0.5|1}
+export interface Mounting {vwxSegmentMetres?:Record<string,Record<string,number>>;manualTrussM?:number;vwxTrusses?:Record<string,string[]>;mode:'standing'|'hanging';truss:'truss30'|'trussF45';length:number;shackles:number;sling1:number;sling2:number;sling3:number;frames:number;frameKg:number|null;frameLength?:0.5|1;slingLength?:1|2|3;frame1Kg?:number|null;frameHalfKg?:number|null;supportCount?:number;supportOffset?:0.5|1;halfFrameAfter?:number;manualSimulation?:ManualSimulation}
 export const catalogWeights=():EquipmentWeights=>({truss30:3.3,trussF45:14.22,shackle:.6,sling1:1.1,sling2:1.8,sling3:null});
 export function frameWeight(name:string,length:0.5|1){return frameWeights[name]?.[length===.5?0:1]??null;}
 export const defaultMounting=():Mounting=>({mode:'hanging',truss:'trussF45',slingLength:2,length:0,shackles:0,sling1:0,sling2:0,sling3:0,frames:0,frameKg:null});
@@ -33,6 +42,15 @@ export function hangingPlan(s:Screen){
  const halfFrames=supported?halfUnits-fullFrames*2:0;
  return {width,fullFrames,halfFrames,attachments:fullFrames*2+halfFrames,supported};
 }
+export function defaultManualSimulation(screen:Screen):ManualSimulation{
+ const width=hangingPlan(screen).width;
+ const length=screen.mounting?.manualTrussM??(width>0?width:1);
+ const count=screen.mounting?.supportCount??2;
+ const legacyOffset=screen.mounting?.supportOffset??.5;
+ const offset=length>2*legacyOffset?legacyOffset:0;
+ return {enabled:false,length,screenStart:(length-width)/2,
+  points:Array.from({length:count},(_,i)=>offset+(length-2*offset)*i/(count-1))};
+}
 export function selectedSlingLength(m:Mounting):1|2|3{return m.slingLength??(m.sling3>0?3:m.sling2>0?2:1);}
 export function hangingFrameWeight(s:Screen,length:0.5|1){
  const m=s.mounting;
@@ -42,12 +60,24 @@ export function hangingFrameWeight(s:Screen,length:0.5|1){
  const catalogWeight=length===1?model.frame1Kg:model.frameHalfKg;
  return catalogWeight!==undefined?catalogWeight:frameWeight(model.name,length);
 }
-export type TrussLength={metres:number|null;source:'width'|'manual'|'vwx'|'confirmed'|'bounds';issue?:string;pointIssue?:string};
+export type VwxBeamGeometry = {
+ width: number;
+ points: {id: string; name: string; x: number}[];
+ screenStart: number;
+ screenEnd: number;
+ segments: {start: number; end: number; metres: number}[];
+};
+export type TrussLength={metres:number|null;source:'width'|'manual'|'vwx'|'confirmed'|'bounds';issue?:string;pointIssue?:string;beam?:VwxBeamGeometry;beamIssue?:string;supportLayout?:Pick<VwxBeamGeometry,'width'|'points'>};
 export const trussSourceLabels={width:'Įvertis pagal ekrano plotį',manual:'Įvesta ranka',vwx:'Pagal VWX segmentus',confirmed:'VWX segmentai su įvestais ilgiais',bounds:'Pagal VWX gabaritą (apytiksliai)'};
 export function configuredTruss(s:Screen,hasVwx=false):TrussLength{
  if(s.vwxSource||Object.keys(s.mounting?.vwxTrusses??{}).length)
   return {metres:null,source:'vwx',issue:'Nenustatytas VWX santvaros ilgis. Patikrinkite brėžinį ir parinktus segmentus.'};
  if(hasVwx)return {metres:null,source:'vwx',issue:'Parinkite šio ekrano santvaros segmentus VWX brėžinyje.'};
+ if(s.mounting?.manualSimulation?.enabled){
+  const {length}=s.mounting.manualSimulation;
+  return validTrussLength(length)?{metres:length,source:'manual'}:
+   {metres:null,source:'manual',issue:'Įveskite teigiamą iki 1000 m modeliuojamos santvaros ilgį.'};
+ }
  if(s.mounting?.manualTrussM!==undefined)return {metres:s.mounting.manualTrussM,source:'manual'};
  return {metres:hangingPlan(s).width,source:'width'};
 }
@@ -76,8 +106,10 @@ export function mountingSummary(s:Screen,weights:EquipmentWeights=catalogWeights
 }
 export function validateMounting(m:Mounting){
  const isRecord=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
- const validLength=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&v>0&&v<=1000;
+ const validLength=validTrussLength;
  const overrides=m?.vwxSegmentMetres;
+ if(m?.manualSimulation!==undefined&&!validManualSimulation(m.manualSimulation))return false;
+ if(m?.halfFrameAfter!==undefined&&(!Number.isSafeInteger(m.halfFrameAfter)||m.halfFrameAfter<0))return false;
  if(overrides!==undefined&&(!isRecord(overrides)||!Object.values(overrides).every(row=>isRecord(row)&&Object.values(row).every(validLength))))return false;
  const optionalWeight=(v:unknown)=>v===undefined||v===null||(typeof v==='number'&&Number.isFinite(v)&&v>=0);
  return !!m&&(m.manualTrussM===undefined||validLength(m.manualTrussM))&&(m.vwxTrusses===undefined||(m.vwxTrusses!==null&&typeof m.vwxTrusses==="object"&&!Array.isArray(m.vwxTrusses)&&Object.values(m.vwxTrusses).every(ids=>Array.isArray(ids)&&ids.every(id=>typeof id==="string"))))&&(m.supportOffset===undefined||m.supportOffset===0.5||m.supportOffset===1)&&(m.supportCount===undefined||(Number.isInteger(m.supportCount)&&m.supportCount>=2&&m.supportCount<=8))&&(m.slingLength===undefined||[1,2,3].includes(m.slingLength))&&optionalWeight(m.frame1Kg)&&optionalWeight(m.frameHalfKg)&&(m.frameLength===undefined||m.frameLength===.5||m.frameLength===1)&&['standing','hanging'].includes(m.mode)&&['truss30','trussF45'].includes(m.truss)&&Number.isFinite(m.length)&&m.length>=0&&m.length<=1000&&[m.shackles,m.sling1,m.sling2,m.sling3,m.frames].every(n=>Number.isInteger(n)&&n>=0&&n<=10000)&&(m.frameKg===null||(Number.isFinite(m.frameKg)&&m.frameKg>=0));

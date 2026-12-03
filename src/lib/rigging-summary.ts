@@ -9,6 +9,7 @@ const f=(value:number)=>value.toLocaleString('lt-LT',{maximumFractionDigits:3});
 
 export async function projectTrusses(project:RiggingProject,readDrawing:ReturnType<typeof mountingDrawingReader>){
  const trusses=new Map<string,ReportTruss>();
+ const owners=new Map<string,Set<string>>();
  for(const screen of project.screens){
   if(screen.mounting?.mode==='standing')continue;
   const view=await readDrawing(project.drawings,screen.vwxSource,Object.keys(screen.mounting?.vwxTrusses??{}));
@@ -23,6 +24,19 @@ export async function projectTrusses(project:RiggingProject,readDrawing:ReturnTy
    return {key:view.model.hash+'/'+id,metres:p?.m??null,estimated:p?.estimated??false};
   });
   trusses.set(screen.id,{...rig.truss,segments});
+  // A manually selected subset may still belong to the same continuous run.
+  for(const id of new Set([...rig.selected,...rig.detected.ids])){
+   const key=view.model.hash+'/'+id;
+   const screens=owners.get(key)??new Set<string>();
+   screens.add(screen.id);
+   owners.set(key,screens);
+  }
+ }
+ for(const screenIds of owners.values()){
+  if(screenIds.size<2)continue;
+  for(const id of screenIds){
+   trusses.get(id)!.beamIssue='Keli ekranai naudoja tą pačią santvarą. Reikia skaičiuoti visos santvaros apkrovas kartu.';
+  }
  }
  return trusses;
 }

@@ -33,7 +33,9 @@ test('the overview combines hanging rigs in the current drawing and follows manu
 });
 test('a 3.5 m wall uses four metres of F45 for mass and seven screen attachment sets',()=>{
  const {truss}=vwxMounting(screen,model,scene);
- assert.deepEqual(truss,{source:'vwx',metres:4});
+ assert.equal(truss.source,'vwx');
+ assert.equal(truss.metres,4);
+ assert.ok(truss.beamIssue);
  const summary=mountingSummary(screen,undefined,truss);
  const line=summary.lines.find(l=>l.name==='Global Truss F45')!;
  assert.equal(line.quantity*line.kg!,56.88);

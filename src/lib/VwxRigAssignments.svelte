@@ -35,7 +35,7 @@
     {#if count<2||count>8}<small>Kabinimui reikia 2–8 tšk.</small>{/if}
    </label>
   {/each}</div>
-  <p class="model">Į „Kabinimą“ perkeliamas kiekvieno pasirinkto ekrano taškų skaičius. Apkrovų modelyje atstumai tarp taškų vienodi.</p>
+  <p class="model">„Kabinimas“ naudoja ekranui priskirtų taškų vietas ant pasirinktos VWX santvaros.</p>
   <button type="button" disabled={!ready} on:click={transfer}>Patvirtinti ir perkelti į kabinimą</button>
   {#if error}<p role="alert">{error}</p>{/if}
  </details>

@@ -2,6 +2,7 @@ import type {DrawingProject,VwxDrawing} from './drawing-project.ts';
 import {configuredTruss,defaultMounting,type TrussLength} from './mounting.ts';
 import type {Screen} from './project.ts';
 import {overhead} from './vwx-overhead.ts';
+import {vwxBeamGeometry} from './vwx-beam-geometry.ts';
 import type {VwxScene,VwxObject} from './vwx-types.ts';
 
 type ModelView={model:VwxDrawing;scene?:VwxScene};
@@ -92,6 +93,8 @@ export function vwxMounting(screen:Screen,model:VwxDrawing,scene:VwxScene,catalo
  else truss={source:chosen.some(p=>p.estimated)?'bounds':chosen.some(p=>p.entered!==undefined)?'confirmed':'vwx',metres:chosen.reduce((sum,p)=>sum+p.m!,0)};
  if(chosen.length&&detected.uncovered.length)truss.pointIssue='Patikrinkite taškų padėtį ant pasirinktų segmentų: '+detected.uncovered.join(', ')+'.';
  else if(chosen.length&&detected.pointIds.length<2)truss.pointIssue='VWX plane reikia bent dviejų šiam ekranui priskirtų kabinimo taškų.';
+ if(truss.metres!==null&&chosen.length&&!truss.pointIssue)
+  Object.assign(truss,vwxBeamGeometry(screen,detected.panels,chosen,detected));
  return {manual,detected,selected,chosen,parts,truss};
 }
 export type VwxMounting=ReturnType<typeof vwxMounting>;

@@ -41,7 +41,7 @@ export function rigCountsByScreen(settings:VwxViewSettings,nativeHoists:readonly
  return counts;
 }
 
-// Raster and VWX both transfer only a confirmed count to the existing mounting model.
+// The count also supports raster plans. VWX reactions read coordinates from the drawing.
 export function withDrawingSupportCount(screen:Screen,count:number):Screen {
  if(!Number.isInteger(count)||count<2||count>8)throw Error(screen.name+' – kabinimui reikia 2–8 patvirtintų taškų.');
  return {...screen,mounting:{...(screen.mounting??defaultMounting()),mode:'hanging',supportCount:count}};

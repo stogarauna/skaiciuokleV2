@@ -2,14 +2,16 @@ import type {Screen} from './project.ts';
 import type {VwxScene,VwxObject} from './vwx-types.ts';
 import type {VwxViewSettings} from './vwx-view.ts';
 
-function beam(o:VwxObject){
+export function segmentAxis(o:VwxObject){
  const c=o.corners;
  if(!c)return;
  const edges=[1,3,4].map(i=>c[i].map((v,k)=>v-c[0][k])).sort((a,b)=>Math.hypot(...b)-Math.hypot(...a));
  const [dx,dy,dz]=edges[0],len=Math.hypot(dx,dy,dz);
- if(len<1||len<1.5*Math.hypot(...edges[1])||Math.abs(dz)>len*.05)return;
+ // A 0.5 m stock segment can have a 0.45 m cross section.
+ const minAspect=Math.abs(len-500)<=10?1.05:1.5;
+ if(len<1||len<minAspect*Math.hypot(...edges[1])||Math.abs(dz)>len*.05)return;
  const mid=c[0].map((_,k)=>c.reduce((s,p)=>s+p[k],0)/8);
- return {dx,dy,len,mid};
+ return {dx,dy,dz,len,mid};
 }
 export function overhead(scene:VwxScene,screen:Screen,settings?:VwxViewSettings, selection?:string[]){
  const source=screen.vwxSource;
@@ -30,7 +32,7 @@ export function overhead(scene:VwxScene,screen:Screen,settings?:VwxViewSettings,
  const along=(x:number,y:number)=>(x*dx+y*dy)/norm;
  for(const o of scene.objects){
   if(o.kind!=='truss')continue;
-  const b=beam(o);
+  const b=segmentAxis(o);
   if(!b)continue;
   if(tops.some(p=>{
    const [a,end]=p.front;
@@ -44,7 +46,7 @@ export function overhead(scene:VwxScene,screen:Screen,settings?:VwxViewSettings,
  }
  // Follow the straight truss beyond the wall footprint, matching actual end faces.
  const segments=scene.objects.filter(o=>o.kind==='truss').flatMap(o=>{
-  const b=beam(o);
+  const b=segmentAxis(o);
   if(!b)return [];
   const ends=[-1,1].map(sign=>[b.mid[0]+sign*b.dx/2,b.mid[1]+sign*b.dy/2,b.mid[2]]);
   return [{o,b,ends}];
@@ -64,6 +66,10 @@ export function overhead(scene:VwxScene,screen:Screen,settings?:VwxViewSettings,
  const selected=new Set(selection??ids);
  const selectedSegments=segments.filter(s=>selected.has(s.o.id));
  const autoSegments=segments.filter(s=>included.has(s.o.id));
+ // An omitted end span or a turn into another truss changes the load path.
+ const omittedExtension=segments.some(other=>!selected.has(other.o.id)&&
+  selectedSegments.some(s=>
+   s.ends.some(p=>other.ends.some(q=>Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2])<=10))));
  // Test each oriented segment separately. A point can be between the ends of
  // the entire run but still lie in a missing section or beside a parallel beam.
  function covers(segment:(typeof segments)[number],x:number,y:number,z?:number){
@@ -80,22 +86,34 @@ export function overhead(scene:VwxScene,screen:Screen,settings?:VwxViewSettings,
  const assigned=Object.values(owners).includes(screen.id);
  const nearby=new Set<string>();
  const uncovered:string[]=[];
+ const unresolvedPoints:string[]=[];
  const hoists=scene.objects.filter(o=>o.kind==='hoist');
  const manual=settings?.rigPlanManualPoints??[];
  function inspect(id:string,label:string,x:number,y:number,z?:number){
-  if(excluded.has(id)||(owners[id]&&owners[id]!==screen.id))return;
+  if(excluded.has(id))return;
   const supported=selectedSegments.some(s=>covers(s,x,y,z));
+  if(owners[id]&&owners[id]!==screen.id){
+   if(supported)unresolvedPoints.push(label);
+   return;
+  }
   if(owners[id]===screen.id){
    if(!supported)uncovered.push(label);
-  }else if(!assigned&&z!==undefined){
+  }else if(supported&&assigned)unresolvedPoints.push(label);
+  else if(!assigned&&z!==undefined){
    if(supported)nearby.add(id);
    else if(selection&&autoSegments.some(s=>covers(s,x,y,z)))uncovered.push(label);
   }
  }
- hoists.forEach((o,i)=>inspect(o.id,'T'+(i+1),...o.position));
- manual.forEach((p,i)=>inspect(p.id,'R'+(i+1),p.x,p.y));
- const points=[...scene.objects.filter(o=>o.kind==='hoist').map(o=>({id:o.id,x:o.position[0],y:o.position[1]})),...(settings?.rigPlanManualPoints??[])]
-  .filter(p=>(owners[p.id]===screen.id||nearby.has(p.id))&&!excluded.has(p.id)).sort((a,b)=>along(a.x-b.x,a.y-b.y));
+ // The plan numbers the complete native list first, then its manually added points.
+ const allPoints=[
+  ...hoists.map((o,i)=>({id:o.id,name:'T'+(i+1),x:o.position[0],y:o.position[1],z:o.position[2]})),
+  ...manual.map((p,i)=>({id:p.id,name:'T'+(hoists.length+i+1),x:p.x,y:p.y,z:undefined}))
+ ];
+ for(const p of allPoints)inspect(p.id,p.name,p.x,p.y,p.z);
+ const available=new Set(allPoints.map(p=>p.id));
+ const missingAssignments=Object.keys(owners).some(id=>owners[id]===screen.id&&!excluded.has(id)&&!available.has(id));
+ const points=allPoints.filter(p=>(owners[p.id]===screen.id||nearby.has(p.id))&&!excluded.has(p.id))
+  .sort((a,b)=>along(a.x-b.x,a.y-b.y));
  const gaps=points.slice(1).map((p,i)=>Math.hypot(p.x-points[i].x,p.y-points[i].y)/1000);
- return {ids,gaps,uncovered,pointIds:points.map(p=>p.id),assigned,linked:!!first};
+ return {ids,gaps,uncovered,unresolvedPoints,points,pointIds:points.map(p=>p.id),assigned,missingAssignments,omittedExtension,panels,linked:!!first};
 }

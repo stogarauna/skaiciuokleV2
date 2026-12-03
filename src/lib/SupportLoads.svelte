@@ -1,34 +1,112 @@
 <script lang="ts">
- import {supportLoads,supportModelNote,supportScopeNote} from './support-loads';
+ import {supportLoads,supportScopeNote} from './support-loads';
  export let load:ReturnType<typeof supportLoads>;
+ export let screenSpan:{start:number;end:number}|undefined=undefined;
  export let onchange:(count:number)=>void;
  export let onoffset:(offset:0.5|1)=>void;
- $: maximum=Math.max(...load.points.map(p=>p.share));
  const f=(n:number,d=2)=>new Intl.NumberFormat('lt-LT',{maximumFractionDigits:d}).format(n);
+ const markerColor=(kg:number|null,peak:number|null)=>kg!==null&&kg===peak?'#f4b85b':'#64d7c3';
+ $: slings=load.slingPositions;
+ $: footprint=load.manualSimulation&&screenSpan&&Number.isFinite(screenSpan.start)&&Number.isFinite(screenSpan.end)&&screenSpan.end>screenSpan.start?screenSpan:undefined;
+ $: supportX=load.points.map(p=>p.x).filter(Number.isFinite);
+ $: start=Math.min(0,slings[0]??0,footprint?.start??0,...supportX);
+ $: end=Math.max(load.width,slings[slings.length-1]??load.width,footprint?.end??0,...supportX);
+ $: xOnDrawing=(x:number)=>20+760*(x-start)/(end>start?end-start:1);
 </script>
-<section class="support-loads" aria-label="Santvaros kabinimo taškų apkrovos">
- <div class="heading"><div><div class="section-heading">SANTVAROS KABINIMO TAŠKAI</div><h2>Apkrova kiekviename taške</h2></div><label class="field">Kabinimo taškų skaičius<select value={load.count} on:change={e=>onchange(+e.currentTarget.value)}>{#each [2,3,4,5,6,7,8] as n}<option value={n}>{n} taškai</option>{/each}</select></label></div>
- <label class="field edge-offset">Kraštinių taškų atstumas nuo galų<select value={load.offset} on:change={e=>onoffset(+e.currentTarget.value as 0.5|1)}><option value={0.5}>Po 0,5 m nuo abiejų galų</option><option value={1}>Po 1 m nuo abiejų galų</option></select></label>
- <p class="help">Tai viršutiniai santvaros taškai / varikliai. Ekrano stropų ir šekelių kiekiai dėl šio pasirinkimo nesikeičia.</p>
- <div class="load-metrics"><span>Bendra modelio apkrova<strong>{load.total===null?'Nenurodyta':f(load.total)+' kg'}</strong></span><span>Tarpas tarp taškų<strong>{load.spacing===null?'Nenurodyta':f(load.spacing)+' m'}</strong></span><span>Didžiausia taško apkrova<strong>{load.peak===null?'Nenurodyta':f(load.peak)+' kg'}</strong></span></div>
- {#each load.issues as issue}<p class="issue">{issue} Apkrovos kilogramais neskaičiuojamos.</p>{/each}
- <div class="beam-view"><svg viewBox="0 0 800 210" role="img" aria-label={`${load.count} vienodais tarpais išdėstyti santvaros kabinimo taškai`}>
-  <rect x="55" y="137" width="690" height="12" rx="3" fill="#354f5d" />
-  {#each load.points as point}{@const x=55+690*point.x/load.width}
-   <line x1={x} y1="91" x2={x} y2="137" stroke={point.share===maximum?'#f4b85b':'#64d7c3'} stroke-width="3" />
-   <circle cx={x} cy="137" r="5" fill={point.share===maximum?'#f4b85b':'#64d7c3'} />
-   <text x={x} y="27" text-anchor="middle" fill="#dce8ed" font-size="13">{point.name}</text>
-   <text x={x} y="52" text-anchor="middle" fill={point.share===maximum?'#f4b85b':'#64d7c3'} font-size="14" font-weight="600">{point.kg===null?'—':f(point.kg)+' kg'}</text>
-   <text x={x} y="74" text-anchor="middle" fill="#9aabb8" font-size="12">{load.ready?f(point.share*100)+' %':'—'}</text>
-   <text x={x} y="176" text-anchor="middle" fill="#9aabb8" font-size="12">{f(point.x)} m</text>
-  {/each}
-  <text x="55" y="201" text-anchor="middle" fill="#9aabb8" font-size="11">0 m</text>
-  <text x="745" y="201" text-anchor="middle" fill="#9aabb8" font-size="11">{f(load.width)} m</text>
- </svg></div>
- <div class="point-cards">{#each load.points as point}<div class:peak={point.share===maximum}><span>{point.name} · {f(point.x)} m</span><strong>{point.kg===null?'Nenurodyta':f(point.kg)+' kg'}</strong><small>{load.ready?f(point.share*100)+' %':'Neskaičiuojama'}</small></div>{/each}</div>
- <p class="help">{supportModelNote} Bendra komplektacijos masė šiame modelyje laikoma tolygiai paskirstyta.</p>
- <p class="help">{supportScopeNote} Realų kelių taškų pasiskirstymą patvirtina apkrovos davikliai.</p>
+
+<section aria-label="Santvaros kabinimo taškų apkrovos">
+ {#if load.source==='manual'&&!load.manualSimulation}
+  <div class="controls">
+   <label>Kabinimo taškų skaičius<select value={load.count} on:change={e=>onchange(+e.currentTarget.value)}>
+    {#each [2,3,4,5,6,7,8] as n}<option value={n}>{n}</option>{/each}
+   </select></label>
+   <label>Kraštinių taškų atstumas nuo galų<select value={load.offset} on:change={e=>onoffset(+e.currentTarget.value as 0.5|1)}>
+    <option value={0.5}>Po 0,5 m nuo abiejų galų</option><option value={1}>Po 1 m nuo abiejų galų</option>
+   </select></label>
+  </div>
+ {/if}
+ {#each load.issues as issue}<p class="issue">{issue}</p>{/each}
+ {#if (load.points.length || slings.length) && load.width>0}
+  <figure>
+   <svg viewBox={footprint?'0 0 800 147':'0 0 800 102'} role="img" aria-label="Santvaros, viršutinių kabinimo taškų ir stropų išdėstymas">
+    <line x1={xOnDrawing(0)} y1="58" x2={xOnDrawing(load.width)} y2="58" stroke="#466371" stroke-width="6"/>
+    {#each load.points as point,index}
+     {@const x=xOnDrawing(point.x)}
+     {@const labelX=20+760*(index+0.5)/load.points.length}
+     {#if Number.isFinite(x)}<g><title>{point.name} · {f(point.x,3)} m</title>
+      <text x={labelX} y="19" text-anchor="middle">{index+1}</text>
+      <path d={`M${labelX} 24 L${x} 47 V58`} stroke={markerColor(point.kg,load.peak)} fill="none"/>
+      <circle cx={x} cy="58" r="4" fill={markerColor(point.kg,load.peak)}/>
+     </g>{/if}
+    {/each}
+    {#each slings as position,index}
+     {@const x=xOnDrawing(position)}
+     {@const outside=position<0 || position>load.width}
+     <g><title>S{index+1} · {f(position,3)} m{outside?' · už santvaros ribų':''}</title>
+      {#if outside}
+       <path d={`M${x-4} 70 l8 8 M${x+4} 70 l-8 8`} stroke="#ffaf75" stroke-width="2"/>
+      {:else}
+       <line x1={x} x2={x} y1="61" y2="70" stroke="#94bafa"/>
+       <path d={`M${x-3.5} 70 h7 l-3.5 6 Z`} fill="#94bafa"/>
+      {/if}
+     </g>
+    {/each}
+    {#if xOnDrawing(load.width)-xOnDrawing(0)>85}
+     <text x={xOnDrawing(0)} y="98">0 m</text><text x={xOnDrawing(load.width)} y="98" text-anchor="end">{f(load.width,3)} m</text>
+    {:else}
+     <text x={Math.max(95,Math.min(705,xOnDrawing(load.width/2)))} y="98" text-anchor="middle">Santvara 0–{f(load.width,3)} m</text>
+    {/if}
+    {#if footprint}
+     {@const a=xOnDrawing(footprint.start)}{@const b=xOnDrawing(footprint.end)}
+     <path d={`M${a} 110 v13 M${a} 116 H${b} M${b} 110 v13`} stroke="#c4aaef" stroke-width="2" fill="none"/>
+     <text x={Math.max(48,Math.min(752,(a+b)/2))} y="140" text-anchor="middle">Ekranas</text>
+    {/if}
+   </svg>
+   <figcaption>
+    {#if load.points.length}<span>Viršuje · santvaros kabinimo taškai ({load.points.length})</span>{/if}
+    {#if footprint}<span>Ekranas · nuo {f(footprint.start,3)} iki {f(footprint.end,3)} m.</span>{/if}
+    {#if slings.length}
+     <span>Apačioje · stropų vietos ({slings.length}).
+      {#if slings.length===1}S1 ties {f(slings[0],3)} m.
+      {:else}S1 ties {f(slings[0],3)} m, S{slings.length} ties {f(slings[slings.length-1],3)} m. Žingsnis {f(slings[1]-slings[0],3)} m.{/if}
+     </span>
+    {/if}
+   </figcaption>
+  </figure>
+ {/if}
+ {#if load.points.length && load.width>0}
+  <div class="table-wrap"><table>
+   <thead><tr><th scope="col">Nr.</th><th scope="col">Taškas</th><th scope="col">Nuo santvaros pradžios</th><th scope="col">Nuo ankstesnio taško</th><th scope="col">Statinė apkrova</th><th scope="col">Dalis</th></tr></thead>
+   <tbody>{#each load.points as point,index}
+    <tr class:peak={point.kg!==null&&point.kg===load.peak}>
+     <td>{index+1}</td><th scope="row">{point.name}</th><td>{f(point.x,3)} m</td>
+     <td>{index?f(point.x-load.points[index-1].x,3)+' m':'—'}</td>
+     <td>{point.kg===null?'—':f(point.kg)+' kg'}</td><td>{load.ready?f(point.share*100)+' %':'—'}</td>
+    </tr>
+   {/each}</tbody>
+  </table></div>
+ {/if}
+ {#if load.total!==null}<p class="total">Bendra modelio apkrova <strong>{f(load.total)} kg</strong></p>{/if}
+ <p class="help">{load.modelNote}</p>
+ <p class="help">{supportScopeNote}</p>
 </section>
+
 <style>
- .edge-offset{max-width:300px}.support-loads{padding-top:8px}.heading{display:flex;justify-content:space-between;align-items:start;gap:20px}.heading h2{font-size:20px;margin:8px 0 16px}.heading .field{min-width:185px}.load-metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:18px 0}.load-metrics span{color:#9aabb8;font-size:12px}.load-metrics strong{display:block;color:#dce8ed;font-size:20px;margin-top:7px}.beam-view{overflow-x:auto;background:#141b24;border:1px solid #354352;border-radius:9px}.beam-view svg{width:100%;min-width:660px;display:block}.point-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px;margin:12px 0 18px}.point-cards div{border:1px solid #354352;border-radius:8px;padding:12px}.point-cards span,.point-cards small{font-size:11px;color:#9aabb8;display:block}.point-cards strong{font-size:16px;display:block;color:#64d7c3;margin:7px 0}.point-cards .peak{border-color:#a47d42}.point-cards .peak strong{color:#f4b85b}.issue{font-size:13px;color:#f4b85b}@media(max-width:700px){.heading{display:block}.load-metrics{grid-template-columns:1fr}.heading .field{max-width:240px}}
+ section{padding:.5rem 0}
+ .controls{display:flex;flex-wrap:wrap;gap:.75rem 1rem}
+ label,.help,th{color:#b2c1cd;font-size:.8rem}
+ select{display:block;margin-top:.3rem}
+ figure,.table-wrap{background:#141b24;border:1px solid #354352;border-radius:8px;overflow-x:auto}
+ figure{margin:.9rem 0 .5rem;padding:.25rem}
+ figcaption{display:flex;flex-wrap:wrap;gap:.25rem 1rem;padding:.4rem .6rem;color:#b2c1cd;font-size:.78rem}
+ svg{width:100%;min-width:420px;display:block}
+ svg text{fill:#dce8ed;font-size:13px}
+ table{width:100%;border-collapse:collapse;font-size:.85rem;font-variant-numeric:tabular-nums}
+ th,td{text-align:right;padding:.5rem .65rem}
+ th:first-child,td:first-child,th:nth-child(2){text-align:left}
+ tbody th{color:inherit;overflow-wrap:anywhere;min-width:6rem}
+ tbody tr{border-top:1px solid #354352}
+ tbody td{white-space:nowrap}
+ .peak td:nth-last-child(2),.issue{color:#f4b85b}
+ .total{font-size:.88rem;margin:.7rem 0}.total strong{margin-left:.35rem}
 </style>
