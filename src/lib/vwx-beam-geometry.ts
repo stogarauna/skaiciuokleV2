@@ -35,7 +35,7 @@ function isRectangle(panels:WallPanel[], start:number, end:number){
 
 export function vwxBeamGeometry(
  screen:Screen, panels:VwxPanel[], chosen:Segment[], detected:Detected
-):Pick<TrussLength,'beam'|'beamIssue'>{
+):Pick<TrussLength,'beam'|'beamIssue'|'supportLayout'>{
  if(detected.missingAssignments)return {beamIssue:'Dalis ekranui priskirtų taškų nerasta šiame VWX brėžinyje.'};
  if(detected.omittedExtension)return {beamIssue:'Pasirinkite visą vientisą santvarą. Prie pasirinktų segmentų jungiasi papildomas VWX segmentas.'};
  if(!detected.assigned||detected.points.length<2)
@@ -43,12 +43,6 @@ export function vwxBeamGeometry(
  if(detected.unresolvedPoints.length)
   return {beamIssue:'Virš pasirinktos santvaros yra kitų taškų ('+detected.unresolvedPoints.join(', ')+'). Patikrinkite jų paskirtį kabinimo plane.'};
  if(detected.uncovered.length)return {beamIssue:'Priskirti taškai nepatenka ant pasirinktos santvaros.'};
- const wall=screen.vwxSource;
- const present=new Set(panels.map(p=>p.wallId));
- if(!wall||!panels.length||wall.wallIds.some(id=>!present.has(id)))
-  return {beamIssue:'Apkrovoms reikia su šiuo ekranu susietų VWX panelių padėties.'};
- if(wall.folded||screen.curvature?.angleDeg||screen.removed.length)
-  return {beamIssue:'VWX apkrovų modelis skirtas tiesiam stačiakampiam ekranui.'};
 
  // Derive the local axis from the actual beam, independent of segment order or
  // mirrored CAD symbols. The screen layout also starts at the lower X, then Y end.
@@ -97,6 +91,13 @@ export function vwxBeamGeometry(
  const points=detected.points.map(p=>({id:p.id,name:p.name,x:along(p.x,p.y)})).sort((a,b)=>a.x-b.x);
  if(points.some((p,i)=>!Number.isFinite(p.x)||p.x<beamStart-1||p.x>beamEnd+1||(i>0&&p.x-points[i-1].x<=1)))
   return {beamIssue:'VWX taškai turi būti atskirose padėtyse išilgai pasirinktos santvaros.'};
+ const supportLayout={width,points:points.map(p=>({...p,x:metres(p.x)}))};
+ const wall=screen.vwxSource;
+ const present=new Set(panels.map(p=>p.wallId));
+ if(!wall||!panels.length||wall.wallIds.some(id=>!present.has(id)))
+  return {supportLayout,beamIssue:'Apkrovoms reikia su šiuo ekranu susietų VWX panelių padėties.'};
+ if(wall.folded||screen.curvature?.angleDeg||screen.removed.length)
+  return {supportLayout,beamIssue:'VWX apkrovų modelis skirtas tiesiam stačiakampiam ekranui.'};
 
  const [anchor]=panels[0].front;
  const faceOffset=lateral(anchor[0],anchor[1]);
@@ -107,18 +108,22 @@ export function vwxBeamGeometry(
   if(panel.front.some(p=>Math.abs(lateral(p[0],p[1])-faceOffset)>geometryTolerance)
    ||Math.abs(a[2]-b[2])>geometryTolerance||Math.abs(c[2]-d[2])>geometryTolerance
    ||Math.hypot(a[0]-d[0],a[1]-d[1])>geometryTolerance||Math.hypot(b[0]-c[0],b[1]-c[1])>geometryTolerance)
-   return {beamIssue:'VWX panelės turi būti vertikalios ir išdėstytos lygiagrečiai santvarai vienoje plokštumoje.'};
+   return {supportLayout,beamIssue:'VWX panelės turi būti vertikalios ir išdėstytos lygiagrečiai santvarai vienoje plokštumoje.'};
   const x1=along(a[0],a[1]),x2=along(b[0],b[1]);
   const rect={start:Math.min(x1,x2),end:Math.max(x1,x2),bottom:Math.min(a[2],d[2]),top:Math.max(a[2],d[2])};
   start=Math.min(start,rect.start);end=Math.max(end,rect.end);top=Math.max(top,rect.top);
   wallPanels.push(rect);
  }
  if(!isRectangle(wallPanels,start,end)||Math.abs(end-start-hangingPlan(screen).width*1000)>geometryTolerance)
-  return {beamIssue:'VWX panelių išdėstymas turi sudaryti vientisą stačiakampį ir atitikti dabartinį ekrano plotį.'};
- if(start<beamStart-geometryTolerance||end>beamEnd+geometryTolerance||Math.abs(faceOffset)>550||originZ-top< -100||originZ-top>1800)
-  return {beamIssue:'Patikrinkite, ar pasirinkta VWX santvara eina virš viso susieto ekrano.'};
- return {beam:{
-  width,points:points.map(p=>({...p,x:metres(p.x)})),screenStart:metres(start),screenEnd:metres(end),
+  return {supportLayout,beamIssue:'VWX panelių išdėstymas turi sudaryti vientisą stačiakampį ir atitikti dabartinį ekrano plotį.'};
+ const overhangs=[];
+ if(start<beamStart-geometryTolerance)overhangs.push('pradžioje '+Math.round(beamStart-start)+' mm');
+ if(end>beamEnd+geometryTolerance)overhangs.push('pabaigoje '+Math.round(end-beamEnd)+' mm');
+ if(overhangs.length)return {supportLayout,beamIssue:'Ekranas išsikiša už santvaros ('+overhangs.join(', ')+'). Apkrovoms reikia faktinių vietų ant santvaros, kuriose tvirtinami ekrano rėmų stropai.'};
+ if(Math.abs(faceOffset)>550||originZ-top< -100||originZ-top>1800)
+  return {supportLayout,beamIssue:'Patikrinkite, ar pasirinkta VWX santvara eina virš susieto ekrano.'};
+ return {supportLayout,beam:{
+  ...supportLayout,screenStart:metres(start),screenEnd:metres(end),
   segments:spans.map(s=>({start:metres(s.start),end:metres(s.end),metres:s.metres}))
  }};
 }

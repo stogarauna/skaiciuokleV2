@@ -49,7 +49,7 @@ export type VwxBeamGeometry = {
  screenEnd: number;
  segments: {start: number; end: number; metres: number}[];
 };
-export type TrussLength={metres:number|null;source:'width'|'manual'|'vwx'|'confirmed'|'bounds';issue?:string;pointIssue?:string;beam?:VwxBeamGeometry;beamIssue?:string};
+export type TrussLength={metres:number|null;source:'width'|'manual'|'vwx'|'confirmed'|'bounds';issue?:string;pointIssue?:string;beam?:VwxBeamGeometry;beamIssue?:string;supportLayout?:Pick<VwxBeamGeometry,'width'|'points'>};
 export const trussSourceLabels={width:'Įvertis pagal ekrano plotį',manual:'Įvesta ranka',vwx:'Pagal VWX segmentus',confirmed:'VWX segmentai su įvestais ilgiais',bounds:'Pagal VWX gabaritą (apytiksliai)'};
 export function configuredTruss(s:Screen,hasVwx=false):TrussLength{
  if(s.vwxSource||Object.keys(s.mounting?.vwxTrusses??{}).length)

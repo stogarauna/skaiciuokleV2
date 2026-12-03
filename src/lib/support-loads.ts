@@ -35,8 +35,9 @@ export function supportLoads(screen:Screen,weights?:EquipmentWeights,truss=confi
  const source:'manual'|'vwx'=truss.source==='manual'||truss.source==='width'?'manual':'vwx';
  const summary=mountingSummary(screen,weights,truss),screenWidth=hangingPlan(screen).width;
  const beam=truss.beam;
- const width=beam?.width??truss.metres??0;
- const count=source==='vwx'?(beam?.points.length??0):(screen.mounting?.supportCount??2);
+ const layout=beam??truss.supportLayout;
+ const width=layout?.width??truss.metres??0;
+ const count=source==='vwx'?(layout?.points.length??0):(screen.mounting?.supportCount??2);
  const offset=screen.mounting?.supportOffset??0.5;
  const issues:string[]=[];
  if(truss.pointIssue)issues.push(truss.pointIssue);
@@ -59,9 +60,9 @@ export function supportLoads(screen:Screen,weights?:EquipmentWeights,truss=confi
  if(screen.curvature?.angleDeg)issues.push('Šis tiesios santvaros modelis netaikomas lenktam ekranui.');
  let positions:{name:string;x:number}[]=[],shares:number[]=[],spacing:number|null=null;
  if(source==='vwx'){
+  positions=layout?.points??[];
   if(!beam&&!truss.beamIssue&&!truss.pointIssue)issues.push(truss.issue??'Trūksta VWX taškų arba ekrano padėties ant santvaros.');
   if(beam){
-   positions=beam.points;
    if(!issues.length){
     const trussLine=summary.lines.find(line=>line.group==='trusses');
     const screenKg=summary.lines.reduce((kg,line)=>kg+(line.group==='trusses'?0:line.quantity*line.kg!),0);

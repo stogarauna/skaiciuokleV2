@@ -66,11 +66,9 @@ export function overhead(scene:VwxScene,screen:Screen,settings?:VwxViewSettings,
  const selected=new Set(selection??ids);
  const selectedSegments=segments.filter(s=>selected.has(s.o.id));
  const autoSegments=segments.filter(s=>included.has(s.o.id));
- // Manual inventory selection sometimes stops at the wall edge. A load calculation
- // must include the whole physical run, even when the omitted end is unloaded.
- const omittedExtension=selection!==undefined&&segments.some(other=>!selected.has(other.o.id)&&
-  selectedSegments.some(s=>s.o.layerId===other.o.layerId&&
-   Math.abs(s.b.dx*other.b.dx+s.b.dy*other.b.dy)>=.9999*s.b.len*other.b.len&&
+ // An omitted end span or a turn into another truss changes the load path.
+ const omittedExtension=segments.some(other=>!selected.has(other.o.id)&&
+  selectedSegments.some(s=>
    s.ends.some(p=>other.ends.some(q=>Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2])<=10))));
  // Test each oriented segment separately. A point can be between the ends of
  // the entire run but still lie in a missing section or beside a parallel beam.

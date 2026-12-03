@@ -86,6 +86,10 @@ test('rejects overlapping, disconnected, non-horizontal and parallel segment sel
  r.scene.objects.push(r.truss('extra',5000,500));
  const wall={...r.wall,mounting:{...defaultMounting(),vwxTrusses:{rig:['first','mid','last']}}};
  assert.match(vwxMounting(wall,r.model,r.scene).truss.beamIssue!,/papildomas/);
+ const corner=rig();
+ const rotated=rig((x,y,z)=>[5000-y,x,z]);
+ corner.scene.objects.push(rotated.truss('return',0,2000));
+ assert.match(corner.calculate().beamIssue!,/papildomas/);
 });
 
 test('refuses mismatched project widths and incomplete CAD panel rows',()=>{
@@ -94,4 +98,27 @@ test('refuses mismatched project widths and incomplete CAD panel rows',()=>{
  assert.match(r.calculate().beamIssue!,/plotį/);
  r.wall.cols=6;r.scene.panels.splice(2,1);
  assert.match(r.calculate().beamIssue!,/stačiakampį/);
+});
+
+test('keeps confirmed support positions when one or both screen edges overhang the truss',()=>{
+ for(const [cols,left,extent] of [
+  [6,-286.3,'pradžioje 286 mm'],
+  [6,2286.4,'pabaigoje 286 mm'],
+  [11,-286.3,'pradžioje 286 mm, pabaigoje 214 mm']
+ ] as const){
+  const r=rig();
+  r.wall.cols=cols;
+  r.scene.panels=Array.from({length:2*cols},(_,i)=>{
+   const original=r.scene.panels[Math.floor(i/cols)*6];
+   const shift=left-750+(i%cols)*500;
+   return {...original,id:'cad'+i,front:original.front.map(([x,y,z])=>xyz(x+shift,y,z))};
+  });
+  const {supportLayout,beam,beamIssue}=r.calculate();
+  assert.equal(beam,undefined);
+  assert.ok(supportLayout);
+  assert.equal(supportLayout.width,5);
+  assert.deepEqual(supportLayout.points.map(p=>[p.name,p.x]),[['T3',.11],['T4',1.8],['T2',4.7]]);
+  assert.ok(beamIssue?.includes('('+extent+')'));
+  assert.match(beamIssue!,/rėmų stropai/);
+ }
 });
