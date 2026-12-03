@@ -21,18 +21,21 @@ export function continuousBeamShares(width:number,count:number,offset:number):nu
 }
 export function supportLoads(screen:Screen,weights:EquipmentWeights=catalogWeights(),truss=configuredTruss(screen)){
  const source:'manual'|'vwx'=truss.source==='manual'||truss.source==='width'?'manual':'vwx';
+ const candidate=screen.mounting?.manualSimulation;
+ const simulation=source==='manual'&&candidate?.enabled?candidate:undefined;
+ if(simulation&&truss.metres!==simulation.length)truss={...truss,...configuredTruss(screen)};
  const summary=mountingSummary(screen,weights,truss),screenWidth=hangingPlan(screen).width;
  const beam=truss.beam;
  const layout=beam??truss.supportLayout;
  const width=layout?.width??truss.metres??0;
- const count=source==='vwx'?(layout?.points.length??0):(screen.mounting?.supportCount??2);
+ const count=source==='vwx'?(layout?.points.length??0):(simulation?.points.length??screen.mounting?.supportCount??2);
  const offset=screen.mounting?.supportOffset??0.5;
  const issues:string[]=[];
  if(truss.pointIssue)issues.push(truss.pointIssue);
  if(truss.beamIssue)issues.push(truss.beamIssue);
  if(summary.mode!=='hanging')issues.push('Pasirinkite kabinamą ekraną.');
  if(screenWidth<=0)issues.push('Ekrane nėra aktyvių panelių.');
- if(source==='manual'&&truss.metres!==null&&Math.abs(width-screenWidth)>.001)issues.push('Santvaros ilgis skiriasi nuo ekrano pločio. Taškų apkrovoms reikia ekrano svorio padėties ant santvaros.');
+ if(source==='manual'&&!simulation&&truss.metres!==null&&Math.abs(width-screenWidth)>.001)issues.push('Santvaros ilgis skiriasi nuo ekrano pločio. Taškų apkrovoms reikia ekrano svorio padėties ant santvaros.');
  if(summary.incomplete)issues.push('Trūksta komplektacijos duomenų arba naudojamų dalių svorių.');
  if(screen.removed.length)issues.push('Ekranui su išimtomis panelėmis reikia patikslinti, kuriems stropams tenka jų apkrova.');
  if(screen.mixed&&!screen.removed.length&&!summary.incomplete){
@@ -50,6 +53,19 @@ export function supportLoads(screen:Screen,weights:EquipmentWeights=catalogWeigh
  if(source==='vwx'){
   positions=layout?.points??[];
   if(!beam&&!truss.beamIssue&&!truss.pointIssue)issues.push(truss.issue??'Trūksta VWX taškų arba ekrano padėties ant santvaros.');
+ }else if(simulation){
+  positions=simulation.points.map((x,i)=>({name:`T${i+1}`,x}));
+  if(count<2||count>8)issues.push('Įveskite nuo 2 iki 8 pakabinimo taškų.');
+  if(!Number.isFinite(simulation.length)||simulation.length<=0||simulation.length>1000)
+   issues.push('Modeliuojamos santvaros ilgis turi būti teigiamas ir neviršyti 1000 m.');
+  if(!Number.isFinite(simulation.screenStart)||Math.abs(simulation.screenStart)>1000)
+   issues.push('Įveskite ekrano pradžios koordinatę nuo −1000 iki 1000 m.');
+  for(let i=0;i<positions.length;i++){
+   const {name,x}=positions[i];
+   if(!Number.isFinite(x)||x<0||x>width)issues.push(`${name} koordinatė turi patekti tarp santvaros pradžios ir pabaigos.`);
+   else if(i>0&&x-positions[i-1].x<=64*Number.EPSILON*width)
+    issues.push(`${name} koordinatė turi būti didesnė už ${positions[i-1].name} koordinatę.`);
+  }
  }else{
   if(!supportShares[count])throw Error('Pasirinkite nuo 2 iki 8 kabinimo taškų.');
   if(Number.isFinite(offset)&&offset>=0&&width>2*offset){
@@ -57,7 +73,7 @@ export function supportLoads(screen:Screen,weights:EquipmentWeights=catalogWeigh
    positions=Array.from({length:count},(_,i)=>({name:`T${i+1}`,x:offset+(width-2*offset)*i/(count-1)}));
   }else if(truss.metres!==null)issues.push('Santvara per trumpa pasirinktam atstumui nuo kraštų.');
  }
- const screenStart=source==='vwx'?beam?.screenStart:(Math.abs(width-screenWidth)<=.001?0:undefined);
+ const screenStart=source==='vwx'?beam?.screenStart:(simulation?.screenStart??(Math.abs(width-screenWidth)<=.001?0:undefined));
  const slings=screenStart===undefined?{positions:[],issue:undefined}:slingLayout(screen,screenStart,width);
  if(slings.issue)issues.push(slings.issue);
  let reactions:number[]=[];
@@ -76,9 +92,11 @@ export function supportLoads(screen:Screen,weights:EquipmentWeights=catalogWeigh
  }
  const ready=issues.length===0,total=ready?summary.total:null;
  const points=positions.map((p,i)=>({...p,share:total===null?0:reactions[i]/total,kg:total===null?null:reactions[i]}));
- return {source,modelNote:source==='vwx'?vwxModelNote:supportModelNote,count,width,offset,total,ready,issues,points,slingPositions:slings.positions,peak:total===null?null:Math.max(...reactions),spacing};
+ const modelNote=source==='vwx'?vwxModelNote:simulation?manualSimulationNote:supportModelNote;
+ return {source,manualSimulation:!!simulation,modelNote,count,width,offset,total,ready,issues,points,slingPositions:slings.positions,peak:total===null?null:Math.max(...reactions),spacing};
 }
 const slingModelNote='Modeliuojami vertikalūs stropai kas 0,50 m, pirmasis – 0,25 m nuo ekrano krašto. Kiekvienas perduoda 0,50 m pločio ekrano dalies ir jos tvirtinimo įrangos svorį. Santvara tiesi, vienodo standumo, atramos standžios ir vienodo aukščio.';
 const vwxModelNote='Viršutinių pakabinimo taškų padėtys ir santvaros segmentai paimti iš VWX. '+slingModelNote;
+const manualSimulationNote='Santvaros ilgis, ekrano pradžia ir viršutinių pakabinimo taškų koordinatės įvestos ranka. '+slingModelNote;
 export const supportModelNote='Viršutiniai pakabinimo taškai išdėstyti vienodais tarpais. '+slingModelNote;
 export const supportScopeNote='Apskaičiuotos statinės apkrovos pagal nurodytą komplektaciją. Variklių, grandinių, kabelių ir kitos neįrašytos įrangos svoris bei dinaminės apkrovos neįtraukti. Tai nėra leistinos apkrovos patikra.';

@@ -194,10 +194,13 @@ export function createProjectPDF(project:Project,fontBase64:string,date=new Date
   const summary=mountingSummary(screen,project.equipmentWeights,truss);
   const load=supportLoads(screen,project.equipmentWeights,truss);
   doc.setFont('OpenSans');doc.setFontSize(7);
-  const showPositions=load.points.length>0&&load.width>0&&(load.ready||load.source==='vwx');
+  const scenario=load.manualSimulation?screen.mounting?.manualSimulation:undefined;
+  const showPositions=load.points.length>0&&load.width>0&&(load.ready||load.source==='vwx'||
+   (!!scenario&&load.points.every(point=>Number.isFinite(point.x)&&point.x>=0&&point.x<=load.width)));
+  const screenPosition=scenario?`Rankinis modeliavimas. Ekrano pradžia ${f(scenario.screenStart,3)} m nuo santvaros pradžios.`:'';
   const source=load.source==='vwx'
    ? (showPositions?'Taškų padėtys pagal VWX brėžinį.':'Taškų šaltinis – VWX brėžinys.')+(load.ready?'':' Taškų apkrovos nenustatytos.')
-   : 'Taškų padėtys pagal vienodų tarpų nustatymus.';
+   : (scenario?screenPosition:'Taškų padėtys pagal vienodų tarpų nustatymus.');
   const notes=doc.splitTextToSize([source,...load.issues,load.modelNote,supportScopeNote].join(' '),273) as string[];
   doc.setFontSize(11);
   const title=doc.splitTextToSize(`${screen.name} · Kabinimo suvestinė`,273).slice(0,2) as string[];

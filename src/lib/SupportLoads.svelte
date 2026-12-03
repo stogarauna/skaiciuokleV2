@@ -1,18 +1,21 @@
 <script lang="ts">
  import {supportLoads,supportScopeNote} from './support-loads';
  export let load:ReturnType<typeof supportLoads>;
+ export let screenSpan:{start:number;end:number}|undefined=undefined;
  export let onchange:(count:number)=>void;
  export let onoffset:(offset:0.5|1)=>void;
  const f=(n:number,d=2)=>new Intl.NumberFormat('lt-LT',{maximumFractionDigits:d}).format(n);
  const markerColor=(kg:number|null,peak:number|null)=>kg!==null&&kg===peak?'#f4b85b':'#64d7c3';
  $: slings=load.slingPositions;
- $: start=Math.min(0,slings[0]??0);
- $: end=Math.max(load.width,slings[slings.length-1]??load.width);
- $: xOnDrawing=(x:number)=>20+760*(x-start)/(end-start);
+ $: footprint=load.manualSimulation&&screenSpan&&Number.isFinite(screenSpan.start)&&Number.isFinite(screenSpan.end)&&screenSpan.end>screenSpan.start?screenSpan:undefined;
+ $: supportX=load.points.map(p=>p.x).filter(Number.isFinite);
+ $: start=Math.min(0,slings[0]??0,footprint?.start??0,...supportX);
+ $: end=Math.max(load.width,slings[slings.length-1]??load.width,footprint?.end??0,...supportX);
+ $: xOnDrawing=(x:number)=>20+760*(x-start)/(end>start?end-start:1);
 </script>
 
 <section aria-label="Santvaros kabinimo taškų apkrovos">
- {#if load.source==='manual'}
+ {#if load.source==='manual'&&!load.manualSimulation}
   <div class="controls">
    <label>Kabinimo taškų skaičius<select value={load.count} on:change={e=>onchange(+e.currentTarget.value)}>
     {#each [2,3,4,5,6,7,8] as n}<option value={n}>{n}</option>{/each}
@@ -25,16 +28,16 @@
  {#each load.issues as issue}<p class="issue">{issue}</p>{/each}
  {#if (load.points.length || slings.length) && load.width>0}
   <figure>
-   <svg viewBox="0 0 800 102" role="img" aria-label="Viršutiniai kabinimo taškai ir apatinės stropų vietos išilgai santvaros">
+   <svg viewBox={footprint?'0 0 800 147':'0 0 800 102'} role="img" aria-label="Santvaros, viršutinių kabinimo taškų ir stropų išdėstymas">
     <line x1={xOnDrawing(0)} y1="58" x2={xOnDrawing(load.width)} y2="58" stroke="#466371" stroke-width="6"/>
     {#each load.points as point,index}
      {@const x=xOnDrawing(point.x)}
      {@const labelX=20+760*(index+0.5)/load.points.length}
-     <g><title>{point.name} · {f(point.x,3)} m</title>
+     {#if Number.isFinite(x)}<g><title>{point.name} · {f(point.x,3)} m</title>
       <text x={labelX} y="19" text-anchor="middle">{index+1}</text>
       <path d={`M${labelX} 24 L${x} 47 V58`} stroke={markerColor(point.kg,load.peak)} fill="none"/>
       <circle cx={x} cy="58" r="4" fill={markerColor(point.kg,load.peak)}/>
-     </g>
+     </g>{/if}
     {/each}
     {#each slings as position,index}
      {@const x=xOnDrawing(position)}
@@ -48,10 +51,20 @@
       {/if}
      </g>
     {/each}
-    <text x={xOnDrawing(0)} y="98">0 m</text><text x={xOnDrawing(load.width)} y="98" text-anchor="end">{f(load.width,3)} m</text>
+    {#if xOnDrawing(load.width)-xOnDrawing(0)>85}
+     <text x={xOnDrawing(0)} y="98">0 m</text><text x={xOnDrawing(load.width)} y="98" text-anchor="end">{f(load.width,3)} m</text>
+    {:else}
+     <text x={Math.max(95,Math.min(705,xOnDrawing(load.width/2)))} y="98" text-anchor="middle">Santvara 0–{f(load.width,3)} m</text>
+    {/if}
+    {#if footprint}
+     {@const a=xOnDrawing(footprint.start)}{@const b=xOnDrawing(footprint.end)}
+     <path d={`M${a} 110 v13 M${a} 116 H${b} M${b} 110 v13`} stroke="#c4aaef" stroke-width="2" fill="none"/>
+     <text x={Math.max(48,Math.min(752,(a+b)/2))} y="140" text-anchor="middle">Ekranas</text>
+    {/if}
    </svg>
    <figcaption>
     {#if load.points.length}<span>Viršuje · santvaros kabinimo taškai ({load.points.length})</span>{/if}
+    {#if footprint}<span>Ekranas · nuo {f(footprint.start,3)} iki {f(footprint.end,3)} m.</span>{/if}
     {#if slings.length}
      <span>Apačioje · stropų vietos ({slings.length}).
       {#if slings.length===1}S1 ties {f(slings[0],3)} m.

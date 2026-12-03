@@ -4,6 +4,7 @@ import {test} from 'node:test';
 import {getDocument} from 'pdfjs-dist/legacy/build/pdf.mjs';
 import {createProjectPDF,pdfFilename} from '../src/lib/pdf.ts';
 import {makeScreen,type Project} from '../src/lib/project.ts';
+import {defaultMounting} from '../src/lib/mounting.ts';
 import type {ReportSection,ReportSelection} from '../src/lib/report-sections.ts';
 
 const font=readFileSync(new URL('../static/fonts/OpenSans-Latin.base64',import.meta.url),'utf8');
@@ -41,6 +42,17 @@ test('download names distinguish report modes and an empty selection cannot expo
  assert.equal(pdfFilename('M/1','firstPage'),'M-1-pirmas-lapas.pdf');
  assert.equal(pdfFilename('M/1',['overview']),'M-1-suvestine-pasirinktos-dalys.pdf');
  assert.throws(()=>createProjectPDF(project(1),font,date,new Map(),[]),/bent vieną/);
+});
+test('the mounting report identifies a drawing-free scenario and uses each entered support position',async()=>{
+ const sample=project(1);
+ const screen=sample.screens[0];
+ screen.rows=1;
+ screen.cols=8;
+ screen.mounting={...defaultMounting(),frame1Kg:0,manualSimulation:{enabled:true,length:6,screenStart:1.5,points:[.5,4.5]}};
+ sample.equipmentWeights={trussF45:0,truss30:0,shackle:0,sling1:0,sling2:0,sling3:0};
+ const report=(await pages(sample,['mounting'])).flat().join(' ');
+ for(const value of ['Rankinis modeliavimas','Ekrano pradžia 1,5 m','4,5 m','16 kg','48 kg'])assert.ok(report.includes(value),value);
+ assert.ok(!report.includes('vienodų tarpų nustatymus'));
 });
 test('each exported sheet shows the dated revision once in its header and the copyright in its footer',async()=>{
  const example={...project(4),revision:'2.4 – Šiauliai (žiemos rep.)'};

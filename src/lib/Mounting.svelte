@@ -7,8 +7,9 @@
  import ScreenElevation from './ScreenElevation.svelte';
  import ModelViewBar from './ModelViewBar.svelte';
  import SupportLoads from './SupportLoads.svelte';
+ import ManualSupportGeometry from './ManualSupportGeometry.svelte';
  import type {Screen} from './project';
- import {configuredTruss,defaultMounting,catalogWeights,hangingPlan,selectedSlingLength,mountingSummary,trussSourceLabels,type Mounting,type EquipmentWeights} from './mounting';
+ import {configuredTruss,defaultMounting,defaultManualSimulation,catalogWeights,hangingPlan,selectedSlingLength,mountingSummary,trussSourceLabels,type Mounting,type EquipmentWeights} from './mounting';
  import {readVwxScene} from './drawing-files';
  import {mountingDrawingReader,mountingOverviewObjects,trussParts,vwxMounting} from './vwx-mounting';
  import {projectTrusses,projectHangingWeight} from './rigging-summary';
@@ -47,6 +48,17 @@
  const weightGroups=[['panels','LED panelės'],['trusses','Santvaros'],['frames','Pakabinimo rėmai'],['slings','Stropai'],['shackles','Šekeliai']] as const;
  let showProjectWeight=false;
  let showPointLoads=false;
+ let incompleteGeometry=false;
+ $: canSimulate=m.mode==='hanging'&&!drawings?.vwxModels?.length&&(truss.source==='manual'||truss.source==='width');
+ $: simulation=canSimulate?m.manualSimulation??defaultManualSimulation(screen):undefined;
+ $: simulatedScreen=simulation?.enabled?screen.id:'';
+ $: if(simulatedScreen)showPointLoads=true;
+ function toggleSimulation(enabled:boolean){
+  if(!simulation)return;
+  incompleteGeometry=false;
+  onchange({...m,manualSimulation:{...simulation,enabled}});
+ }
+ function setIncomplete(value:boolean){incompleteGeometry=value;}
  $: riggingProject={screens,drawings};
  $: projectTrussLengths=drawings?.vwxModels?.length?projectTrusses(riggingProject,readDrawing):undefined;
  function screenLoad(current:Screen,equipment:EquipmentWeights,lengths:typeof projectTrussLengths){
@@ -95,8 +107,28 @@
   <div><dt>{m.mode==='hanging'?'Pasirinkto ekrano kabinamas svoris':'Panelių svoris'}</dt><dd>{estimatedScreen?'≈ ':''}{f(summary.total)} kg</dd>{#if summary.incomplete}<small class="warning">Nepilna suma</small>{/if}</div>
  </dl>
  {#if m.mode==='hanging'}
+  {#if simulation}
+   <label class="manual-toggle"><input type="checkbox" checked={simulation.enabled}
+    on:change={e=>toggleSimulation(e.currentTarget.checked)}/>Rankinis modeliavimas</label>
+   {#if simulation.enabled}
+    <ManualSupportGeometry {simulation} defaultOffset={m.supportOffset??0.5}
+     onchange={manualSimulation=>onchange({...m,manualSimulation})} oninvalid={setIncomplete}/>
+   {/if}
+  {/if}
+  {#await pointLoad}
+   <p role="status">Skaitomi kabinimo taškai iš VWX brėžinio…</p>
+  {:then load}
+   {#if !simulation?.enabled||!incompleteGeometry}
+    <details bind:open={showPointLoads}><summary>Taškų apkrovos · {load.source==='vwx'?'VWX brėžinys':load.manualSimulation?'rankinis modelis':'vienodi tarpai'} <small>{load.peak===null?'Apkrovos neskaičiuojamos':'Didžiausia '+f(load.peak)+' kg'}</small></summary>
+     <SupportLoads {load} screenSpan={load.manualSimulation&&simulation?{start:simulation.screenStart,end:simulation.screenStart+plan.width}:undefined}
+      onchange={supportCount=>onchange({...m,supportCount})} onoffset={supportOffset=>onchange({...m,supportOffset})}/>
+    </details>
+   {/if}
+  {:catch}
+   <p class="warning" role="status">Nepavyko apskaičiuoti taškų apkrovų. Patikrinkite projekto kabinimo duomenis.</p>
+  {/await}
   {#each summary.issues as issue}<p class="warning">{issue}</p>{/each}
-  {#if truss.source==='width'||truss.source==='manual'}
+  {#if !simulation?.enabled&&(truss.source==='width'||truss.source==='manual')}
    <details><summary>Įvesti išmatuotą santvaros ilgį</summary>
     <label class="field length">Santvaros ilgis, m<input type="number" min="0.001" max="1000" step="any" placeholder={f(plan.width)} value={m.manualTrussM??''} on:change={e=>setManualLength(e.currentTarget)}/></label>
    </details>
@@ -119,17 +151,6 @@
   <dl class="spec-list">{#each summary.lines as line}<div><dt>{line.name} · {f(line.quantity)} {line.unit}</dt><dd>{line.kg===null?'Svoris nenurodytas':f(line.quantity*line.kg)+' kg'}</dd></div>{/each}</dl>
   <p class="help">{m.mode==='hanging'?'Į svorį įtrauktos panelės, santvara, pakabinimo rėmai, stropai ir šekeliai. Varikliai, grandinės ir kabeliai skaičiuojami atskirai.':'Rodomas panelių svoris. Statymo atramos ir pagrindo rėmai skaičiuojami atskirai.'}</p>
  </details>
- {#if m.mode==='hanging'}
-  {#await pointLoad}
-   <p role="status">Skaitomi kabinimo taškai iš VWX brėžinio…</p>
-  {:then load}
-   <details bind:open={showPointLoads}><summary>Taškų apkrovos · {load.source==='vwx'?'VWX brėžinys':'vienodi tarpai'} <small>{load.peak===null?'Apkrovos neskaičiuojamos':'Didžiausia '+f(load.peak)+' kg'}</small></summary>
-    <SupportLoads {load} onchange={supportCount=>onchange({...m,supportCount})} onoffset={supportOffset=>onchange({...m,supportOffset})}/>
-   </details>
-  {:catch}
-   <p class="warning" role="status">Nepavyko apskaičiuoti taškų apkrovų. Patikrinkite projekto kabinimo duomenis.</p>
-  {/await}
- {/if}
  {/key}
  {#await weight}
   <p role="status">Skaičiuojamas viso projekto kabinamas svoris…</p>
@@ -153,6 +174,8 @@
  .mounting{background:#1b222c;border:1px solid #354352;border-radius:10px;padding:clamp(14px,2vw,22px);margin-bottom:20px}
  h2{margin:0 0 1rem;font-size:1.15rem}
  .controls,.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.65rem 1rem}
+ .manual-toggle{display:flex;align-items:center;gap:.5rem;width:max-content;font-size:.9rem;font-weight:600;cursor:pointer;margin:.7rem 0}
+ .manual-toggle input{width:1rem;height:1rem;margin:0;accent-color:#65d4bf}
  .field{font-size:.8rem;color:#b9c6d3;margin:0}.field select,.field input{font-size:.86rem;margin-top:.3rem}
  .metrics{background:#152029;border:1px solid #344854;border-radius:8px;margin:.9rem 0;padding:.8rem 1rem}
  dt,.help,small{font-size:.79rem;color:#b1c0cd}.metrics dd{margin:.2rem 0;font-size:1.36rem;font-weight:700;font-variant-numeric:tabular-nums}
