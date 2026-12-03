@@ -10,7 +10,7 @@
  const metres=new Intl.NumberFormat('lt-LT',{useGrouping:false,maximumFractionDigits:6});
  const format=(n:number)=>metres.format(n);
  function parse(field:string|number,text:string):number|null {
-  const value=text.trim().replace(',','.');
+  const value=text.trim().replace('−','-').replace(',','.');
   if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value))return null;
   const n=Number(value);
   return Number.isFinite(n)&&Math.abs(n)<=1000&&(field!=='length'||n>0)?n:null;
