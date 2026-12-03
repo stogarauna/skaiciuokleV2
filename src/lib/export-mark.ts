@@ -13,3 +13,8 @@ export function getProjectRevision(project?: {revision?: string}): string {
 export function exportMark(project?: {revision?: string}): string {
  return `${projectCopyright} · Projekto versija ${getProjectRevision(project)}`;
 }
+
+export function reportDateVersion(date: Date, project?: {revision?: string}): string {
+ const day = date.toLocaleDateString('lt-LT', {timeZone: 'Europe/Vilnius'});
+ return `${day} · Projekto versija ${getProjectRevision(project)}`;
+}

@@ -42,9 +42,10 @@ test('download names distinguish report modes and an empty selection cannot expo
  assert.equal(pdfFilename('M/1',['overview']),'M-1-suvestine-pasirinktos-dalys.pdf');
  assert.throws(()=>createProjectPDF(project(1),font,date,new Map(),[]),/bent vieną/);
 });
-test('each exported sheet records its project revision and keeps the mark clear of the page number',async()=>{
+test('each exported sheet shows the dated revision once in its header and the copyright in its footer',async()=>{
  const example={...project(4),revision:'2.4 – Šiauliai (žiemos rep.)'};
- const mark='© Video Projektai · Projekto versija '+example.revision;
+ const revision='Projekto versija '+example.revision;
+ const mark='© Video Projektai · '+revision;
  for(const selection of ['all','firstPage',['powerDrawing']] as const){
   const report=createProjectPDF(example,font,date,new Map(),selection);
   const task=getDocument({data:new Uint8Array(report.output('arraybuffer')),useSystemFonts:true});
@@ -55,9 +56,16 @@ test('each exported sheet records its project revision and keeps the mark clear 
    for(let number=1;number<=pdf.numPages;number++){
     const page=await pdf.getPage(number);
     const items=(await page.getTextContent()).items.filter(item=>'str' in item);
-    const footer=items.find(item=>item.str.includes(mark));
+    const headers=items.filter(item=>item.str.includes(revision));
+    assert.equal(headers.length,1);
+    const header=headers[0];
+    assert.ok(header.str.includes('2026-12-02 · '+revision));
+    assert.ok(header.transform[5]>page.view[3]-70);
+    const footer=items.find(item=>item.str.includes('© Video Projektai'));
     const counter=items.find(item=>item.str===`${number} / ${pdf.numPages}`);
     assert.ok(footer && counter);
+    assert.ok(footer.transform[5]<45);
+    assert.ok(!footer.str.includes(revision));
     assert.equal(footer.transform[5],counter.transform[5]);
     assert.ok(footer.transform[4]+footer.width<counter.transform[4]-8);
    }

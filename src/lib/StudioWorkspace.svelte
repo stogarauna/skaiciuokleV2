@@ -3,7 +3,7 @@
  import ProjectTextField from '$lib/ProjectTextField.svelte';
  import ReportExportDialog from '$lib/ReportExportDialog.svelte';
  import type {ReportSelection} from '$lib/report-sections';
- import {defaultProjectRevision,exportMark,getProjectRevision,maxRevisionLength} from '$lib/export-mark';
+ import {defaultProjectRevision,exportMark,getProjectRevision,maxRevisionLength,projectCopyright,reportDateVersion} from '$lib/export-mark';
  import {mapColor} from '$lib/map-layout';
  import {stageboxPlan} from '$lib/stagebox';
  import PanelSpecs from '$lib/PanelSpecs.svelte';
@@ -314,9 +314,18 @@
   if(drag?.pointerId===event.pointerId)drag=null;
  }
  let pageMarginFooter=false;
+ let printDate=new Date();
  function prepareBrowserPrint(){
+  printDate=new Date();
   pageMarginFooter='CSSMarginRule' in window;
-  document.documentElement.style.setProperty('--led-print-mark',JSON.stringify(exportMark(project)));
+  const style=document.documentElement.style;
+  style.setProperty('--led-print-date-version',JSON.stringify(reportDateVersion(printDate,project)));
+  style.setProperty('--led-print-mark',JSON.stringify(projectCopyright));
+ }
+ function finishBrowserPrint(){
+  const style=document.documentElement.style;
+  style.removeProperty('--led-print-date-version');
+  style.removeProperty('--led-print-mark');
  }
  async function exportPDF(selection:ReportSelection){
   const snapshot=structuredClone(project);
@@ -385,9 +394,13 @@
   ontoggle={toggleRoutingModel} bind:button={routingViewButton}/>
 {/snippet}
 
-<svelte:window on:beforeprint={prepareBrowserPrint} on:afterprint={()=>document.documentElement.style.removeProperty('--led-print-mark')} on:keydown={e=>{if(e.key==='Escape'&&pending)pending=null;}}/>
+<svelte:window on:beforeprint={prepareBrowserPrint} on:afterprint={finishBrowserPrint} on:keydown={e=>{if(e.key==='Escape'&&pending)pending=null;}}/>
 <svelte:head><title>{betaTitle ? betaTitle+' · LED Studija' : 'LED Studija · 2D projektavimas'}</title><meta name="description" content="LED ekranų 2D planavimas, panelių katalogas, svorio ir galios skaičiuoklė." /></svelte:head>
 
+<header class="print-report">
+ <h1>{project.name}</h1>
+ <p>LED ekranų suvestinė · {reportDateVersion(printDate,project)}</p>
+</header>
 <div class="app-shell">
  <header class="topbar">
   <a href="/" class="brand"><span class="brand-mark">▦</span><span>LED<span class="brand-light">STUDIJA</span><small>EKRANŲ PLANAVIMAS</small></span></a>
@@ -574,7 +587,7 @@
  <div class="catalog-grid">{#each filtered as p}<article class="catalog-card"><span class="mini-panel">▦</span><h3>{p.name}</h3><p>{f(p.widthM*1000,0)} × {f(p.heightM*1000,0)}{p.depthM?` × ${f(p.depthM*1000)}`:''} mm · {p.resX} × {p.resY} px</p><div class="catalog-metrics"><span>{p.weightKg===null?'—':`${f(p.weightKg)} kg`}</span><span>{p.power===null?'—':`${f(p.power)} W`}</span></div><div class="form-actions"><button class="primary" on:click={()=>add(p)}>＋ Ekranas</button></div></article>{/each}{#if !filtered.length}<p>Modelių nerasta.</p>{/if}</div>
  <p class="catalog-footnote">Ekrano specifikacijos išsaugomos projekto JSON faile.</p></div></div>
 {/if}
-<section class="print-report"><h1>{project.name}</h1><p>LED ekranų suvestinė · {new Date().toLocaleDateString('lt-LT')}</p><table><thead><tr><th>Ekranas / modelis</th><th>Geometrija</th><th>Rezoliucija</th><th>Panelės</th><th>Plotas</th><th>Svoris</th><th>Galia</th></tr></thead><tbody>{#each project.screens as s}{@const t=stats(s)}{@const geo=geometry({...s,panel:resolvePanelDepth(s.panel,catalog)})}<tr><td>{s.name}{#if s.mixed}{#each cabinetCounts(s) as item}<br/>{item.panel.name} · {item.count} vnt.{/each}{:else}<br/>{s.panel.name}{/if}</td><td>{f(geo.angle)}° / jungtis<br/>{f(geo.width)} × {f(geo.depth)} m (plotis × gylis)<br/>R: {geo.radius===null?'∞':`${f(geo.radius)} m`}</td><td>{t.pxW} × {t.pxH}</td><td>{t.n}</td><td>{f(t.area)} m²</td><td>{t.weight===null?'—':`${f(t.weight)} kg`}</td><td>{t.power===null?'—':`${f(t.power/1000)} kW`}</td></tr>{/each}</tbody></table><p>Iš viso: {totals.n} panelių · {f(totals.area)} m² · {f(totals.weight)} kg{totals.missingWeight?' (nepilna suma)':''} · {f(totals.power/1000)} kW{totals.missingPower?' (nepilna suma)':''}</p><p>Galia ir panelių svoris pagal projekto katalogą. Konstrukcijų svoris neįtrauktas. Duomenis reikia patikrinti.</p>{#if !pageMarginFooter}<p class="print-export-mark">{exportMark(project)}</p>{/if}</section>
+<section class="print-report"><table><thead><tr><th>Ekranas / modelis</th><th>Geometrija</th><th>Rezoliucija</th><th>Panelės</th><th>Plotas</th><th>Svoris</th><th>Galia</th></tr></thead><tbody>{#each project.screens as s}{@const t=stats(s)}{@const geo=geometry({...s,panel:resolvePanelDepth(s.panel,catalog)})}<tr><td>{s.name}{#if s.mixed}{#each cabinetCounts(s) as item}<br/>{item.panel.name} · {item.count} vnt.{/each}{:else}<br/>{s.panel.name}{/if}</td><td>{f(geo.angle)}° / jungtis<br/>{f(geo.width)} × {f(geo.depth)} m (plotis × gylis)<br/>R: {geo.radius===null?'∞':`${f(geo.radius)} m`}</td><td>{t.pxW} × {t.pxH}</td><td>{t.n}</td><td>{f(t.area)} m²</td><td>{t.weight===null?'—':`${f(t.weight)} kg`}</td><td>{t.power===null?'—':`${f(t.power/1000)} kW`}</td></tr>{/each}</tbody></table><p>Iš viso: {totals.n} panelių · {f(totals.area)} m² · {f(totals.weight)} kg{totals.missingWeight?' (nepilna suma)':''} · {f(totals.power/1000)} kW{totals.missingPower?' (nepilna suma)':''}</p><p>Galia ir panelių svoris pagal projekto katalogą. Konstrukcijų svoris neįtrauktas. Duomenis reikia patikrinti.</p>{#if !pageMarginFooter}<p class="print-export-mark">{projectCopyright}</p>{/if}</section>
 
 <style>
  .project-fields{display:grid;grid-template-columns:minmax(6rem,25rem) minmax(5.6rem,8rem);gap:10px}
@@ -590,7 +603,11 @@
  .workspace-footer{display:flex;justify-content:flex-end;border-top:1px solid #303a47;padding:5px 16px 12px}
  @media print{
   .workspace-footer{display:none}
-  @page{@bottom-left{content:var(--led-print-mark);font:8pt Arial,sans-serif;color:#44535d}}
+  @page{
+   @top-left{content:var(--led-print-date-version);font:8pt Arial,sans-serif;color:#44535d}
+   @bottom-left{content:var(--led-print-mark);font:8pt Arial,sans-serif;color:#44535d}
+  }
+  @page :first{@top-left{content:none}}
  }
  .empty-project{min-height:240px;display:grid;align-content:center;justify-items:center;gap:14px;padding:20px}
  .empty-project p{margin:0;color:#afbdcc}
