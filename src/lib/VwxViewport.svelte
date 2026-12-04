@@ -1,6 +1,6 @@
 <script lang="ts">
  import {onDestroy,tick} from 'svelte';
- import type {VwxScene} from './vwx-types';
+ import {vwxObjectLabel,type VwxScene} from './vwx-types';
  import {overhead} from './vwx-overhead';
  import {vwxDistance} from './vwx-rig-plot';
  import {findVwxEndpoint,vwxAnchorId} from './vwx-endpoints';
@@ -109,7 +109,7 @@
   {key:'hiddenClasses' as const,title:'Klasės',placeholder:'Ieškoti klasės',options:classes}
  ];
  $: layerNames=new Map(scene.layers.map(l=>[l.id,l.name]));
- $: items=[...scene.objects.map(o=>({id:o.id,layer:o.layerId,cls:o.classId,kind:o.kind as VwxKind,name:o.name})),
+ $: items=[...scene.objects.map(o=>({id:o.id,layer:o.layerId,cls:o.classId,kind:o.kind as VwxKind,name:vwxObjectLabel(o)})),
   ...scene.panels.map((p,i)=>({id:p.id,layer:p.layerId,cls:p.classId,kind:'panel' as VwxKind,name:p.model+' · '+(i+1)}))];
  $: filtered=items.filter(item=>!query||[item.name,layerNames.get(item.layer),classNames.get(item.cls??'')].some(s=>s?.toLocaleLowerCase().includes(query.toLocaleLowerCase())));
  $: chosen=items.find(o=>o.id===selected);
@@ -343,7 +343,7 @@
    {/each}
   </div>
   <details><summary>Atskiri objektai</summary>
-   <label class="search">Ieškoti objekto<input type="search" bind:value={query} on:input={()=>limit=40} placeholder="Pavadinimas, sluoksnis arba klasė"/></label>
+   <label class="search">Ieškoti objekto<input type="search" bind:value={query} on:input={()=>limit=40} placeholder="Pavadinimas, pozicija, sluoksnis arba klasė"/></label>
    <div class="object-list">{#each filtered.slice(0,limit) as item (item.id)}<label><input type="checkbox" checked={!state.hiddenObjects.includes(item.id)} on:change={()=>update({...state,hiddenObjects:toggle(state.hiddenObjects,item.id)})}/>{item.name}<small>{[layerNames.get(item.layer),classNames.get(item.cls??'')].filter(Boolean).join(' · ')}</small></label>{/each}</div>
    {#if filtered.length>limit}<button type="button" on:click={()=>limit+=40}>Rodyti daugiau</button>{/if}
   </details>

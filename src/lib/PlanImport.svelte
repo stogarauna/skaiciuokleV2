@@ -23,7 +23,7 @@
  import {arenaExample,arenaHash,regions,screenRegions,type ScreenRegion,type Candidate,type Mark} from './plan-recognition';
  import {detectFrontScale} from './front-dimensions';
  import {detectPlanScale} from './plan-scale';
- import {emptyDrawings,removedFromRegion,onRigAxis,visibleRigMarks,type RigAxis,type RigColors,type DrawingProject,type DrawingPoint as Point,type DrawingSource,type DrawingRow as Row,type DrawingField,type DrawingInputSource} from './drawing-project';
+ import {emptyDrawings,upgradeVwxDrawing,removedFromRegion,onRigAxis,visibleRigMarks,type RigAxis,type RigColors,type DrawingProject,type DrawingPoint as Point,type DrawingSource,type DrawingRow as Row,type DrawingField,type DrawingInputSource} from './drawing-project';
  import {decodeDrawingImage,imageHash,readDrawingImage,storeDrawingImages,prepareVwxScene,previousVwxDrawing,retireDrawingImages} from './drawing-files';
  import type {Screen,Panel} from './project';
  import {makeScreen,stats} from './project';
@@ -33,7 +33,7 @@
  export let selectedScreen:Screen|undefined=undefined;
  export let revision:string|undefined=undefined;
  export let initial:DrawingProject|undefined;
- export let onchange:(drawings:DrawingProject)=>void;
+ export let onchange:(drawings:DrawingProject,replacedModels?:ReadonlyMap<string,string>)=>void;
  export let onclear:()=>void;
  export let clearDisabled=false;
  export let busy=false;
@@ -102,6 +102,7 @@
  let lastInteractionInPlan=false;
  $: canUndoMeasurement=!!measurementHistory.length||(mode==='measure'&&(chain.length>0||completed.length>0));
  let disposed=false,lastPublished:string|undefined;
+ const replacedModels=new Map<string,string>();
  let pdfChoice:{name:string;count:number;finish:(pages:number[]|null)=>void}|undefined;
  let pageInput='',pageError='',importProgress='';
  let hover:Point|undefined,shiftHeld=false,measureSnap=true;
@@ -156,7 +157,8 @@
   const json=JSON.stringify(next);
   if(json===lastPublished)return;
   lastPublished=json;
-  onchange(structuredClone(next));
+  onchange(structuredClone(next),replacedModels);
+  replacedModels.clear();
  }
  function screenName(row:Row){
   return row.customName?.trim()||screens.find(s=>s.id===row.target)?.name||row.name;
@@ -550,19 +552,19 @@
   }
   pdfChoice.finish([...pages]);
  }
- function parseVwx(file:File,{readPanelRecords=true,readRigRecords=true,readRoofRecords=true}={}){
+ function parseVwx(file:File,{readPanelRecords=true,readRigRecords=true,readRoofRecords=true,readPositionTrusses=true}={}){
   return new Promise<VwxScene>((resolve,reject)=>{
    const worker=new Worker(new URL('./vwx.worker.ts',import.meta.url),{type:'module'});
    const done=()=>{worker.terminate();cancelVwx=undefined;};
    cancelVwx=()=>{done();reject(new DOMException('VWX įkėlimas atšauktas.','AbortError'));};
    worker.onerror=()=>{done();reject(new Error('Nepavyko perskaityti VWX failo.'));};
    worker.onmessage=({data})=>{
-    if(data.type==='progress'){importProgress=(readRoofRecords?'Skaitomas':'Tikrinamas ankstesnis modelis')+' „'+file.name+'“ · '+Math.round(data.percent)+' %';return;}
+    if(data.type==='progress'){importProgress=(readPositionTrusses?'Skaitomas':'Tikrinamas ankstesnis modelis')+' „'+file.name+'“ · '+Math.round(data.percent)+' %';return;}
     done();
     if(data.type==='done')resolve(data.scene);
     else reject(new Error(data.message||'Nepavyko perskaityti VWX modelio.'));
    };
-   worker.postMessage({file,readPanelRecords,readRigRecords,readRoofRecords});
+   worker.postMessage({file,readPanelRecords,readRigRecords,readRoofRecords,readPositionTrusses});
   });
  }
  async function loadVwx(file:File){
@@ -572,16 +574,18 @@
   const {source,blob}=await prepareVwxScene(scene);
   if(disposed)return;
   const previous=await previousVwxDrawing(models,source,scene,
-   ()=>parseVwx(file,{readRoofRecords:false,readRigRecords:false}),
-   ()=>parseVwx(file,{readRoofRecords:false,readRigRecords:false,readPanelRecords:false}));
-  return {source,previous,blob};
+   ()=>parseVwx(file,{readPositionTrusses:false}),
+   ()=>parseVwx(file,{readRoofRecords:false,readRigRecords:false,readPositionTrusses:false}),
+   ()=>parseVwx(file,{readRoofRecords:false,readRigRecords:false,readPanelRecords:false,readPositionTrusses:false}));
+  const positionParts=previous?scene.objects.filter(o=>o.rigPositionId):[];
+  return {source,previous,blob,positionParts};
  }
  async function load(input:HTMLInputElement){
   const batch=Array.from(input.files??[]);input.value='';
   if(!batch.length||busy)return;
   busy=true;status='';
   const oldFront=frontHash,oldPlan=planHash;
-  const images:{hash:string;blob:Blob}[]=[],staged:Picture[]=[],newModels:{source:DrawingSource;previous?:VwxDrawing}[]=[];
+  const images:{hash:string;blob:Blob}[]=[],staged:Picture[]=[],newModels:{source:DrawingSource;previous?:VwxDrawing;positionParts:VwxScene['objects']}[]=[];
   async function stage(name:string,blob:Blob){
    const hash=await imageHash(blob);
    if(disposed||files.some(p=>p.hash===hash)||staged.some(p=>p.hash===hash))return;
@@ -596,7 +600,7 @@
      const model=await loadVwx(f);
      if(model){
       images.push({hash:model.source.hash,blob:model.blob});
-      newModels.push({source:model.source,previous:model.previous});
+      newModels.push({source:model.source,previous:model.previous,positionParts:model.positionParts});
      }
      continue;
     }
@@ -628,13 +632,14 @@
    if(newModels.length||staged.length)selectWorkspace(newModels.length?'vwx':'image');
    if(newModels.length){
     const byHash=new Map(models.map(model=>[model.hash,model]));
-    for(const {source,previous} of newModels){
+    for(const {source,previous,positionParts} of newModels){
      if(byHash.has(source.hash))continue;
      if(previous){
       // The plan can be edited while the next file in this batch is being read.
       const latest=byHash.get(previous.hash)??previous;
       byHash.delete(previous.hash);
-      byHash.set(source.hash,{...latest,...source});
+      byHash.set(source.hash,upgradeVwxDrawing(latest,source,positionParts));
+      replacedModels.set(previous.hash,source.hash);
       retireDrawingImages([previous]);
      }else byHash.set(source.hash,source);
     }

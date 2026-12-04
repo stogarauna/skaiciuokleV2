@@ -54,3 +54,27 @@ test('a rotated 4 m screen may need a 5 m or 7 m truss to reach its hoists',()=>
   assert.deepEqual(overhead(scene,screen,{...assignments,rigPlanScreenAssignments:{inGap:'s'}},['truss0','truss'+(end-1000)]).uncovered,['T5']);
  }
 });
+
+test('separate hanging positions can serve adjacent screens without taking a neighbouring run',()=>{
+ function section(id:string,rigPositionId:string,x:number,end:number,z:number):VwxObject{
+  return {id,name:'Straight',kind:'truss',layerId:'rig',rigPositionId,position:[x,0,z],
+   corners:[[x,-100,z],[end,-100,z],[end,-100,z+200],[x,-100,z+200],
+    [x,100,z],[end,100,z],[end,100,z+200],[x,100,z+200]]};
+ }
+ function panel(wallId:string,x:number,end:number,z:number){
+  return {id:wallId,wallId,model:'LED',layerId:'video',front:[[x,0,z],[end,0,z],[end,0,z-500],[x,0,z-500]] as VwxVec3[],back:[]};
+ }
+ const screen=(id:string)=>({id,vwxSource:{layerId:'video',wallIds:[id]}} as Screen);
+ const scene:VwxScene={fileName:'rig.vwx',layers:[],
+  panels:[panel('left',0,3500,5000),panel('right',3500,6000,5700)],
+  objects:[section('l1','lower',0,2000,5200),section('l2','lower',2000,4000,5200),
+   section('r1','higher',3300,5300,5900),section('r2','higher',5300,6300,5900),
+   section('extra','separate',4000,5000,5200)]};
+ assert.deepEqual(overhead(scene,screen('left')).ids,['l1','l2']);
+ assert.deepEqual(overhead(scene,screen('right')).ids,['r1','r2']);
+ // A lower segment covers only part of a wide panel. A second authored
+ // position still serves the rest, even though it has a greater clearance.
+ scene.panels=[panel('wide',0,6000,5000)];
+ scene.objects=scene.objects.filter(o=>o.id!=='extra');
+ assert.deepEqual(overhead(scene,screen('wide')).ids,['l1','l2','r1','r2']);
+});

@@ -46,8 +46,12 @@ function f45Length(metres:number|undefined){
 }
 
 function nominalLength(name:string){
- const code=/^(?:FD44|F34|F45)-(0?50|100|200)$/i.exec(name.trim());
- if(code)return Number(code[1])/100;
+ // The nominal size in these straight-part codes is in centimetres. Native
+ // VWX symbol bounds can include connectors (24 mm extra on some F45-B symbols).
+ const symbol=name.trim().replace(/\s+Straight(?: \[[a-z]{2}\])?$/i,'');
+ const globalTruss=/^(?:Global Truss )?(?:FD44|F31|F34|F44|F45)-(0?50|100|200)(?:-B)?$/i.exec(symbol);
+ if(globalTruss)return Number(globalTruss[1])/100;
+ if(/^(?:Prolyte )?B100RV-300$/i.test(symbol))return 3;
  const values=[...name.matchAll(/(?:^|[\s_-])(\d+(?:[.,]\d+)?)\s*(mm|cm|m)(?=$|[\s_/-])/gi)];
  if(values.length!==1)return;
  const [,value,unit]=values[0];
@@ -63,7 +67,8 @@ function boxLength(object:VwxObject){
 export function trussParts(scene:VwxScene){
  return scene.objects.filter(o=>o.kind==='truss').map(o=>{
   const nominal=nominalLength(o.name);
-  return {o,nominal,m:nominal??boxLength(o)};
+  const cornerBlock=/^(?:Global Truss )?F34Box(?: Corner)?$/i.test(o.name.trim());
+  return {o,nominal,m:nominal??(cornerBlock?undefined:boxLength(o))};
  });
 }
 export function vwxMounting(screen:Screen,model:VwxDrawing,scene:VwxScene,catalog=trussParts(scene)){

@@ -9,9 +9,10 @@ type Layer = VwxScene['layers'][number];
 type Equipment = { kind: string; name: string; tag: string };
 type TileGeometry = { id: string; bounds: Bounds; matrix: Matrix; classId?: string };
 type ScreenBuild = { count?: number; tileGroups: Map<number,TileGeometry[]> };
-type NativeNode = { id: string; parent: number; matrix: Matrix; bounds?: Bounds; equipment?: Equipment; rigRecord?: 'Hoist'|'Truss'; hoistName?:string; panelRecord?: string; classId?: string; screen?: ScreenBuild };
-type Pending = { parent: number; node?: NativeNode; layer?: boolean; group?: boolean; roofGroupClass?: string; screenOwner?: NativeNode };
-type VwxReadOptions = {readPanelRecords?: boolean; readRigRecords?:boolean;readRoofRecords?:boolean};
+type NativeNode = { id: string; parent: number; matrix: Matrix; bounds?: Bounds; equipment?: Equipment; rigRecord?: 'Hoist'|'Truss'; hoistName?:string; panelRecord?: string; classId?: string; screen?: ScreenBuild; rigPositionName?:string; trussRecordName?:string; trussItemName?:string };
+type PositionBranch = {owner:NativeNode; group:number};
+type Pending = { parent: number; node?: NativeNode; layer?: boolean; group?: boolean; roofGroupClass?: string; screenOwner?: NativeNode; positionBranch?:PositionBranch };
+type VwxReadOptions = {readPanelRecords?: boolean; readRigRecords?:boolean;readRoofRecords?:boolean; readPositionTrusses?:boolean};
 
 const little = true;
 const utf16 = new TextDecoder('utf-16le');
@@ -61,6 +62,16 @@ function corners(b: Bounds, m: Matrix, parent=identity): VwxVec3[] {
 function stringAt(d: DataView, offset: number, bytes: number) {
  if (bytes < 0 || bytes%2 || offset+bytes > d.byteLength) return '';
  return utf16.decode(new Uint8Array(d.buffer,d.byteOffset+offset,bytes)).trim();
+}
+
+// Position, truss symbol and TrussItem records all begin with a string
+// length/offset pair directly after their own field-type list.
+function firstRecordString(d:DataView) {
+ if(d.byteLength<86)return '';
+ const base=86+d.getUint16(84,little);
+ if(base+8>d.byteLength)return '';
+ const size=d.getUint32(base,little),offset=d.getUint32(base+4,little);
+ return offset>=8 ? stringAt(d,base+offset,size) : '';
 }
 
 // Spotlight equipment records contain a types table, then (length,offset)
@@ -136,7 +147,7 @@ function authoredTiles(n:NativeNode, layerId:string):VwxPanel[] {
 }
 
 function makeLayer(name: string, id: string) {
- return {info:{name,id} as Layer, pointer:0, groups:new Set<number>(), roofGroups:new Map<number,string>(), screenGroups:new Map<number,NativeNode>(), nodes:new Map<number,NativeNode>(),
+ return {info:{name,id} as Layer, pointer:0, groups:new Set<number>(), roofGroups:new Map<number,string>(), screenGroups:new Map<number,NativeNode>(), positionGroups:new Map<number,PositionBranch>(), nodes:new Map<number,NativeNode>(),
   layerBounds:undefined as Bounds|undefined, context:[] as VwxObject[], seen:0, seed:73};
 }
 type LayerData=ReturnType<typeof makeLayer>;
@@ -178,9 +189,52 @@ function nativeContext(d: DataView, type: number, layer: LayerData, offset: numb
  }
 }
 
+// Hanging positions contain placed truss PIOs in one or more drawing groups.
+// VWX can also store a second editable/display copy with different object IDs.
+// Compare whole branches within their own position, preserving multiplicities
+// within a branch and preserving independent positions at the same coordinates.
+function positionedTrusses(layer:LayerData) {
+ const positions=new Map<NativeNode,Map<number,NativeNode[]>>();
+ const model=(n:NativeNode)=>n.equipment?.name||n.trussRecordName||n.trussItemName||'Santvara';
+ for(const node of layer.nodes.values()){
+  if(node.rigRecord!=='Truss' && node.equipment?.kind!=='Truss')continue;
+  const branch=layer.positionGroups.get(node.parent);
+  const owner=branch?.owner??layer.nodes.get(node.parent);
+  if(!owner || owner.rigPositionName===undefined || (owner.parent!==layer.pointer && !layer.groups.has(owner.parent)))continue;
+  const group=branch?.group??node.parent;
+  let groups=positions.get(owner);
+  if(!groups){groups=new Map();positions.set(owner,groups);}
+  let segments=groups.get(group);
+  if(!segments){segments=[];groups.set(group,segments);}
+  segments.push(node);
+ }
+ const resolved=new Set<string>(), objects:VwxObject[]=[];
+ for(const [owner,groups] of positions){
+  const signatures=new Set<string>();
+  for(const nodes of groups.values()){
+   const signature=JSON.stringify(nodes.map(n=>JSON.stringify([model(n),n.matrix,n.bounds])).sort());
+   if(signatures.has(signature))continue;
+   signatures.add(signature);
+   for(const n of nodes){
+    const position=apply(owner.matrix,apply(n.matrix,[0,0,0])).map(round) as VwxVec3;
+    const box=n.bounds && corners(n.bounds,n.matrix,owner.matrix);
+    if(!position.every(sane) || box?.some(p=>!p.every(sane)))continue;
+    objects.push({id:n.id,layerId:layer.info.id,kind:'truss',name:model(n),position,
+     classId:owner.classId??n.classId,sourceClassId:owner.classId && owner.classId!==n.classId?n.classId:undefined,
+     rigPositionId:owner.id,...(owner.rigPositionName?{rigPositionName:owner.rigPositionName}:{}),
+     ...(box?{corners:box}:{})});
+    resolved.add(owner.id);
+   }
+  }
+ }
+ return {objects,resolved};
+}
+
 function finishLayer(layer: LayerData, scene: VwxScene) {
  const direct=(n:NativeNode)=>n.parent===layer.pointer||layer.groups.has(n.parent);
  const layerId=layer.info.id, before=scene.objects.length;
+ const positioned=positionedTrusses(layer);
+ for(const truss of positioned.objects)scene.objects.push(truss);
  for(const n of layer.nodes.values()){
   const e=n.equipment, owner=layer.nodes.get(n.parent);
   const rigKind=n.rigRecord??e?.kind;
@@ -212,14 +266,17 @@ function finishLayer(layer: LayerData, scene: VwxScene) {
   const item=contextObject(layer,layerId+'-bounds','Sluoksnio gabaritai',corners(layer.layerBounds,identity));
   if(item)layer.context.push(item);
  }
- if(layer.context.length)scene.contextSimplified=true;
- scene.objects.push(...layer.context);
+ // Filter after sampling, so unrelated context vertices used in saved measurements keep their IDs.
+ const context=layer.context.filter(o=>!positioned.resolved.has(o.id));
+ if(context.length)scene.contextSimplified=true;
+ scene.objects.push(...context);
  scene.layers.push(layer.info);
 }
 
 function sceneBuilder(fileName: string,options:VwxReadOptions) {
  const scene: VwxScene={fileName,layers:[],panels:[],objects:[]};
  const classes=createVwxClassIndex();
+ const readPositions=options.readPositionTrusses!==false && options.readRigRecords!==false;
  const roofGroups=new Map<string,ReturnType<typeof makeRoofGroup>>();
  const roofClasses=new Map<number,boolean>();
  let mesh:{parent:number,points:VwxVec3[],group:ReturnType<typeof makeRoofGroup>}|undefined;
@@ -265,8 +322,9 @@ function sceneBuilder(fileName: string,options:VwxReadOptions) {
     layer.groups.add(parent);
     if(pending.roofGroupClass)layer.roofGroups.set(parent,pending.roofGroupClass);
    }
-   else if(pending.screenOwner)layer.screenGroups.set(parent,pending.screenOwner);
    else if(pending.node)layer.nodes.set(parent,pending.node);
+   if(pending.screenOwner)layer.screenGroups.set(parent,pending.screenOwner);
+   if(pending.positionBranch)layer.positionGroups.set(parent,pending.positionBranch);
   }
   pending=undefined;
   const direct=parent===layer.pointer||layer.groups.has(parent);
@@ -301,6 +359,14 @@ function sceneBuilder(fileName: string,options:VwxReadOptions) {
    else {
     const owner=layer.screenGroups.get(parent)??layer.nodes.get(parent);
     if(owner?.screen)pending={parent,screenOwner:owner};
+    if(readPositions){
+     // The position record can appear after its children. Follow only ordinary
+     // groups below a placed PIO; its identity is checked once the layer ends.
+     const placed=layer.nodes.get(parent);
+     const branch=layer.positionGroups.get(parent)??(placed && (placed.parent===layer.pointer||layer.groups.has(placed.parent))
+      ? {owner:placed,group:offset}:undefined);
+     if(branch)pending={...pending,parent,positionBranch:branch};
+    }
    }
    return;
   }
@@ -314,7 +380,7 @@ function sceneBuilder(fileName: string,options:VwxReadOptions) {
    }
    return;
   }
-  if(type===86 && (direct || layer.nodes.has(parent))) {
+  if(type===86 && (direct || layer.nodes.has(parent) || layer.positionGroups.has(parent))) {
    const matrix=matrixAt(d,240);
    if(matrix)pending={parent,node:{id:objectId(d,offset),parent,matrix,bounds:bounds(d),classId:vwxClassId(d)}};
   } else if(type===48 && layer.nodes.has(parent)) {
@@ -325,7 +391,12 @@ function sceneBuilder(fileName: string,options:VwxReadOptions) {
      n.rigRecord='Hoist';
      if(recordName==='BrxHoist')n.hoistName=nativeHoistName(d);
     }
-    else if(recordName==='TrussItem' && !n.rigRecord)n.rigRecord='Truss';
+    else if(recordName==='TrussItem' && !n.rigRecord){
+     n.rigRecord='Truss';
+     if(readPositions)n.trussItemName=firstRecordString(d);
+    }
+    if(readPositions && recordName==='Light Position Obj')n.rigPositionName=firstRecordString(d);
+    if(readPositions && recordName==='Truss Record')n.trussRecordName=firstRecordString(d);
    }
    const e=equipment(d);
    if(e && (!n.equipment || (!n.equipment.tag && e.tag)))n.equipment=e;

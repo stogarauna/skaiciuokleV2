@@ -20,6 +20,8 @@ export interface VwxObject {
  layerId: string;
  classId?: string;
  sourceClassId?: string;
+ rigPositionId?: string;
+ rigPositionName?: string;
  kind: 'hoist' | 'truss' | 'context';
  name: string;
  position: VwxVec3;
@@ -89,7 +91,11 @@ export function validVwxScene(value: unknown): value is VwxScene {
   }))return false;
  }
  return value.panels.every(p => placed(p) && named(p.wallId) && named(p.model) && (p.provenance === undefined || p.provenance === 'screen-grid') && corners(p.front, 4) && corners(p.back, 4))
-  && value.objects.every(o => placed(o) && ['hoist', 'truss', 'context'].includes(String(o.kind)) && named(o.name)
+  && value.objects.every(o => placed(o) && (o.rigPositionId===undefined || named(o.rigPositionId)) && (o.rigPositionName===undefined || named(o.rigPositionName)) && ['hoist', 'truss', 'context'].includes(String(o.kind)) && named(o.name)
    && point(o.position) && (o.corners === undefined || corners(o.corners, 8))
    && (o.vertices === undefined || (Array.isArray(o.vertices) && o.vertices.length >= 2 && o.vertices.length <= 64 && o.vertices.every(point))));
+}
+
+export function vwxObjectLabel(object:VwxObject):string {
+ return object.rigPositionName ? `${object.rigPositionName} · ${object.name}` : object.name;
 }

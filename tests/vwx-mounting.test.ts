@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {makeScreen} from '../src/lib/project.ts';
 import {catalogWeights,defaultMounting,mountingSummary} from '../src/lib/mounting.ts';
 import {emptyDrawings} from '../src/lib/drawing-project.ts';
-import {mountingDrawingReader,mountingOverviewObjects,vwxMounting} from '../src/lib/vwx-mounting.ts';
+import {mountingDrawingReader,mountingOverviewObjects,trussParts,vwxMounting} from '../src/lib/vwx-mounting.ts';
 import {projectHangingWeight,projectTrusses,riggingRows,trussStockRows} from '../src/lib/rigging-summary.ts';
 import type {VwxScene,VwxObject,VwxVec3} from '../src/lib/vwx-types.ts';
 
@@ -88,6 +88,29 @@ test('F45 reports and weighs individual stock lengths for VWX symbols with extra
  assert.equal(resolve(unknown,2.008).metres,2);
  assert.equal(resolve({...unknown,name:'F45-050',corners:undefined}).metres,0.5);
  assert.equal(resolve({...unknown,name:'F45 3 m'}).metres,null);
+});
+test('M1 straight truss models use nominal lengths even with connector geometry; boxes have no nominal length',async()=>{
+ const models=[
+  ['F31-100',1],['F34-050',.5],['Global Truss F44-200 Straight',2],
+  ['Global Truss F45-100-B Straight [de]',1],['Prolyte B100RV-300 Straight',3],['F34Box',undefined],
+  ['F45-200-B Corner',undefined]
+ ] as const;
+ const objects=models.map(([name],i)=>({...segment(String(i),0,name),corners:undefined}));
+ assert.deepEqual(trussParts({...scene,objects}).map(p=>p.nominal),models.map(([,length])=>length));
+ const corner=segment('corner',0,'Global Truss F34Box Corner');
+ assert.equal(trussParts({...scene,objects:[corner]})[0].m,undefined);
+
+ const run=['F45-200-B','F45-200-B','F45-100-B','F45-200-B','F45-200-B'].map((name,i)=>{
+  const part=segment(String(i),i*2000,name);
+  for(const corner of part.corners!)if(corner[0]>part.position[0])corner[0]=part.position[0]+(i===2?1024:2024);
+  return part;
+ });
+ const mounting={...defaultMounting(),vwxTrusses:{rig:run.map(o=>o.id)}};
+ const wall={...screen,mounting};
+ const result=await projectTrusses({screens:[wall],drawings:{...emptyDrawings(),vwxModels:[model]}},
+  mountingDrawingReader(async()=>({...scene,objects:run})));
+ assert.equal(result.get(wall.id)?.metres,9);
+ assert.deepEqual(result.get(wall.id)?.segments?.map(p=>p.metres),[2,2,1,2,2]);
 });
 test('resolve a saved screen in its own drawing when a different drawing is active',async()=>{
  const other={hash:'other',name:'other.vwx'};

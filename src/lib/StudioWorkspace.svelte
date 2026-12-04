@@ -23,7 +23,7 @@
  import RoutingOverview from '$lib/RoutingOverview.svelte';
  import Signal from '$lib/Signal.svelte';
  import PlanImport from '$lib/PlanImport.svelte';
- import {drawingLayoutReference,drawingSources,type DrawingProject} from '$lib/drawing-project';
+ import {drawingLayoutReference,drawingSources,remapVwxMounting,type DrawingProject} from '$lib/drawing-project';
  import {decodeDrawingImage,readDrawingImage,readVwxScene,openProjectFile,projectPackage,retireDrawingImages,startDrawingCacheSession} from '$lib/drawing-files';
  import {mountingDrawingReader} from '$lib/vwx-mounting';
  import {frontDrawingHeight,layoutFromDrawing} from '$lib/drawing-layout';
@@ -126,9 +126,10 @@
   if(!('bridle' in changes))checkpoint();
   project={...project,...changes};
  }
- function saveDrawings(drawings:DrawingProject){
+ function saveDrawings(drawings:DrawingProject,replacedModels?:ReadonlyMap<string,string>){
   checkpoint();
-  project={...project,drawings};
+  const screens=replacedModels?.size?project.screens.map(s=>remapVwxMounting(s,replacedModels)):project.screens;
+  project={...project,drawings,screens};
  }
  type LayoutReference=NonNullable<ReturnType<typeof drawingLayoutReference>>;
  function arrangedScreens(screens:Screen[],ref:LayoutReference,image:HTMLImageElement,drawings:DrawingProject){

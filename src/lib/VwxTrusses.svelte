@@ -4,7 +4,7 @@
  import MountingFront from './MountingFront.svelte';
  import type {Screen} from './project';
  import type {VwxDrawing} from './drawing-project';
- import type {VwxScene} from './vwx-types';
+ import {vwxObjectLabel,type VwxScene} from './vwx-types';
  import type {Mounting} from './mounting';
  import {f45SegmentLengths,type VwxMounting} from './vwx-mounting';
  export let screen:Screen;
@@ -49,7 +49,7 @@
    {#if manual}<button type="button" class="secondary" on:click={()=>select()}>Grįžti prie automatinio parinkimo</button>{/if}
    <div class="parts">{#each parts as {o,m,nominal,entered},i (o.id)}
     <label><input type="checkbox" checked={selected.includes(o.id)} on:change={()=>select(selected.includes(o.id)?selected.filter(x=>x!==o.id):[...selected,o.id])}/>
-     {i+1}. {o.name} · {m===undefined?'Ilgis nenustatytas':fmt.format(m)+' m ('+(nominal?'pagal pavadinimą':entered!==undefined?'įvesta ranka':mounting.truss==='trussF45'?'pagal F45 katalogą':'pagal gabaritą')+')'} · {scene.layers.find(l=>l.id===o.layerId)?.name}
+     {i+1}. {vwxObjectLabel(o)} · {m===undefined?'Ilgis nenustatytas':fmt.format(m)+' m ('+(nominal?'pagal pavadinimą':entered!==undefined?'įvesta ranka':mounting.truss==='trussF45'?'pagal F45 katalogą':'pagal gabaritą')+')'} · {scene.layers.find(l=>l.id===o.layerId)?.name}
      · X {fmt.format(o.position[0]/1000)} / Y {fmt.format(o.position[1]/1000)} m</label>
     {#if selected.includes(o.id)&&nominal===undefined}
      {#if mounting.truss==='trussF45'}

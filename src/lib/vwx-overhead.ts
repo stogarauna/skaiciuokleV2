@@ -1,5 +1,5 @@
 import type {Screen} from './project.ts';
-import type {VwxScene,VwxObject} from './vwx-types.ts';
+import type {VwxScene,VwxObject,VwxPanel} from './vwx-types.ts';
 import type {VwxViewSettings} from './vwx-view.ts';
 
 function beam(o:VwxObject){
@@ -11,6 +11,39 @@ function beam(o:VwxObject){
  const mid=c[0].map((_,k)=>c.reduce((s,p)=>s+p[k],0)/8);
  return {dx,dy,len,mid};
 }
+
+type ColumnMatch={id:string;position:string;start:number;end:number;distance:number};
+
+function matchColumn(panel:VwxPanel,segments:{o:VwxObject;b:NonNullable<ReturnType<typeof beam>>}[],included:Set<string>){
+ const [a,end]=panel.front;
+ const x=end[0]-a[0],y=end[1]-a[1],width=Math.hypot(x,y);
+ if(!width)return;
+ const top=Math.max(...panel.front.map(v=>v[2]));
+ const matches:ColumnMatch[]=[];
+ for(const {b,o} of segments){
+  if(Math.abs(x*b.dx+y*b.dy)<.98*width*b.len)continue;
+  const rise=b.mid[2]-top;
+  const mx=b.mid[0]-a[0],my=b.mid[1]-a[1];
+  const lateral=Math.abs(mx*y-my*x)/width,along=(mx*x+my*y)/width;
+  if(rise< -100||rise>1800||lateral>550||along+b.len/2<=25||along-b.len/2>=width-25)continue;
+  if(!o.rigPositionId){included.add(o.id);continue;}
+  matches.push({id:o.id,position:o.rigPositionId,start:Math.max(0,along-b.len/2),
+   end:Math.min(width,along+b.len/2),distance:Math.hypot(rise,lateral)});
+ }
+ // Compare only portions of the column under two distinct authored positions.
+ // Two positions can each support a different stretch of the very same panel.
+ for(const match of matches){
+  const closer=matches.filter(other=>other.position!==match.position && other.distance+1<match.distance
+   && other.end>match.start && other.start<match.end).sort((a,b)=>a.start-b.start);
+  let coveredTo=match.start;
+  for(const other of closer){
+   if(other.start>coveredTo+25)break;
+   coveredTo=Math.max(coveredTo,other.end);
+  }
+  if(!closer.length||match.end-coveredTo>25)included.add(match.id);
+ }
+}
+
 export function overhead(scene:VwxScene,screen:Screen,settings?:VwxViewSettings, selection?:string[]){
  const source=screen.vwxSource;
  const walls=new Set(source?.wallIds);
@@ -23,38 +56,25 @@ export function overhead(scene:VwxScene,screen:Screen,settings?:VwxViewSettings,
   if(!prior||Math.max(...panel.front.map(p=>p[2]))>Math.max(...prior.front.map(p=>p[2])))columns.set(key,panel);
  }
  const tops=[...columns.values()];
- const ids:string[]=[];
  const first=panels[0];
  const dx=first?first.front[1][0]-first.front[0][0]:1,dy=first?first.front[1][1]-first.front[0][1]:0;
  const norm=Math.hypot(dx,dy)||1;
  const along=(x:number,y:number)=>(x*dx+y*dy)/norm;
- for(const o of scene.objects){
-  if(o.kind!=='truss')continue;
-  const b=beam(o);
-  if(!b)continue;
-  if(tops.some(p=>{
-   const [a,end]=p.front;
-   const x=end[0]-a[0],y=end[1]-a[1],w=Math.hypot(x,y);
-   if(!w||Math.abs(x*b.dx+y*b.dy)<.98*w*b.len)return false;
-   const rise=b.mid[2]-Math.max(...p.front.map(v=>v[2]));
-   if(rise< -100||rise>1800)return false;
-   const mx=b.mid[0]-a[0],my=b.mid[1]-a[1],s=(mx*x+my*y)/w;
-   return Math.abs(mx*y-my*x)/w<=550 && s+b.len/2>25 && s-b.len/2<w-25;
-  }))ids.push(o.id);
- }
- // Follow the straight truss beyond the wall footprint, matching actual end faces.
  const segments=scene.objects.filter(o=>o.kind==='truss').flatMap(o=>{
   const b=beam(o);
   if(!b)return [];
   const ends=[-1,1].map(sign=>[b.mid[0]+sign*b.dx/2,b.mid[1]+sign*b.dy/2,b.mid[2]]);
   return [{o,b,ends}];
  });
- const included=new Set(ids);
+ const included=new Set<string>();
+ for(const panel of tops)matchColumn(panel,segments,included);
  const pending=segments.filter(s=>included.has(s.o.id));
+ const ids=pending.map(s=>s.o.id);
+ // Follow only the same placed truss run beyond the screen's footprint.
  for(let i=0;i<pending.length;i++){
   const a=pending[i];
   for(const s of segments){
-   if(included.has(s.o.id)||a.o.layerId!==s.o.layerId)continue;
+   if(included.has(s.o.id)||a.o.layerId!==s.o.layerId||a.o.rigPositionId!==s.o.rigPositionId)continue;
    if(Math.abs(a.b.dx*s.b.dx+a.b.dy*s.b.dy)<.998*a.b.len*s.b.len)continue;
    if(!a.ends.some(p=>s.ends.some(q=>Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2])<=30)))continue;
    included.add(s.o.id);ids.push(s.o.id);pending.push(s);

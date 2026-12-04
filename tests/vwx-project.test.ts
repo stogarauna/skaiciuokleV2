@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createHash} from 'node:crypto';
-import {emptyDrawings,drawingSources,validDrawings} from '../src/lib/drawing-project.ts';
+import {emptyDrawings,drawingSources,remapVwxMounting,upgradeVwxDrawing,validDrawings} from '../src/lib/drawing-project.ts';
 import {openProjectFile,previousVwxDrawing,upgradesLegacyVwx} from '../src/lib/drawing-files.ts';
 import {validVwxScene,type VwxScene,type VwxVec3} from '../src/lib/vwx-types.ts';
-import {parseProject} from '../src/lib/project.ts';
+import {makeScreen,parseProject} from '../src/lib/project.ts';
+import {defaultMounting} from '../src/lib/mounting.ts';
 import {defaultVwxView} from '../src/lib/vwx-view.ts';
 
 const scene={fileName:'Modelis.vwx',layers:[{id:'roof',name:'Stogas'}],panels:[],objects:[
@@ -158,4 +159,39 @@ test('adding roof geometry to a measured drawing upgrades it in place without an
  assert.equal(scans,1);
  const otherRoof=ref({...current,roofGeometry:[]});
  assert.equal(await previousVwxDrawing([otherRoof],source,current,fallback),undefined);
+});
+
+test('position truss upgrades match the exact previous extraction both with and without roof geometry',async()=>{
+ const previous:VwxScene={fileName:'M1.vwx',layers:[{id:'video',name:'Video'}],classes:[],panels:[],
+  objects:[{id:'old',layerId:'video',kind:'truss',name:'F34-200',position:[100,0,0]}],roofGeometry:[]};
+ const current:VwxScene={...previous,objects:[...previous.objects,{...previous.objects[0],id:'nested',position:[200,0,0]}]};
+ const file=(scene:VwxScene)=>({hash:createHash('sha256').update(JSON.stringify(scene)).digest('hex'),name:scene.fileName});
+ const {roofGeometry,...noRoof}=previous;
+ const changed:VwxScene={...previous,objects:[{...previous.objects[0],position:[0,100,0]}]};
+ for(const old of [previous,noRoof]){
+  const same=file(old),other=file(changed);
+  assert.equal(await previousVwxDrawing([other,same],file(current),current,async()=>previous),same);
+  assert.equal(await previousVwxDrawing([other],file(current),current,async()=>previous),undefined);
+ }
+});
+
+test('a matched model upgrade preserves manual and empty segment selections, overrides and unrelated files',()=>{
+ const screen=makeScreen({name:'P4',widthM:.5,heightM:.5,resX:104,resY:104,power:150,weightKg:8});
+ const replacements=new Map([['old','new'],['empty','updatedEmpty']]);
+ assert.equal(remapVwxMounting(screen,replacements),screen);
+ const mounting={...defaultMounting(),vwxTrusses:{old:['segment'],empty:[],another:['keep']},
+  vwxSegmentMetres:{old:{segment:1.5},another:{keep:1}}};
+ const updated=remapVwxMounting({...screen,mounting},replacements);
+ assert.deepEqual(updated.mounting?.vwxTrusses,{new:['segment'],updatedEmpty:[],another:['keep']});
+ assert.deepEqual(updated.mounting?.vwxSegmentMetres,{new:{segment:1.5},another:{keep:1}});
+ assert.deepEqual(mounting.vwxTrusses.old,['segment']);
+ assert.equal(remapVwxMounting(updated,replacements),updated);
+});
+
+test('explicitly hidden positions become individually hidden segments on upgrade',()=>{
+ const settings={...defaultVwxView(),hiddenObjects:['position','hoist']};
+ const old={hash:'old',name:'M1.vwx',settings},source={hash:'new',name:'M1.vwx'};
+ const parts=[{id:'one',rigPositionId:'position'},{id:'two',rigPositionId:'position'},{id:'three',rigPositionId:'other'}];
+ assert.deepEqual(upgradeVwxDrawing(old,source,parts),{...source,settings:{...settings,hiddenObjects:['one','two','hoist']}});
+ assert.deepEqual(settings.hiddenObjects,['position','hoist']);
 });

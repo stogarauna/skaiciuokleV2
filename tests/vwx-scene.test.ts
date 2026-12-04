@@ -147,8 +147,8 @@ test('placed wall panels use their native panel resource record without counting
  assert.deepEqual(old.layers.map(l=>l.name),['Resource preview','Video']);
 });
 
-test('reads placed native hoist and truss records, preserving equipment tags and legacy decode',async()=>{
- const formats=['BrxHoist','TrussItem'].map(s=>Buffer.from(s,'utf16le'));
+function resourceDirectory(names:string[]){
+ const formats=names.map(s=>Buffer.from(s,'utf16le'));
  const directory=record(55,92+formats.reduce((total,s)=>total+8+s.length,0));
  directory.writeUInt32LE(formats.length,88);
  let offset=92;
@@ -156,6 +156,11 @@ test('reads placed native hoist and truss records, preserving equipment tags and
   directory.writeUInt32LE(i+1,offset);directory.writeUInt32LE(s.length,offset+4);
   s.copy(directory,offset+8); offset+=s.length+8;
  }
+ return directory;
+}
+
+test('reads placed native hoist and truss records, preserving equipment tags and legacy decode',async()=>{
+ const directory=resourceDirectory(['BrxHoist','TrussItem']);
  const native=(parent:number,index:number)=>{
   const r=record(48,96,parent);r.writeUInt32LE(index,80);return r;
  };
@@ -178,6 +183,47 @@ test('reads placed native hoist and truss records, preserving equipment tags and
  assert.equal(scene.objects[2].name,'W3');
  const old=await sceneFromVwxBlocks('rig.vwx',split(data),{readRigRecords:false});
  assert.deepEqual(old.objects.filter(o=>o.kind==='hoist').map(o=>o.name),['W3']);
+});
+
+test('hanging positions import their trusses once in world coordinates and ignore unrelated object graphics',async()=>{
+ const directory=resourceDirectory(['Light Position Obj','TrussItem','Truss Record','EntEquipUniversal','Fixture','Pozicijos','Segmentai']);
+ function namedRecord(parent:number,format:number,fieldCount:number,textOffset:number,name:string){
+  const text=Buffer.from(name,'utf16le'),base=86+fieldCount;
+  const r=record(48,base+textOffset+text.length,parent);
+  r.writeUInt32LE(format,80);r.writeUInt16LE(fieldCount,84);
+  r.writeUInt32LE(text.length,base);r.writeUInt32LE(textOffset,base+4);text.copy(r,base+textOffset);
+  return r;
+ }
+ function geometry(owner:number,groupId:number,copy:boolean){
+  const group=record(11,204,owner);
+  group.writeUInt8(copy?0x41:0x48,31);
+  const forward=placed(groupId,500,80,0),backward=placed(groupId,500,80,0);
+  forward.writeUInt32LE(7,32);backward.writeUInt32LE(7,32);
+  backward.writeDoubleLE(-1,240);backward.writeDoubleLE(-1,272);
+  const equip=equipment(groupId+1,'F34-200','Truss');equip.writeUInt32LE(4,80);
+  return [group,record(44,118,groupId),
+   forward,namedRecord(groupId+1,2,81,628,'F43-200'),equip,
+   backward,namedRecord(groupId+2,2,81,628,''),namedRecord(groupId+2,3,0,116,'F44-100')];
+ }
+ const assembly=placed(100,1000,2000,3000);assembly.writeUInt32LE(6,32);
+ const classRecords=[6,7].map(index=>{const cls=record(94,186);cls.writeUInt32LE(index,26);return cls;});
+ [0,1,0,-1,0,0,0,0,1].forEach((n,i)=>assembly.writeDoubleLE(n,240+i*8));
+ const source=Buffer.concat([directory,...classRecords,layer('Gamyba',true),record(44,118,100),
+  assembly,namedRecord(101,1,27,168,'Šoninis ekranas'),
+  ...geometry(101,200,false),...geometry(101,300,true),
+  placed(100,8000,0,0),namedRecord(102,5,27,168,'Kita įranga'),...geometry(102,400,false)]);
+ const scene=await sceneFromVwxBlocks('Nested.vwx',split(source));
+ const parts=scene.objects.filter(o=>o.kind==='truss').sort((a,b)=>a.name.localeCompare(b.name));
+ assert.deepEqual(parts.map(o=>o.name),['F34-200','F44-100']);
+ assert.deepEqual(parts.map(o=>o.position),[[920,2500,3000],[920,2500,3000]]);
+ assert.deepEqual(parts.map(o=>o.corners?.[1]),[[920,3500,3000],[920,1500,3000]]);
+ for(const part of parts){
+  assert.equal(part.rigPositionId,assembly.subarray(56,72).toString('hex'));
+  assert.equal(part.rigPositionName,'Šoninis ekranas');
+  assert.equal(part.classId,'class-6');assert.equal(part.sourceClassId,'class-7');
+ }
+ const legacy=await sceneFromVwxBlocks('Nested.vwx',split(source),{readPositionTrusses:false});
+ assert.equal(legacy.objects.filter(o=>o.kind==='truss').length,0);
 });
 
 test('roof mesh uses native face indices across blocks and omits coplanar seams',async()=>{

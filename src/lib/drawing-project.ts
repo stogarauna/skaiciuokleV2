@@ -1,3 +1,5 @@
+import type {Screen} from './project.ts';
+import type {VwxObject} from './vwx-types.ts';
 import type {Candidate,Mark,ScreenRegion} from './plan-recognition.ts';
 
 import {validVwxViewSettings,type VwxViewSettings} from './vwx-view.ts';
@@ -5,6 +7,41 @@ import {validVwxViewSettings,type VwxViewSettings} from './vwx-view.ts';
 export type VwxDrawing = DrawingSource & {settings?:VwxViewSettings};
 export function drawingSources(drawings?:DrawingProject):DrawingSource[]{
  return [...(drawings?.files??[]),...(drawings?.vwxModels??[])];
+}
+
+export function upgradeVwxDrawing(previous:VwxDrawing,source:DrawingSource,positionParts:readonly Pick<VwxObject,'id'|'rigPositionId'>[]):VwxDrawing {
+ const result={...previous,...source};
+ const settings=previous.settings;
+ if(!settings?.hiddenObjects.length)return result;
+ const partsByPosition=new Map<string,string[]>();
+ for(const part of positionParts){
+  if(!part.rigPositionId)continue;
+  const ids=partsByPosition.get(part.rigPositionId);
+  if(ids)ids.push(part.id);
+  else partsByPosition.set(part.rigPositionId,[part.id]);
+ }
+ const hiddenObjects=settings.hiddenObjects.flatMap(id=>partsByPosition.get(id)??[id]);
+ return {...result,settings:{...settings,hiddenObjects:[...new Set(hiddenObjects)]}};
+}
+
+// A model hash identifies the extracted scene. Native segment IDs survive a parser upgrade.
+export function remapVwxMounting(screen:Screen,replacedModels:ReadonlyMap<string,string>):Screen {
+ const mounting=screen.mounting;
+ if(!mounting)return screen;
+ function rekey<T>(values:Record<string,T>|undefined){
+  if(!values)return values;
+  let next=values;
+  for(const [previous,current] of replacedModels){
+   if(previous===current||!Object.hasOwn(values,previous))continue;
+   if(next===values)next={...values};
+   if(!Object.hasOwn(next,current))next[current]=values[previous];
+   delete next[previous];
+  }
+  return next;
+ }
+ const vwxTrusses=rekey(mounting.vwxTrusses),vwxSegmentMetres=rekey(mounting.vwxSegmentMetres);
+ return vwxTrusses===mounting.vwxTrusses && vwxSegmentMetres===mounting.vwxSegmentMetres
+  ? screen : {...screen,mounting:{...mounting,vwxTrusses,vwxSegmentMetres}};
 }
 
 export type DrawingPoint={x:number;y:number};

@@ -216,20 +216,23 @@ export async function previousVwxDrawing(sources:VwxDrawing[],source:DrawingSour
  // The roof importer adds technical linework to an otherwise identical scene.
  // Hash the previous representation directly so replacing a large drawing
  // keeps its measured points without a second pass through the VWX file.
- if(scene.roofGeometry!==undefined){
+ async function withoutRoof(scene:VwxScene){
+  if(scene.roofGeometry===undefined)return;
   const {roofGeometry,...previousScene}=scene;
   const previousHash=await imageHash(vwxSceneBlob(previousScene));
-  const exact=candidates.find(item=>item.hash===previousHash);
-  if(exact)return exact;
+  return candidates.find(item=>item.hash===previousHash);
  }
+ const noRoof=await withoutRoof(scene);
+ if(noRoof)return noRoof;
  // Older projects kept the extracted geometry only. Reproduce its exact hash
  // from this upload so the user's existing model and filters can be updated.
  let readSucceeded=false;
  for(const readPrevious of previousReaders){
   try{
-   const previousHash=await imageHash(vwxSceneBlob(await readPrevious()));
+   const previous=await readPrevious();
+   const previousHash=await imageHash(vwxSceneBlob(previous));
    readSucceeded=true;
-   const exact=candidates.find(item=>item.hash===previousHash);
+   const exact=candidates.find(item=>item.hash===previousHash)??await withoutRoof(previous);
    if(exact)return exact;
   }catch(error){
    if(error instanceof Error&&error.name==='AbortError')throw error;
