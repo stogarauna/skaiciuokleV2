@@ -104,25 +104,46 @@ for (const shrinking of [false, true]) {
     }
     const screen = {...makeScreen(panel), cols: vertical ? widths.length : 24, rows: vertical ? 24 : widths.length, removed};
     const direction = vertical ? 'columns' : 'rows';
-    const edge = vertical ? (mirrored ? 'top' : 'bottom') : (mirrored ? 'left' : 'right');
-    const plan = powerPlan(screen, {direction, edge, limitW: 3600});
-    assert.equal(powerPlanIssue(plan), null);
-    assert.equal(plan.totalWatts, 19_950);
-    assert.equal(plan.ports.length, 6, `${direction} from ${edge}`);
-    assert.deepEqual(plan.ports[0].cells[0], position(23, 0));
-    assert.deepEqual(plan.ports.flatMap(port => port.cells.map(({c,r}) => `${c},${r}`)).sort(), active.sort());
-    for (const port of plan.ports) {
-     assert.equal(port.watts, port.cells.length * panel.power);
-     assert.ok(port.watts <= 3600);
-     for (let i = 1; i < port.cells.length; i++) {
-      const a = port.cells[i - 1], b = port.cells[i];
-      assert.equal(Math.abs(a.c - b.c) + Math.abs(a.r - b.r), 1, `non-adjacent cabinets in M${port.number}`);
+    for (const startAtLowIndex of [false, true]) {
+     const edge = vertical ? (startAtLowIndex ? 'top' : 'bottom') : (startAtLowIndex ? 'left' : 'right');
+     const plan = powerPlan(screen, {direction, edge, limitW: 3600});
+     assert.equal(powerPlanIssue(plan), null);
+     assert.equal(plan.totalWatts, 19_950);
+     assert.equal(plan.ports.length, Math.ceil(active.length / 24), `${direction} from ${edge}`);
+     assert.deepEqual(plan.ports[0].cells[0], position(startAtLowIndex !== mirrored ? 24 - widths[0] : 23, 0));
+     assert.deepEqual(plan.ports.flatMap(port => port.cells.map(({c,r}) => `${c},${r}`)).sort(), active.sort());
+     for (const port of plan.ports) {
+      assert.equal(port.watts, port.cells.length * panel.power);
+      assert.ok(port.watts <= 3600);
+      for (let i = 1; i < port.cells.length; i++) {
+       const a = port.cells[i - 1], b = port.cells[i];
+       assert.equal(Math.abs(a.c - b.c) + Math.abs(a.r - b.r), 1, `non-adjacent cabinets in M${port.number}`);
+      }
      }
     }
    }
   }
  });
 }
+
+test('a circuit can traverse four-cabinet steps from either side without jumping empty slots', () => {
+ const widths = [12, 8, 4];
+ const removed = widths.flatMap((width, r) => Array.from({length: 12 - width}, (_, c) => `${c},${r}`));
+ const screen = {...makeScreen(panel), cols: 12, rows: 3, removed};
+ for (const edge of ['left','right'] as const) {
+  const plan = powerPlan(screen, {...horizontalSettings, edge});
+  assert.equal(plan.ports.length, 1);
+  const [circuit] = plan.ports;
+  assert.equal(circuit.watts, 3600);
+  assert.deepEqual(circuit.cells[0], {c: edge === 'left' ? 0 : 11, r: 0});
+  const routed = circuit.cells.map(({c,r}) => `${c},${r}`);
+  assert.deepEqual(routed.sort(), plan.cells.map(({c,r}) => `${c},${r}`).sort());
+  for (let i = 1; i < circuit.cells.length; i++) {
+   const a = circuit.cells[i - 1], b = circuit.cells[i];
+   assert.equal(Math.abs(a.c - b.c) + Math.abs(a.r - b.r), 1);
+  }
+ }
+});
 
 test('unused capacity continues into the adjacent row even when two outlets are still needed', () => {
  for (const shortRow of [0, 1]) {
