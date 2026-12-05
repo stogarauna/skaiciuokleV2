@@ -5,7 +5,7 @@
  import Stageboxes from './Stageboxes.svelte';
  import {outletLimitW, outletsPerPhase, phaseLimitW, stageboxPowerSettings, type OutletAssignment, type StageboxPlan} from './stagebox';
  import type {Screen} from './project';
- import SignalCanvas from './SignalCanvas.svelte';
+ import PowerDrawing from './PowerDrawing.svelte';
  import {powerPlan, powerPlanIssue, validPowerLimit, type PowerSettings} from './power';
 
  export let drawingHeader: Snippet | undefined = undefined;
@@ -17,12 +17,13 @@
  let error = '';
  const format = new Intl.NumberFormat('lt-LT', {maximumFractionDigits: 2});
  $: settings = stageboxPowerSettings(screen);
- $: plan = powerPlan(screen, settings);
+ $: plan = distribution.screenPlans.find(item => item.screen.id === screen.id)?.plan ?? powerPlan(screen, settings);
+ $: manual = settings.routeMode === 'manual';
+ $: vertical = settings.direction === 'columns';
+ $: inputSide = manual && vertical && settings.edge !== 'bottom' ? 'top' : settings.edge;
  $: feeds = distribution.feeds.filter(feed => feed.screenId === screen.id);
  $: circuitsByPhase = groupCircuits(plan.ports, distribution.assignments.get(screen.id));
  $: issue = powerPlanIssue(plan);
- $: parts = [{number: 1, column: 0, row: 0,
-  width: screen.cols * screen.panel.resX, height: screen.rows * screen.panel.resY, screen, plan}];
  $: focusedCircuit = plan.ports.some(port => port.number === focused) ? focused : null;
 
  const phaseTints = {L1: '#facc6b', L2: '#5eead4', L3: '#c4b5fd'};
@@ -71,6 +72,10 @@
   <span>{screen.panel.name}{#if screen.mixed} + {screen.mixed.large.name}{:else} · {plan.panelWatts === null ? 'Galia nenurodyta' : `${format.format(plan.panelWatts)} W / panelė`}{/if}</span>
  </div>
 
+ <div class="segmented routing-mode" role="group" aria-label="Maitinimo maršruto braižymas">
+  <button type="button" class:chosen={!manual} aria-pressed={!manual} on:click={() => manual && update({routeMode: undefined})}>Automatiškai</button>
+  <button type="button" class:chosen={manual} aria-pressed={manual} on:click={() => !manual && update({routeMode: 'manual'})}>Ranka</button>
+ </div>
  <div class="power-controls">
   <label class="field">
    Vienos grandinės riba, W
@@ -86,34 +91,34 @@
   </label>
   <label class="field">
    Jungimo pradžios pusė
-   <select value={settings.edge} on:change={event => update({edge: event.currentTarget.value as PowerSettings['edge']})}>
-     <option value="left">Kairėje</option>
-     <option value="right">Dešinėje</option>
-    {#if settings.direction === 'columns'}
+   <select value={inputSide} on:change={event => update({edge: event.currentTarget.value as PowerSettings['edge']})}>
+    {#if !vertical || !manual}
+     <option value="left">{vertical ? 'Viršuje · numeruoti iš kairės' : 'Kairėje'}</option>
+     <option value="right">{vertical ? 'Viršuje · numeruoti iš dešinės' : 'Dešinėje'}</option>
+    {/if}
+    {#if vertical}
      <option value="top">Viršuje</option>
      <option value="bottom">Apačioje</option>
     {/if}
    </select>
   </label>
  </div>
- <p class="power-note">Apkrova pagal panelių katalogo galią ir įvestą W ribą.</p>
+ <p class="power-note">{settings.direction === 'rows'
+  ? `Kiekvienos grandinės įvadas turi būti atskiros eilės ${settings.edge === 'right' ? 'dešiniajame' : 'kairiajame'} krašte.`
+  : `Kiekvienos grandinės įvadas turi būti atskiro stulpelio ${settings.edge === 'bottom' ? 'apačioje' : 'viršuje'}.`}</p>
  {#if error}<p class="power-issue" role="alert">{error}</p>{/if}
 
  <dl class="power-metrics" aria-live="polite">
-  <div><dt>Grandinės</dt><dd>{issue ? '—' : plan.ports.length}</dd></div>
+  <div><dt>Grandinės</dt><dd>{issue && !manual ? '—' : plan.ports.length}</dd></div>
   <div><dt>Bendra galia</dt><dd>{plan.totalWatts === null ? '—' : format.format(plan.totalWatts)} <small>W</small></dd></div>
   {#if screen.mixed}<div><dt>Fizinės panelės</dt><dd>{plan.cells.length}</dd></div>{:else}<div><dt>Panelių limitas grandinei</dt><dd>{plan.panelWatts === null ? '—' : format.format(plan.panelsPerCircuit)}</dd></div>{/if}
  </dl>
  {#if issue}<p class="power-issue" role="status">{issue}</p>{/if}
- {#if plan.splitLines}
-  <p class="power-note">{settings.direction === 'rows' ? 'Ilgoms eilėms' : 'Ilgiems stulpeliams'} maitinti naudojamos kelios grandinės.</p>
- {/if}
-
- <Stageboxes {distribution} screenId={screen.id} />
-
- <SignalCanvas {drawingHeader} {screen} {parts} activePart={1} focusedPort={focusedCircuit}
-  {colors} circuitPrefix="M" drawingLabel="Maitinimo grandinių maršrutai"
-  onselect={() => {}} onlayout={() => {}} />
+ {#if !manual}<Stageboxes {distribution} screenId={screen.id} />{/if}
+ {#key `${manual}/${settings.direction}/${settings.edge}/${settings.limitW}`}
+  <PowerDrawing {drawingHeader} {screen} {plan} {settings} bind:focused {onchange} />
+ {/key}
+ {#if manual}<Stageboxes {distribution} screenId={screen.id} />{/if}
 
  {#if feeds.length}
   <section class="circuit-list" aria-label="Maitinimo grandinės pagal įvadą ir fazę">
@@ -159,6 +164,7 @@
  .power-heading h2{margin:0;font-size:17px;overflow-wrap:anywhere}
  .power-heading span,.power-note{color:#a3b4c7;font-size:12px}
  .power-note{margin:0}
+ .routing-mode{justify-self:start}
  .power-controls,.power-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
  .power-controls .field{font-size:12px;margin:0}
  .power-metrics{margin:0;padding:13px;border:1px solid var(--line);border-radius:8px;background:#1b2530}

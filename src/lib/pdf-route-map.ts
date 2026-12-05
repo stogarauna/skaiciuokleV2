@@ -45,7 +45,7 @@ export function drawRouteMap(doc: jsPDF, screen: Screen, plan: RouteMap, drawing
  }
 
  const assigned = new Set(plan.ports.flatMap(port => port.cells.map(({c,r}) => `${c},${r}`)));
- drawCells(plan.cells.filter(({c,r}) => !assigned.has(`${c},${r}`)), [68, 130, 133]);
+ drawCells(plan.cells.filter(({c,r}) => !assigned.has(`${c},${r}`)), circuitPrefix === 'M' ? [133, 141, 150] : [68, 130, 133]);
  for (const port of plan.ports) drawCells(port.cells, portColor(port.number));
  for (const port of plan.ports) {
   const color = portColor(port.number);

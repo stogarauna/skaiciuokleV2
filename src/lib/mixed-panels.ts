@@ -1,5 +1,6 @@
 import type {Panel,Screen} from './project.ts';
-import type {SignalSettings} from './signal.ts';
+import type {Cell,SignalSettings} from './signal.ts';
+import {powerEntryTracks, powerNeighbors} from './power-edges.ts';
 
 export type PanelPair={small:Panel;large:Panel};
 export type MixedPanels={large:Panel;anchors:string[]};
@@ -101,10 +102,58 @@ export function enableMixed(screen:Screen,pair:PanelPair):Screen{
   base.removed=screen.removed.flatMap(id=>{const [c,r]=id.split(',').map(Number);return [key(c*2,r),key(c*2+1,r)];});
   base.mixed!.anchors=cabinetPositions(screen).map(({c,r})=>key(c*2,r));
   if(screen.signal)base.signal=doubleSignal(screen.signal);
+  if(screen.powerRouting?.manualRoutes?.length){
+   const manualRoutes=screen.powerRouting.manualRoutes.map(route=>{
+    const doubled:Cell[]=[];
+    for(const {c,r} of route){if(c*2>=100)break;doubled.push({c:c*2,r});}
+    return doubled;
+   }).filter(route=>route.length);
+   base.powerRouting={...screen.powerRouting,manualRoutes};
+  }
   return base;
  }
  // Keep existing manual circuits physically intact when switching an old small-panel screen.
- return Object.values(screen.signal?.manualRoutes??{}).some(routes=>routes.length)?base:autoPlaceMixed(base);
+ const hasRoutes=screen.powerRouting?.manualRoutes?.length||Object.values(screen.signal?.manualRoutes??{}).some(routes=>routes.length);
+ return hasRoutes?base:autoPlaceMixed(base);
+}
+
+// Preserve each circuit's direction when a wide housing becomes two small ones.
+function remapPowerCabinets(previous:Screen,next:Screen,routes:Cell[][]):Cell[][]{
+ const oldWide=new Set(previous.mixed?.anchors);
+ const cabinets=cabinetPositions(next);
+ const bySlot=new Map<string,Cell>();
+ for(const cell of cabinets){
+  for(let x=cell.c;x<cell.c+cell.span;x++)bySlot.set(key(x,cell.r),cell);
+ }
+ const entries=powerEntryTracks(cabinets,next.powerRouting!);
+ const neighbors=powerNeighbors(cabinets,true);
+ const owner=new Map<Cell,number>();
+ return routes.map((route,index)=>{
+  const groups=route.map(({c,r})=>{
+   const first=bySlot.get(key(c,r))??{c,r};
+   const second=oldWide.has(key(c,r))&&bySlot.get(key(c+1,r));
+   return second&&second!==first?[first,second]:[first];
+  });
+  const edited:Cell[]=[];
+  for(const [i,group] of groups.entries()){
+   if(group.length===2){
+    const tail=edited.at(-1),following=groups[i+1]??[];
+    const score=(start:Cell,end:Cell)=>
+     2*Number(tail?!!neighbors.get(tail)?.includes(start):entries.has(start))
+     +Number(following.some(cell=>neighbors.get(end)?.includes(cell)));
+    if(score(group[1],group[0])>score(group[0],group[1]))group.reverse();
+   }
+   for(const cell of group){
+    const other=owner.get(cell);
+    if(other!==undefined){
+     if(other!==index)throw Error('Šios panelės priskirtos skirtingoms maitinimo grandinėms.');
+     continue;
+    }
+    owner.set(cell,index);edited.push(cell);
+   }
+  }
+  return edited.map(({c,r})=>({c,r}));
+ });
 }
 
 // Translate saved port paths when a physical housing is split or merged. An existing
@@ -112,6 +161,9 @@ export function enableMixed(screen:Screen,pair:PanelPair):Screen{
 function changeAnchors(screen:Screen,anchors:string[]):Screen{
  if(!screen.mixed)return screen;
  const next:Screen={...screen,mixed:{...screen.mixed,anchors}};
+ if(screen.powerRouting?.manualRoutes?.length){
+  next.powerRouting={...screen.powerRouting,manualRoutes:remapPowerCabinets(screen,next,screen.powerRouting.manualRoutes)};
+ }
  const routes=screen.signal?.manualRoutes;
  if(!routes||!Object.keys(routes).length)return next;
  const oldWide=new Set(screen.mixed.anchors),newWide=new Set(anchors);

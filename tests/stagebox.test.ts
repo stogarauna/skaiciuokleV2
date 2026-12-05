@@ -38,6 +38,20 @@ test('unknown panel power is flagged without assigning the circuit to an outlet'
  assert.equal(plan.assignments.size,0);
 });
 
+test('editing one screen recalculates its circuits and redistributes the project feeds', () => {
+ const first = {...makeScreen(panel),cols:1,rows:1};
+ const second = {...makeScreen(panel,1),cols:2,rows:1};
+ const cache = new WeakMap();
+ const before = stageboxPlan([first,second],cache);
+ const drawing = {...first,powerRouting:{...defaultPowerSettings,routeMode:'manual' as const}};
+ const after = stageboxPlan([drawing,second],cache);
+ assert.equal(after.screenPlans[1].plan,before.screenPlans[1].plan);
+ assert.equal(after.assignments.has(first.id),false);
+ assert.equal(before.assignments.get(second.id)?.get(1)?.feed,2);
+ assert.equal(after.assignments.get(second.id)?.get(1)?.feed,1);
+ assert.ok(after.incomplete);
+});
+
 test('14 full circuits leave L3 free even with a second screen', () => {
  const main = {...makeScreen(panel),cols:28,rows:12,powerRouting:{...defaultPowerSettings,direction:'columns',edge:'top'} as const};
  const side = {...makeScreen(panel,1),cols:24,rows:1};

@@ -1,11 +1,33 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {makeScreen, parseProject} from '../src/lib/project.ts';
-import {defaultPowerSettings, powerPlan, powerPlanIssue} from '../src/lib/power.ts';
+import {defaultPowerSettings, powerPlan, powerPlanIssue, type PowerSettings} from '../src/lib/power.ts';
 
 const panel = {name: 'P4', widthM: 0.5, heightM: 0.5, resX: 104, resY: 104, weightKg: 8, power: 150};
 
 const horizontalSettings = {direction:'rows',edge:'left',limitW:3600} as const;
+
+function assertUniformFeedEdges(plan: ReturnType<typeof powerPlan>, settings: PowerSettings) {
+ const seenLines = new Set<number>();
+ const horizontal = settings.direction === 'rows';
+ const line = (cell: {c: number, r: number}) => horizontal ? cell.r : cell.c;
+ const position = (cell: {c: number, r: number}) => horizontal ? cell.c : cell.r;
+ const fromEnd = horizontal ? settings.edge === 'right' : settings.edge === 'bottom';
+ const key = ({c,r}: {c: number, r: number}) => `${c},${r}`;
+ assert.equal(powerPlanIssue(plan), null);
+ assert.deepEqual(plan.ports.flatMap(port => port.cells.map(key)).sort(), plan.cells.map(key).sort());
+ for (const port of plan.ports) {
+  const start = port.cells[0];
+  const lane = line(start);
+  assert.ok(!seenLines.has(lane), `M${port.number} repeats feed line ${lane}`);
+  seenLines.add(lane);
+  const positions = plan.cells.filter(cell => line(cell) === lane).map(position);
+  assert.equal(position(start), fromEnd ? Math.max(...positions) : Math.min(...positions),
+   `M${port.number} starts inside its ${settings.direction === 'rows' ? 'row' : 'column'}`);
+  assert.equal(port.watts, port.cells.length * panel.power);
+  assert.ok(port.watts <= settings.limitW);
+ }
+}
 
 test('new power circuits run down the leftmost column and progress across the screen', () => {
  const screen = {...makeScreen(panel),cols:8,rows:12};
@@ -31,41 +53,97 @@ test('adjacent full lines share a rectangular circuit when their combined load f
  assert.deepEqual(compact.ports[0].cells.slice(11, 13), [{c: 11, r: 0}, {c: 11, r: 1}]);
 });
 
-test('a line over the watt limit is split evenly with an independent feed for each segment', () => {
+test('insufficient distinct edge feeds produce an issue and no partial circuits', () => {
  const screen = {...makeScreen(panel), cols: 25, rows: 4};
- const plan = powerPlan(screen, {...horizontalSettings, edge: 'right'});
- assert.equal(powerPlanIssue(plan), null);
- assert.equal(plan.splitLines, 4);
- assert.deepEqual(plan.ports.slice(0, 2).map(port => [port.cells[0].c, port.columns, port.watts]),
-  [[24, 13, 1950], [11, 12, 1800]]);
- assert.equal(plan.ports.length, 8);
- assert.equal(powerPlan(screen, {...horizontalSettings, limitW: 4000}).ports.length, 4);
- const longer = powerPlan({...screen, cols: 50, rows: 1},horizontalSettings);
- assert.deepEqual(longer.ports.map(port => port.cells.length), [17, 17, 16]);
- assert.equal(new Set(plan.ports.flatMap(port => port.cells.map(({c, r}) => `${c},${r}`))).size, 100);
- assert.ok(plan.ports.every(port => port.watts <= 3600));
+ for (const edge of ['left', 'right'] as const) {
+  const settings = {...horizontalSettings, edge};
+  for (const wall of [screen, {...screen, cols: 50, rows: 1}]) {
+   const plan = powerPlan(wall, settings);
+   assert.ok(powerPlanIssue(plan));
+   assert.deepEqual(plan.ports, []);
+   assert.equal(plan.totalWatts, wall.cols * wall.rows * panel.power);
+  }
+  const higherLimit = {...settings, limitW: 4000};
+  assertUniformFeedEdges(powerPlan(screen, higherLimit), higherLimit);
+ }
+ assertUniformFeedEdges(powerPlan(screen, defaultPowerSettings), defaultPowerSettings);
+ const tall = {...screen, cols: 4, rows: 25};
+ for (const edge of ['left', 'right', 'top', 'bottom'] as const) {
+  const plan = powerPlan(tall, {...defaultPowerSettings, edge});
+  assert.ok(powerPlanIssue(plan));
+  assert.deepEqual(plan.ports, []);
+ }
 });
 
-test('missing panels split straight lines, and aligned runs can share one feed', () => {
- const screen = {...makeScreen(panel), cols: 7, rows: 4, removed: ['0,0', '0,1', '3,0', '3,1', '6,3']};
- const plan = powerPlan(screen, {...horizontalSettings, limitW: 900});
- assert.deepEqual(plan.ports.slice(0, 2).map(port => [port.cells[0], port.columns, port.rows]),
-  [[{c:1,r:0},2,2], [{c:4,r:0},3,2]]);
- for (const [direction, edge] of [['rows','left'], ['rows','right'], ['columns','top'], ['columns','bottom'], ['columns','left'], ['columns','right']] as const) {
-  const plan = powerPlan(screen, {direction, edge, limitW: 900});
-  assert.equal(powerPlanIssue(plan), null);
-  assert.equal(plan.totalWatts, 23 * 150);
-  assert.deepEqual(plan.ports.flatMap(port => port.cells.map(({c,r}) => `${c},${r}`)).sort(),
-   plan.cells.map(({c,r}) => `${c},${r}`).sort());
-  for (const port of plan.ports) {
-   assert.ok(port.watts <= 900);
-   for (let i = 1; i < port.cells.length; i++) {
-    const a = port.cells[i-1], b = port.cells[i];
-    assert.equal(Math.max(Math.abs(a.c-b.c), Math.abs(a.r-b.r)), 1);
-   }
+test('a short neighboring line can supply the far end of an overlong line', () => {
+ for (const vertical of [false, true]) {
+  for (const mirrored of [false, true]) {
+   const key = (c: number, r: number) => {
+    const x = mirrored ? 4 - c : c;
+    return vertical ? `${r},${x}` : `${x},${r}`;
+   };
+   const screen = {...makeScreen(panel), cols: vertical ? 2 : 5, rows: vertical ? 5 : 2,
+    removed: [0, 1, 2, 3].map(c => key(c, 0))};
+   const settings: PowerSettings = {
+    direction: vertical ? 'columns' : 'rows',
+    edge: vertical ? (mirrored ? 'bottom' : 'top') : (mirrored ? 'right' : 'left'),
+    limitW: 4 * panel.power
+   };
+   const plan = powerPlan(screen, settings);
+   assertUniformFeedEdges(plan, settings);
+   assert.equal(plan.ports.length, 2);
+   assert.equal(plan.totalWatts, 6 * panel.power);
+  }
+ }
+});
+
+test('a gap inside a single line does not expose an additional feed position', () => {
+ for (const vertical of [false, true]) {
+  const screen = {...makeScreen(panel), cols: vertical ? 1 : 5, rows: vertical ? 5 : 1,
+   removed: [vertical ? '0,2' : '2,0']};
+  for (const edge of (vertical ? ['top', 'bottom'] as const : ['left', 'right'] as const)) {
+   const plan = powerPlan(screen, {direction: vertical ? 'columns' : 'rows', edge, limitW: 3600});
+   assert.equal(plan.totalWatts, 4 * panel.power);
+   assert.ok(powerPlanIssue(plan));
+   assert.deepEqual(plan.ports, []);
+  }
+ }
+});
+
+test('an adjacent row can reach cabinets beyond a gap without starting another feed in that row', () => {
+ const screen = {...makeScreen(panel), cols: 5, rows: 2, removed: ['1,0']};
+ const plan = powerPlan(screen, horizontalSettings);
+ assertUniformFeedEdges(plan, horizontalSettings);
+ assert.equal(plan.totalWatts, 9 * panel.power);
+ assert.ok(plan.ports.some(port => port.rows === 2));
+ for (const port of plan.ports) {
+  for (let i = 1; i < port.cells.length; i++) {
+   const a = port.cells[i-1], b = port.cells[i];
+   assert.equal(Math.max(Math.abs(a.c-b.c), Math.abs(a.r-b.r)), 1);
   }
  }
  assert.match(powerPlanIssue(powerPlan({...screen, panel: {...screen.panel, power:null}}))!, /Nenurodyta panelės galia/);
+});
+
+test('a connected three-row wall with a hole can reserve an edge for the next circuit', () => {
+ for (const vertical of [false, true]) {
+  // Occupied rows are [0,2], [0,1,2], [0]. The top middle slot is empty.
+  const holes = [[1,0], [1,2], [2,2]];
+  const removed = holes.map(([c,r]) => vertical ? `${r},${c}` : `${c},${r}`);
+  const screen = {...makeScreen(panel), cols: 3, rows: 3, removed};
+  const settings: PowerSettings = {
+   direction: vertical ? 'columns' : 'rows', edge: vertical ? 'top' : 'left', limitW: 4 * panel.power
+  };
+  const plan = powerPlan(screen, settings);
+  assertUniformFeedEdges(plan, settings);
+  assert.equal(plan.totalWatts, 6 * panel.power);
+  for (const port of plan.ports) {
+   for (let i = 1; i < port.cells.length; i++) {
+    const a = port.cells[i - 1], b = port.cells[i];
+    assert.equal(Math.max(Math.abs(a.c - b.c), Math.abs(a.r - b.r)), 1);
+   }
+  }
+ }
 });
 
 test('staggered lines share a circuit through diagonal panel connections within the watt limit', () => {
@@ -104,17 +182,19 @@ for (const shrinking of [false, true]) {
     }
     const screen = {...makeScreen(panel), cols: vertical ? widths.length : 24, rows: vertical ? 24 : widths.length, removed};
     const direction = vertical ? 'columns' : 'rows';
-    for (const startAtLowIndex of [false, true]) {
-     const edge = vertical ? (startAtLowIndex ? 'top' : 'bottom') : (startAtLowIndex ? 'left' : 'right');
-     const plan = powerPlan(screen, {direction, edge, limitW: 3600});
-     assert.equal(powerPlanIssue(plan), null);
+    const edges = vertical ? ['top','bottom','left','right'] as const : ['left','right'] as const;
+    for (const edge of edges) {
+     const startAtLowIndex = vertical ? edge !== 'bottom' : edge === 'left';
+     const settings = {direction, edge, limitW: 3600} as const;
+     const plan = powerPlan(screen, settings);
+     assertUniformFeedEdges(plan, settings);
      assert.equal(plan.totalWatts, 19_950);
-     assert.equal(plan.ports.length, Math.ceil(active.length / 24), `${direction} from ${edge}`);
-     assert.deepEqual(plan.ports[0].cells[0], position(startAtLowIndex !== mirrored ? 24 - widths[0] : 23, 0));
+     assert.ok(plan.ports.length < widths.length, `expected circuits to continue between ${direction} from ${edge}`);
+     const firstLine = vertical && edge === 'right' ? widths.length - 1 : 0;
+     const firstCell = startAtLowIndex !== mirrored ? 24 - widths[firstLine] : 23;
+     assert.deepEqual(plan.ports[0].cells[0], position(firstCell, firstLine));
      assert.deepEqual(plan.ports.flatMap(port => port.cells.map(({c,r}) => `${c},${r}`)).sort(), active.sort());
      for (const port of plan.ports) {
-      assert.equal(port.watts, port.cells.length * panel.power);
-      assert.ok(port.watts <= 3600);
       for (let i = 1; i < port.cells.length; i++) {
        const a = port.cells[i - 1], b = port.cells[i];
        assert.equal(Math.abs(a.c - b.c) + Math.abs(a.r - b.r), 1, `non-adjacent cabinets in M${port.number}`);
@@ -145,13 +225,14 @@ test('a circuit can traverse four-cabinet steps from either side without jumping
  }
 });
 
-test('unused capacity continues into the adjacent row even when two outlets are still needed', () => {
+test('a stepped pair of rows needing two feeds starts both on separate outside ends', () => {
  for (const shortRow of [0, 1]) {
   const removed = [0, 1, 2, 3].map(c => `${c},${shortRow}`);
   const screen = {...makeScreen(panel), cols: 7, rows: 2, removed};
-  const plan = powerPlan(screen, {...horizontalSettings, edge: 'right', limitW: 7 * panel.power});
+  const settings = {...horizontalSettings, edge: 'right', limitW: 7 * panel.power} as const;
+  const plan = powerPlan(screen, settings);
+  assertUniformFeedEdges(plan, settings);
   assert.equal(plan.ports.length, 2);
-  assert.equal(plan.ports[0].rows, 2);
   assert.deepEqual(plan.ports[0].cells[0], {c: 6, r: 0});
  }
 });

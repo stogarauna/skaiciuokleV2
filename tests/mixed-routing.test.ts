@@ -49,14 +49,16 @@ test('staggered rows split independently when no vertical cut crosses the whole 
 
 test('mixed power sums catalogue wattage for each assigned cabinet and never overloads an outlet',()=>{
  const expected=cabinetPositions(screen);
- for(const opts of [defaultPowerSettings,{...defaultPowerSettings,edge:'right' as const},{...defaultPowerSettings,direction:'columns' as const,edge:'bottom' as const}]){
-  const plan=powerPlan(screen,{...opts,limitW:480});
+ for(const edge of ['left','right','top','bottom'] as const){
+  const settings={...defaultPowerSettings,edge,limitW:750};
+  const plan=powerPlan(screen,settings);
   assert.equal(powerPlanIssue(plan),null);assert.equal(plan.totalWatts,1550);
   const assigned=plan.ports.flatMap(p=>p.cells);
   assert.equal(new Set(assigned.map(c=>c.c+','+c.r)).size,expected.length);
   assert.equal(assigned.length,expected.length);
   for(const port of plan.ports){
-   assert.ok(port.watts<=480);assert.equal(480-port.watts,port.remaining);
+   assert.equal(port.cells[0].r,edge==='bottom'?1:0);
+   assert.ok(port.watts<=settings.limitW);assert.equal(settings.limitW-port.watts,port.remaining);
    assert.equal(port.watts,port.cells.reduce((sum,cell)=>sum+(cell.span===2?250:150),0));
   }
  }
@@ -66,10 +68,35 @@ test('mixed power sums catalogue wattage for each assigned cabinet and never ove
  assert.equal(stageboxPlan([missing]).feeds.length,0);
 });
 
+test('a wide edge cabinet cannot provide two feeds on its two grid slots',()=>{
+ for(const edge of ['top','bottom'] as const){
+  // Five 250 W cabinets each require a separate circuit at this limit.
+  // Only three cabinets touch the top edge and four touch the bottom.
+  const plan=powerPlan(screen,{...defaultPowerSettings,edge,limitW:480});
+  assert.equal(plan.totalWatts,1550);
+  assert.ok(powerPlanIssue(plan));
+  assert.deepEqual(plan.ports,[]);
+ }
+});
+
+test('a wide cabinet can receive its feed on the exposed half of a stepped column',()=>{
+ for(const edge of ['top','bottom'] as const){
+  const nearRow=edge==='top'?0:1;
+  const farRow=1-nearRow;
+  const wall={...makeScreen(small),cols:2,rows:2,removed:[`1,${nearRow}`],mixed:{large,anchors:[`0,${farRow}`]}};
+  const plan=powerPlan(wall,{...defaultPowerSettings,edge,limitW:250});
+  assert.equal(powerPlanIssue(plan),null);
+  assert.deepEqual(plan.ports.map(port=>port.watts).sort((a,b)=>a-b),[150,250]);
+  assert.deepEqual(plan.ports.flatMap(port=>port.cells).sort((a,b)=>a.r-b.r),plan.cells);
+ }
+});
+
 test('enabling mixed mode on a rectangular wall preserves its balanced power feeds', () => {
- const wall = {...makeScreen(small), cols: 25, rows: 2};
+ const wall = {...makeScreen(small), cols: 12, rows: 4};
  const settings = {direction: 'rows', edge: 'right', limitW: 3600} as const;
  const single = powerPlan(wall, settings);
  const mixed = powerPlan({...wall, mixed: {large, anchors: []}}, settings);
+ assert.equal(powerPlanIssue(single),null);
+ assert.equal(mixed.ports.length,2);
  assert.deepEqual(mixed.ports, single.ports);
 });

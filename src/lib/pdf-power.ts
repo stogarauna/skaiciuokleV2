@@ -19,7 +19,7 @@ export function appendPowerSheet(doc:jsPDF,distribution:StageboxPlan) {
    return `M${port.number} / ${start} / ${watts(port.watts)}${outlet?' / '+stageboxOutlet(outlet):''}`;
   });
   return {screen,parts:[{column:0,row:0,plan}],entries,notes:issue?[issue]:[],
-   summary:`${plan.ports.length} / ${watts(stageboxPowerSettings(screen).limitW)}`};
+   summary:`${issue && !plan.ports.length ? '—' : plan.ports.length} / ${watts(stageboxPowerSettings(screen).limitW)}`};
  });
  appendRoutingSheet(doc,walls,'M','Maitinimo komutacija',
   `Iš viso grandinių: ${circuits}${distribution.incomplete?' · nepilna':''}`,

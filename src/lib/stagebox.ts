@@ -39,10 +39,14 @@ export function stageboxOutlet(assignment: OutletAssignment) {
  return `Įv. ${assignment.feed} · SB${assignment.box} · ${assignment.phase}.${assignment.outlet}`;
 }
 
-export function stageboxPlan(screens: Screen[]) {
- const screenPlans = screens.map(screen => ({
-  screen, plan: powerPlan(screen, stageboxPowerSettings(screen))
- }));
+export function stageboxPlan(screens: Screen[], cache?: WeakMap<Screen, ReturnType<typeof powerPlan>>) {
+ const screenPlans = screens.map(screen => {
+  const cached = cache?.get(screen);
+  if (cached) return {screen, plan: cached};
+  const plan = powerPlan(screen, stageboxPowerSettings(screen));
+  cache?.set(screen, plan);
+  return {screen, plan};
+ });
  const feeds: Feed[] = [];
  const assignments = new Map<string, Map<number, OutletAssignment>>();
  for (const {screen, plan} of screenPlans) {

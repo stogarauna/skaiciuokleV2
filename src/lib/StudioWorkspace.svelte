@@ -19,7 +19,7 @@
  import ModelViewBar from '$lib/ModelViewBar.svelte';
  import {resolveEquipmentWeights,type EquipmentWeights} from '$lib/mounting';
  import Power from '$lib/Power.svelte';
- import {defaultPowerSettings} from '$lib/power';
+ import {defaultPowerSettings,type powerPlan} from '$lib/power';
  import RoutingOverview from '$lib/RoutingOverview.svelte';
  import Signal from '$lib/Signal.svelte';
  import PlanImport from '$lib/PlanImport.svelte';
@@ -89,7 +89,9 @@
  $: if(mode!=='project'||tool!=='select')drag=null;
  const f=(n:number,d=2)=>new Intl.NumberFormat('lt-LT',{maximumFractionDigits:d}).format(n);
  $: screen=project.screens.find(s=>s.id===selected)??project.screens[0];
- $: distribution=mode==='power'?stageboxPlan(project.screens):null;
+ // Screen edits replace their snapshot. Reuse the other walls' routes while drawing.
+ const powerPlans=new WeakMap<Screen,ReturnType<typeof powerPlan>>();
+ $: distribution=mode==='power'?stageboxPlan(project.screens,powerPlans):null;
  $: pair=screen?compatiblePair(screen.panel,catalog):undefined;
  $: panelSpecs=screen?resolvePanelDepth(specSize==='large'&&screen.mixed?screen.mixed.large:screen.panel,catalog):null;
  $: if(tool==='size'&&!screen?.mixed)tool='select';
