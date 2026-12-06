@@ -14,6 +14,7 @@ function assertUniformFeedEdges(plan: ReturnType<typeof powerPlan>, settings: Po
  const position = (cell: {c: number, r: number}) => horizontal ? cell.c : cell.r;
  const fromEnd = horizontal ? settings.edge === 'right' : settings.edge === 'bottom';
  const key = ({c,r}: {c: number, r: number}) => `${c},${r}`;
+ const extents = (lane: number) => plan.cells.filter(cell => line(cell) === lane).map(position);
  assert.equal(powerPlanIssue(plan), null);
  assert.deepEqual(plan.ports.flatMap(port => port.cells.map(key)).sort(), plan.cells.map(key).sort());
  for (const port of plan.ports) {
@@ -21,11 +22,23 @@ function assertUniformFeedEdges(plan: ReturnType<typeof powerPlan>, settings: Po
   const lane = line(start);
   assert.ok(!seenLines.has(lane), `M${port.number} repeats feed line ${lane}`);
   seenLines.add(lane);
-  const positions = plan.cells.filter(cell => line(cell) === lane).map(position);
+  const positions = extents(lane);
   assert.equal(position(start), fromEnd ? Math.max(...positions) : Math.min(...positions),
    `M${port.number} starts inside its ${settings.direction === 'rows' ? 'row' : 'column'}`);
   assert.equal(port.watts, port.cells.length * panel.power);
   assert.ok(port.watts <= settings.limitW);
+  for (let i = 1; i < port.cells.length; i++) {
+   const a = port.cells[i - 1], b = port.cells[i];
+   if (Math.max(Math.abs(a.c-b.c), Math.abs(a.r-b.r)) === 1) continue;
+   assert.equal(Math.abs(line(a)-line(b)), 1, 'a cable must turn into the next occupied row or column');
+   const from = extents(line(a)), to = extents(line(b));
+   assert.ok([Math.min,Math.max].some(end => position(a) === end(...from) && position(b) === end(...to)),
+    'a long turn must link the two outside ends on the same side');
+   const step = Math.sign(position(b)-position(a));
+   const bridge = Array.from({length:Math.abs(position(b)-position(a))+1}, (_, n) => position(a)+step*n);
+   assert.ok(bridge.every(v => from.includes(v)) || bridge.every(v => to.includes(v)),
+    'the projecting run must reach the other end without crossing a cutout');
+  }
  }
 }
 
@@ -137,12 +150,6 @@ test('a connected three-row wall with a hole can reserve an edge for the next ci
   const plan = powerPlan(screen, settings);
   assertUniformFeedEdges(plan, settings);
   assert.equal(plan.totalWatts, 6 * panel.power);
-  for (const port of plan.ports) {
-   for (let i = 1; i < port.cells.length; i++) {
-    const a = port.cells[i - 1], b = port.cells[i];
-    assert.equal(Math.max(Math.abs(a.c - b.c), Math.abs(a.r - b.r)), 1);
-   }
-  }
  }
 });
 
@@ -194,35 +201,59 @@ for (const shrinking of [false, true]) {
      const firstCell = startAtLowIndex !== mirrored ? 24 - widths[firstLine] : 23;
      assert.deepEqual(plan.ports[0].cells[0], position(firstCell, firstLine));
      assert.deepEqual(plan.ports.flatMap(port => port.cells.map(({c,r}) => `${c},${r}`)).sort(), active.sort());
-     for (const port of plan.ports) {
-      for (let i = 1; i < port.cells.length; i++) {
-       const a = port.cells[i - 1], b = port.cells[i];
-       assert.equal(Math.abs(a.c - b.c) + Math.abs(a.r - b.r), 1, `non-adjacent cabinets in M${port.number}`);
-      }
-     }
     }
    }
   }
  });
 }
 
-test('a circuit can traverse four-cabinet steps from either side without jumping empty slots', () => {
+test('a circuit links a four-cabinet step directly between the outside ends of the rows', () => {
  const widths = [12, 8, 4];
  const removed = widths.flatMap((width, r) => Array.from({length: 12 - width}, (_, c) => `${c},${r}`));
  const screen = {...makeScreen(panel), cols: 12, rows: 3, removed};
  for (const edge of ['left','right'] as const) {
-  const plan = powerPlan(screen, {...horizontalSettings, edge});
+  const settings = {...horizontalSettings, edge};
+  const plan = powerPlan(screen, settings);
+  assertUniformFeedEdges(plan,settings);
   assert.equal(plan.ports.length, 1);
   const [circuit] = plan.ports;
   assert.equal(circuit.watts, 3600);
   assert.deepEqual(circuit.cells[0], {c: edge === 'left' ? 0 : 11, r: 0});
   const routed = circuit.cells.map(({c,r}) => `${c},${r}`);
   assert.deepEqual(routed.sort(), plan.cells.map(({c,r}) => `${c},${r}`).sort());
-  for (let i = 1; i < circuit.cells.length; i++) {
-   const a = circuit.cells[i - 1], b = circuit.cells[i];
-   assert.equal(Math.abs(a.c - b.c) + Math.abs(a.r - b.r), 1);
+  assert.ok(circuit.cells.some((p,i) => i > 0 && Math.abs(circuit.cells[i - 1].c - p.c) === 4));
+ }
+});
+
+test('complete lines link in a snake over two- and three-panel setbacks on either axis', () => {
+ for (const vertical of [false,true]) {
+  for (const reverse of [false,true]) {
+   const slot = (i: number, lane: number) => {
+    const depth = reverse ? 7-i : i;
+    return vertical ? {c:lane,r:depth} : {c:depth,r:lane};
+   };
+   for (const widths of [[8,6,3],[5,8,6]]) {
+    const removed = widths.flatMap((width,r) => Array.from({length:8-width},(_,i) => {
+     const {c,r:row} = slot(width+i,r); return `${c},${row}`;
+    }));
+    const screen = {...makeScreen(panel), cols:vertical?3:8, rows:vertical?8:3, removed};
+    const settings:PowerSettings = {direction:vertical?'columns':'rows',
+     edge:vertical?(reverse?'bottom':'top'):(reverse?'right':'left'), limitW:3600};
+    const plan = powerPlan(screen, settings);
+    assertUniformFeedEdges(plan, settings);
+    assert.equal(plan.ports.length, 1);
+    assert.deepEqual(plan.ports[0].cells, widths.flatMap((w,r) =>
+     Array.from({length:w},(_,i) => slot(r % 2 ? w-1-i : i, r))));
+   }
   }
  }
+});
+
+test('offset rows on disconnected sections do not link through the empty space between them', () => {
+ const screen = {...makeScreen(panel),cols:8,rows:2,removed:['2,0','3,0','4,0','5,0','6,0','7,0','0,1','1,1','2,1','3,1']};
+ const plan = powerPlan(screen,horizontalSettings);
+ assertUniformFeedEdges(plan,horizontalSettings);
+ assert.deepEqual(plan.ports.map(port=>port.rows),[1,1]);
 });
 
 test('a stepped pair of rows needing two feeds starts both on separate outside ends', () => {

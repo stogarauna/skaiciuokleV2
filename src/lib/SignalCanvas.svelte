@@ -42,6 +42,7 @@
  ];
 
  let svg: SVGSVGElement;
+ let viewportElement: HTMLDivElement;
  let gesture: Gesture | undefined;
  let viewport: Box | undefined;
  let zoom = 100;
@@ -141,6 +142,7 @@
   event.preventDefault();
   event.stopPropagation();
   if (onpanel) {
+   viewportElement.focus({preventScroll:true});
    gesture = {mode:'panels', id:event.pointerId, start, end:start, client:{x:event.clientX,y:event.clientY},
     dragging:false, hit:tile && cell ? {part:tile.part.number, cell} : undefined};
    svg.setPointerCapture(event.pointerId);
@@ -268,7 +270,7 @@
 <div>
 {@render drawingHeader?.()}
 <div class="signal-drawing" class:editable class:manual={onpanel !== undefined}>
- <div class="signal-viewport">
+ <div class="signal-viewport" bind:this={viewportElement} tabindex="-1">
  <svg bind:this={svg} viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`}
   role={editable || onpanel ? 'group' : 'img'} aria-label={onpanel ? 'Rankinis panelių jungimas' : editable ? 'Ekrano dalių drobė' : drawingLabel}
   on:pointerdown={event => start(event)} on:pointermove={move} on:pointerup={end}

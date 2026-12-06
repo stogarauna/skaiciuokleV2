@@ -1,6 +1,5 @@
 import type {Panel,Screen} from './project.ts';
 import type {Cell,SignalSettings} from './signal.ts';
-import {powerEntryTracks, powerNeighbors} from './power-edges.ts';
 
 export type PanelPair={small:Panel;large:Panel};
 export type MixedPanels={large:Panel;anchors:string[]};
@@ -125,8 +124,9 @@ function remapPowerCabinets(previous:Screen,next:Screen,routes:Cell[][]):Cell[][
  for(const cell of cabinets){
   for(let x=cell.c;x<cell.c+cell.span;x++)bySlot.set(key(x,cell.r),cell);
  }
- const entries=powerEntryTracks(cabinets,next.powerRouting!);
- const neighbors=powerNeighbors(cabinets,true);
+ const distance=(a:Cell,b:Cell)=>Math.hypot(
+  (a.c+(a.span??1)/2-b.c-(b.span??1)/2)*next.panel.widthM,(a.r-b.r)*next.panel.heightM
+ );
  const owner=new Map<Cell,number>();
  return routes.map((route,index)=>{
   const groups=route.map(({c,r})=>{
@@ -138,10 +138,9 @@ function remapPowerCabinets(previous:Screen,next:Screen,routes:Cell[][]):Cell[][
   for(const [i,group] of groups.entries()){
    if(group.length===2){
     const tail=edited.at(-1),following=groups[i+1]??[];
-    const score=(start:Cell,end:Cell)=>
-     2*Number(tail?!!neighbors.get(tail)?.includes(start):entries.has(start))
-     +Number(following.some(cell=>neighbors.get(end)?.includes(cell)));
-    if(score(group[1],group[0])>score(group[0],group[1]))group.reverse();
+    const linkLength=(start:Cell,end:Cell)=>(tail?distance(tail,start):0)
+     +(following.length?Math.min(...following.map(cell=>distance(end,cell))):0);
+    if(linkLength(group[1],group[0])<linkLength(group[0],group[1]))group.reverse();
    }
    for(const cell of group){
     const other=owner.get(cell);

@@ -1,6 +1,6 @@
 <script lang="ts">
  import type {Snippet} from 'svelte';
- import {previewManualPowerRoute, replaceManualPowerRoute} from './manual-power';
+ import {previewManualPowerBlock, previewManualPowerRoute, replaceManualPowerRoute, type PowerCircuitSelectionChange} from './manual-power';
  import type {PowerSettings, powerPlan} from './power';
  import type {Screen} from './project';
  import {powerColors} from './route-colors';
@@ -12,7 +12,7 @@
  export let plan: ReturnType<typeof powerPlan>;
  export let settings: PowerSettings;
  export let focused: number | null;
- export let onchange: (settings: PowerSettings) => void;
+ export let onchange: (settings: PowerSettings, edit?: PowerCircuitSelectionChange) => void;
 
  type Corner = SignalSettings['corner'];
  type PanelBlock = {part: number; cells: Cell[]; corner: Corner};
@@ -31,11 +31,11 @@
  $: editing = focused === null ? undefined : portsByNumber.get(focused);
  $: index = selected === null ? saved.length : selected - 1;
  $: blockUndo = editing && lastBlock && settings.manualRoutes?.[index] === lastBlock.route ? lastBlock.count : 0;
- $: preview = block ? previewManualPowerRoute(screen, settings, index,
+ $: preview = block ? previewManualPowerBlock(screen, settings, index,
   snakePanelBlock(block.cells, {direction: blockDirection, corner: block.corner})) : null;
  $: assigned = plan.ports.reduce((count, port) => count + port.cells.length, 0);
 
- function chooseCircuit(number: number | null) {
+ export function chooseCircuit(number: number | null) {
   focused = number;
   message = '';
   block = null;
@@ -47,11 +47,12 @@
  }
 
  function saveRoute(cells: Cell[], appended = 0) {
+  const before = selected;
   const routes = replaceManualPowerRoute(settings, index, cells);
   focused = cells.length ? index + 1 : null;
   lastBlock = appended > 1 ? {route: routes[index], count: appended} : null;
   selectBlock(null);
-  onchange({...settings, manualRoutes: routes});
+  onchange({...settings, manualRoutes: routes}, {before, after: focused});
  }
 
  function append(cells: Cell[]) {
@@ -65,9 +66,10 @@
  }
 
  function clearRoutes() {
+  const before = selected;
   chooseCircuit(null);
   lastBlock = null;
-  onchange({...settings, manualRoutes: undefined});
+  onchange({...settings, manualRoutes: undefined}, {before, after: null});
  }
 </script>
 
@@ -84,9 +86,12 @@
   </label>
   <div class="actions" role="group" aria-label="Rankinio maitinimo jungimo įrankiai">
    <button type="button" on:click={() => chooseCircuit(null)}>Nauja grandinė</button>
-   <button type="button" disabled={!editing} on:click={() => editing && saveRoute(editing.cells.slice(0, -(blockUndo || 1)))}>
-    {blockUndo ? 'Atšaukti paskutinį bloką' : 'Atšaukti paskutinę panelę'}
+   <button type="button" disabled={selected === null} on:click={() => saveRoute(saved[index].slice(0, -1))}>
+    Atšaukti paskutinę panelę
    </button>
+   {#if blockUndo}
+    <button type="button" on:click={() => saveRoute(saved[index].slice(0, -blockUndo))}>Atšaukti paskutinį bloką</button>
+   {/if}
    <button type="button" disabled={selected === null} on:click={() => saveRoute([])}>Pašalinti grandinę</button>
    <button type="button" disabled={!settings.manualRoutes?.length} on:click={clearRoutes}>Išvalyti visas grandines</button>
   </div>
@@ -94,7 +99,7 @@
    <strong style:color={powerColors[index % powerColors.length]}>M{index + 1} · {format.format(editing?.watts ?? 0)} / {format.format(settings.limitW)} W</strong>
    <span>Prijungta panelių: {assigned} / {plan.cells.length}</span>
   </div>
-  <p class="help">Spustelėkite paneles jungimo tvarka arba pele apibrėžkite bloką.</p>
+  <p class="help">Spustelėkite bet kurią laisvą panelę, tada kitą, arba pele apibrėžkite bloką. Paskutinį braižymo veiksmą atšauksite „Ctrl+Z“ (Mac – „⌘Z“).</p>
   {#if block && preview}
    <div class="block-tools">
     <label class="field">Bloko kryptis

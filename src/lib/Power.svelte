@@ -2,6 +2,7 @@
  import type {Snippet} from 'svelte';
  import {powerColors as colors} from './route-colors';
  import {physicalPanelNumber} from './signal-output';
+ import type {PowerCircuitSelectionChange} from './manual-power';
  import Stageboxes from './Stageboxes.svelte';
  import {outletLimitW, outletsPerPhase, phaseLimitW, stageboxPowerSettings, type OutletAssignment, type StageboxPlan} from './stagebox';
  import type {Screen} from './project';
@@ -11,16 +12,16 @@
  export let drawingHeader: Snippet | undefined = undefined;
  export let screen: Screen;
  export let distribution: StageboxPlan;
- export let onchange: (settings: PowerSettings) => void;
+ export let onchange: (settings: PowerSettings, edit?: PowerCircuitSelectionChange) => void;
 
  let focused: number | null = null;
  let error = '';
+ let drawing: PowerDrawing;
  const format = new Intl.NumberFormat('lt-LT', {maximumFractionDigits: 2});
  $: settings = stageboxPowerSettings(screen);
  $: plan = distribution.screenPlans.find(item => item.screen.id === screen.id)?.plan ?? powerPlan(screen, settings);
  $: manual = settings.routeMode === 'manual';
  $: vertical = settings.direction === 'columns';
- $: inputSide = manual && vertical && settings.edge !== 'bottom' ? 'top' : settings.edge;
  $: feeds = distribution.feeds.filter(feed => feed.screenId === screen.id);
  $: circuitsByPhase = groupCircuits(plan.ports, distribution.assignments.get(screen.id));
  $: issue = powerPlanIssue(plan);
@@ -47,7 +48,7 @@
 
  function update(patch: Partial<PowerSettings>) {
   error = '';
-  focused = null;
+  if (!manual || patch.limitW === undefined) focused = null;
   onchange({...settings, ...patch});
  }
 
@@ -63,6 +64,12 @@
  function chooseDirection(direction: PowerSettings['direction']) {
   if (direction === settings.direction) return;
   update({direction, edge: 'left'});
+ }
+
+ export function focusCircuit(number: number | null) {
+  focused = number;
+  error = '';
+  drawing?.chooseCircuit(number);
  }
 </script>
 
@@ -82,30 +89,32 @@
    <input type="number" min="1" max={outletLimitW} step="1" value={settings.limitW}
     aria-invalid={error ? 'true' : undefined} on:change={event => changeLimit(event.currentTarget)} />
   </label>
-  <label class="field">
-   Grandinių kryptis
-   <select value={settings.direction} on:change={event => chooseDirection(event.currentTarget.value === 'columns' ? 'columns' : 'rows')}>
-    <option value="rows">Horizontaliai</option>
-    <option value="columns">Vertikaliai</option>
-   </select>
-  </label>
-  <label class="field">
-   Jungimo pradžios pusė
-   <select value={inputSide} on:change={event => update({edge: event.currentTarget.value as PowerSettings['edge']})}>
-    {#if !vertical || !manual}
+  {#if !manual}
+   <label class="field">
+    Grandinių kryptis
+    <select value={settings.direction} on:change={event => chooseDirection(event.currentTarget.value === 'columns' ? 'columns' : 'rows')}>
+     <option value="rows">Horizontaliai</option>
+     <option value="columns">Vertikaliai</option>
+    </select>
+   </label>
+   <label class="field">
+    Jungimo pradžios pusė
+    <select value={settings.edge} on:change={event => update({edge: event.currentTarget.value as PowerSettings['edge']})}>
      <option value="left">{vertical ? 'Viršuje · numeruoti iš kairės' : 'Kairėje'}</option>
      <option value="right">{vertical ? 'Viršuje · numeruoti iš dešinės' : 'Dešinėje'}</option>
-    {/if}
-    {#if vertical}
-     <option value="top">Viršuje</option>
-     <option value="bottom">Apačioje</option>
-    {/if}
-   </select>
-  </label>
+     {#if vertical}
+      <option value="top">Viršuje</option>
+      <option value="bottom">Apačioje</option>
+     {/if}
+    </select>
+   </label>
+  {/if}
  </div>
- <p class="power-note">{settings.direction === 'rows'
+ {#if !manual}
+  <p class="power-note">{settings.direction === 'rows'
   ? `Kiekvienos grandinės įvadas turi būti atskiros eilės ${settings.edge === 'right' ? 'dešiniajame' : 'kairiajame'} krašte.`
   : `Kiekvienos grandinės įvadas turi būti atskiro stulpelio ${settings.edge === 'bottom' ? 'apačioje' : 'viršuje'}.`}</p>
+ {/if}
  {#if error}<p class="power-issue" role="alert">{error}</p>{/if}
 
  <dl class="power-metrics" aria-live="polite">
@@ -115,8 +124,8 @@
  </dl>
  {#if issue}<p class="power-issue" role="status">{issue}</p>{/if}
  {#if !manual}<Stageboxes {distribution} screenId={screen.id} />{/if}
- {#key `${manual}/${settings.direction}/${settings.edge}/${settings.limitW}`}
-  <PowerDrawing {drawingHeader} {screen} {plan} {settings} bind:focused {onchange} />
+ {#key `${manual}/${settings.direction}/${settings.edge}`}
+  <PowerDrawing bind:this={drawing} {drawingHeader} {screen} {plan} {settings} bind:focused {onchange} />
  {/key}
  {#if manual}<Stageboxes {distribution} screenId={screen.id} />{/if}
 

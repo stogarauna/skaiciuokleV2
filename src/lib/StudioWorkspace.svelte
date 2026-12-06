@@ -19,7 +19,8 @@
  import ModelViewBar from '$lib/ModelViewBar.svelte';
  import {resolveEquipmentWeights,type EquipmentWeights} from '$lib/mounting';
  import Power from '$lib/Power.svelte';
- import {defaultPowerSettings,type powerPlan} from '$lib/power';
+ import {defaultPowerSettings,type powerPlan,type PowerSettings} from '$lib/power';
+ import type {PowerCircuitSelectionChange} from '$lib/manual-power';
  import RoutingOverview from '$lib/RoutingOverview.svelte';
  import Signal from '$lib/Signal.svelte';
  import PlanImport from '$lib/PlanImport.svelte';
@@ -83,7 +84,12 @@
  let pending:{id:string;c:number;r:number}|null=null;
  let specSize:'small'|'large'='small';
  let units:'panels'|'meters'='panels';let targetW=4;let targetH=2.5;
- let undoStack:string[]=[];let redoStack:string[]=[];let svg:SVGSVGElement;
+ type PowerHistory = {screenId:string;routes:PowerSettings['manualRoutes'];selection:PowerCircuitSelectionChange};
+ type HistoryEntry = {project:string} | PowerHistory;
+ let undoStack:HistoryEntry[]=[];
+ let redoStack:HistoryEntry[]=[];
+ let powerEditor:Power|undefined;
+ let svg:SVGSVGElement;
  type Point={x:number;y:number};
  let drag:{id:string;pointerId:number;start:Point;origin:Point;offset:Point;targets:Point[];guides:CentreGuides;viewBox:string;moved:boolean}|null=null;
  $: if(mode!=='project'||tool!=='select')drag=null;
@@ -119,7 +125,10 @@
  });
  function focusModal(node:HTMLElement){const previous=document.activeElement as HTMLElement;const get=()=>Array.from(node.querySelectorAll<HTMLElement>('button,input,select,[tabindex="0"]')).filter(e=>!e.hasAttribute('disabled'));get()[0]?.focus();const handler=(e:KeyboardEvent)=>{if(e.key==='Escape'){showCatalog=false;}if(e.key==='Tab'){const items=get();const first=items[0],last=items.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}};node.addEventListener('keydown',handler);return {destroy(){node.removeEventListener('keydown',handler);previous?.focus();}};}
  function persist(p:Project){if(p===failedRestore)return;try{localStorage.setItem('led-studija-project-v1',JSON.stringify(p));saveState='Išsaugota šiame įrenginyje';}catch{saveState='Nepavyko išsaugoti';}}
- function checkpoint(){undoStack=[...undoStack.slice(-39),JSON.stringify(project)];redoStack=[];}
+ function checkpoint(entry:HistoryEntry={project:JSON.stringify(project)}){
+  undoStack=[...undoStack.slice(-39),entry];
+  redoStack=[];
+ }
  function changeProject(next:Project,record=true){
   if(record)checkpoint();
   project=next;
@@ -191,7 +200,23 @@
   drawingRevision++;
   drawingsVisited=mode==='importPlan';drawingBusy=false;
  }
- function update(patch:Partial<Screen>){if(!screen)return;if(patch.panel&&screen.mounting)patch={...patch,mounting:{...screen.mounting,frame1Kg:undefined,frameHalfKg:undefined}};const candidate={...screen,...patch};const issue=angleIssue(candidate);if(issue){if(patch.panel){patch={...patch,curvature:{angleDeg:0}};message='Naujam modeliui lenkimas grąžintas į 0°. '+issue;}else{message=issue;return;}}checkpoint();project={...project,equipmentWeights:project.equipmentWeights??(patch.mounting?structuredClone(data.equipmentWeights):undefined),screens:project.screens.map(s=>s.id===screen.id?{...s,...patch}:s)};}
+ function update(patch:Partial<Screen>,entry?:PowerHistory){
+  if(!screen)return;
+  if(patch.panel&&screen.mounting)patch={...patch,mounting:{...screen.mounting,frame1Kg:undefined,frameHalfKg:undefined}};
+  const issue=angleIssue({...screen,...patch});
+  if(issue){
+   if(!patch.panel){message=issue;return;}
+   patch={...patch,curvature:{angleDeg:0}};
+   message='Naujam modeliui lenkimas grąžintas į 0°. '+issue;
+  }
+  checkpoint(entry);
+  project={...project,equipmentWeights:project.equipmentWeights??(patch.mounting?structuredClone(data.equipmentWeights):undefined),
+   screens:project.screens.map(s=>s.id===screen.id?{...s,...patch}:s)};
+ }
+ function updatePower(powerRouting:PowerSettings,selection?:PowerCircuitSelectionChange){
+  const entry=selection?{screenId:screen.id,routes:screen.powerRouting?.manualRoutes,selection}:undefined;
+  update({powerRouting},entry);
+ }
  function replaceScreen(next:Screen){
   const issue=angleIssue(next);
   if(issue){message=issue;return;}
@@ -255,8 +280,45 @@
   clearedProject=project;
   message=hasScreens?(drawings?'Ekranai ir brėžiniai išvalyti.':'Visi ekranai išvalyti.'):'Brėžiniai išvalyti.';
  }
- function undo(){if(!undoStack.length)return;redoStack=[...redoStack,JSON.stringify(project)];replaceProject(JSON.parse(undoStack.at(-1)!));undoStack=undoStack.slice(0,-1);}
- function redo(){if(!redoStack.length)return;undoStack=[...undoStack,JSON.stringify(project)];replaceProject(JSON.parse(redoStack.at(-1)!));redoStack=redoStack.slice(0,-1);}
+ function restoreHistory(entry:HistoryEntry):HistoryEntry|undefined {
+  if('project' in entry){
+   const inverse={project:JSON.stringify(project)};
+   replaceProject(JSON.parse(entry.project));
+   return inverse;
+  }
+  const wall=project.screens.find(s=>s.id===entry.screenId);
+  if(!wall?.powerRouting)return;
+  const settings=wall.powerRouting;
+  const {before,after}=entry.selection;
+  project={...project,screens:project.screens.map(s=>s===wall?{...s,powerRouting:{...settings,manualRoutes:entry.routes}}:s)};
+  if(screen?.id===wall.id)powerEditor?.focusCircuit(before);
+  return {screenId:wall.id,routes:settings.manualRoutes,selection:{before:after,after:before}};
+ }
+ function undo(){
+  const entry=undoStack.at(-1);
+  if(!entry)return;
+  const inverse=restoreHistory(entry);
+  if(inverse)redoStack=[...redoStack,inverse];
+  undoStack=undoStack.slice(0,-1);
+ }
+ function redo(){
+  const entry=redoStack.at(-1);
+  if(!entry)return;
+  const inverse=restoreHistory(entry);
+  if(inverse)undoStack=[...undoStack,inverse];
+  redoStack=redoStack.slice(0,-1);
+ }
+ function workspaceKeydown(event:KeyboardEvent){
+  if(event.key==='Escape'&&pending)pending=null;
+  if(event.defaultPrevented||event.isComposing||event.altKey||!(event.ctrlKey||event.metaKey)||event.key.toLowerCase()!=='z')return;
+  if(!powerEditor||mode!=='power'||showRoutingModel||showCatalog||screen?.powerRouting?.routeMode!=='manual')return;
+  const target=event.target;
+  if(target instanceof Element && (target.closest('input,textarea,dialog,[role="dialog"]') || (target instanceof HTMLElement && target.isContentEditable)))return;
+  const entry=(event.shiftKey?redoStack:undoStack).at(-1);
+  if(!entry||!('screenId' in entry)||entry.screenId!==screen.id)return;
+  event.preventDefault();
+  if(event.shiftKey)redo();else undo();
+ }
  function download(content:Blob,name:string){const url=URL.createObjectURL(content);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
  async function exportJSON(){
   if(fileBusy||drawingBusy||opening)return;
@@ -397,7 +459,7 @@
   ontoggle={toggleRoutingModel} bind:button={routingViewButton}/>
 {/snippet}
 
-<svelte:window on:beforeprint={prepareBrowserPrint} on:afterprint={finishBrowserPrint} on:keydown={e=>{if(e.key==='Escape'&&pending)pending=null;}}/>
+<svelte:window on:beforeprint={prepareBrowserPrint} on:afterprint={finishBrowserPrint} on:keydown={workspaceKeydown}/>
 <svelte:head><title>{betaTitle ? betaTitle+' · LED Studija' : 'LED Studija · 2D projektavimas'}</title><meta name="description" content="LED ekranų 2D planavimas, panelių katalogas, svorio ir galios skaičiuoklė." /></svelte:head>
 
 <header class="print-report">
@@ -504,7 +566,7 @@
       {#if mode==='signal'}
        <Signal {screen} drawingHeader={showRoutingModel?undefined:routingViewHeader} onchange={signal=>update({signal})}/>
       {:else if distribution}
-       <Power {screen} {distribution} drawingHeader={showRoutingModel?undefined:routingViewHeader} onchange={powerRouting=>update({powerRouting})}/>
+       <Power bind:this={powerEditor} {screen} {distribution} drawingHeader={showRoutingModel?undefined:routingViewHeader} onchange={updatePower}/>
       {/if}
      {/key}
     </div>

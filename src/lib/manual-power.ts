@@ -1,8 +1,9 @@
 import {cabinetPositions} from './mixed-panels.ts';
-import {powerEntryTracks, powerNeighbors} from './power-edges.ts';
 import type {PowerSettings} from './power.ts';
 import type {Screen} from './project.ts';
 import type {Cell} from './signal.ts';
+
+export type PowerCircuitSelectionChange = {before: number | null; after: number | null};
 
 const key = (c: number, r: number) => `${c},${r}`;
 
@@ -31,10 +32,7 @@ function manualDrawing(screen: Screen, settings: PowerSettings) {
   watts.set(cell, cabinets[index].panel.power);
   for (let x = cell.c; x < cell.c + (cell.span ?? 1); x++) bySlot.set(key(x, cell.r), cell);
  }
- const neighbors = powerNeighbors(cells, true);
- const entries = powerEntryTracks(cells, settings);
  const assigned = new Set<Cell>();
- const starts = new Set<number>();
  const routes: Cell[][] = [];
  const loads: number[] = [];
 
@@ -63,23 +61,10 @@ function manualDrawing(screen: Screen, settings: PowerSettings) {
    if (!restoring && owner !== undefined && owner !== index) {
     issue = `Panelė išsaugota M${owner + 1} grandinėje. Pirmiausia perbraižykite arba pašalinkite tą grandinę.`; break;
    }
-   if (!route.length && !entries.get(cell)?.some(track => !starts.has(track))) {
-    issue = settings.direction === 'rows'
-     ? 'Grandinę pradėkite atskiros eilės pasirinktame krašte.'
-     : 'Grandinę pradėkite atskiro stulpelio pasirinktame krašte.';
-    break;
-   }
-   const previous = route.at(-1);
-   if (previous && !neighbors.get(previous)?.includes(cell)) {
-    issue = 'Tęskite nuo paskutinės panelės į gretimą, besiliečiančią kraštu arba kampu.'; break;
-   }
    const power = watts.get(cell);
    if (!power || power < 0) { issue = 'Nenurodyta panelės galia.'; break; }
    if (load + power > settings.limitW) { issue = 'Ši panelė viršytų grandinės W ribą.'; break; }
-   if (!route.length) {
-    starts.add(entries.get(cell)!.find(track => !starts.has(track))!);
-    routes[index] = route;
-   }
+   if (!route.length) routes[index] = route;
    route.push(cell);
    assigned.add(cell);
    load += power;
@@ -100,7 +85,14 @@ function manualDrawing(screen: Screen, settings: PowerSettings) {
  const unassigned = cells.length - assigned.size;
  const incomplete = unassigned ? `Neprijungtų panelių skaičius: ${unassigned}.` : '';
  const numbers = routes.flatMap((route, i) => route.length ? [i + 1] : []);
- return {append, routes: routes.filter(route => route.length), numbers, unassigned, routingIssue: [firstIssue, incomplete].filter(Boolean).join(' ') || null};
+ function appendBlock(index: number, selection: Cell[]) {
+  const free = selection.filter(({c,r}) => {
+   const cell = bySlot.get(key(c,r));
+   return cell && !assigned.has(cell) && (!owners.has(cell) || owners.get(cell) === index);
+  });
+  return free.length ? append(index, free) : {cells: [], issue: 'Pažymėtame bloke nėra laisvų panelių.'};
+ }
+ return {append, appendBlock, routes: routes.filter(route => route.length), numbers, unassigned, routingIssue: [firstIssue, incomplete].filter(Boolean).join(' ') || null};
 }
 
 export function manualPowerRouteState(screen: Screen, settings: PowerSettings) {
@@ -110,6 +102,10 @@ export function manualPowerRouteState(screen: Screen, settings: PowerSettings) {
 
 export function previewManualPowerRoute(screen: Screen, settings: PowerSettings, index: number, selection: Cell[]) {
  return manualDrawing(screen, settings).append(index, selection);
+}
+
+export function previewManualPowerBlock(screen: Screen, settings: PowerSettings, index: number, selection: Cell[]) {
+ return manualDrawing(screen, settings).appendBlock(index, selection);
 }
 
 export function replaceManualPowerRoute(settings: PowerSettings, index: number, route: Cell[]): Cell[][] {

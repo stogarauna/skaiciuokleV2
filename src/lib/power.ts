@@ -48,11 +48,54 @@ function contiguousLines(cells: Cell[], byRows: boolean, reverse: boolean, track
  return lines;
 }
 
-function powerCircuits(lines: Cell[][], limit: number, byRows: boolean, watts:(cell:Cell)=>number, track:(cell:Cell)=>number) {
+function horizontalGap(a: Cell, b: Cell) {
+ return Math.max(0, a.c - b.c - (b.span ?? 1) + 1, b.c - a.c - (a.span ?? 1) + 1);
+}
+
+// A cable may link the two outside ends of neighboring, overlapping runs
+// even when a stepped edge puts those ends several cabinets apart.
+function steppedLinks(cells: Cell[], byRows: boolean) {
+ const lanes: Cell[][] = [];
+ for (const cell of cells) {
+  for (let x = cell.c; x < cell.c + (cell.span ?? 1); x++) {
+   const lane = byRows ? cell.r : x, depth = byRows ? x : cell.r;
+   (lanes[lane] ??= [])[depth] = cell;
+  }
+ }
+ const edges = lanes.map(slots => {
+  const low = slots.findIndex(Boolean), high = slots.length - 1;
+  let lowEnd = low, highStart = high;
+  while (slots[lowEnd + 1]) lowEnd++;
+  while (slots[highStart - 1]) highStart--;
+  return [
+   {cell: slots[low], min: low, max: lowEnd},
+   {cell: slots[high], min: highStart, max: high}
+  ];
+ });
+ const links = new Map<Cell, Set<Cell>>();
+ function link(a: Cell, b: Cell) {
+  if (!links.has(a)) links.set(a, new Set());
+  links.get(a)!.add(b);
+ }
+ for (let lane = 1; lane < edges.length; lane++) {
+  const previous = edges[lane - 1], next = edges[lane];
+  if (!previous || !next) continue;
+  for (const side of [0, 1]) {
+   const a = previous[side], b = next[side];
+   if (a.min > b.max || b.min > a.max) continue;
+   const across = horizontalGap(a.cell, b.cell), down = Math.abs(a.cell.r - b.cell.r);
+   if (byRows ? across > 1 : across === 1 && down > 1) {
+    link(a.cell, b.cell);
+    link(b.cell, a.cell);
+   }
+  }
+ }
+ return links;
+}
+
+function powerCircuits(lines: Cell[][], limit: number, byRows: boolean, watts:(cell:Cell)=>number,
+ track:(cell:Cell)=>number, links: Map<Cell, Set<Cell>>) {
  const ports: Cell[][] = [];
- const alongGap=(a:Cell,b:Cell)=>byRows
-  ? Math.max(0,a.c-b.c-(b.span??1)+1,b.c-a.c-(a.span??1)+1)
-  : Math.abs(a.r-b.r);
  const lineWatts=new Map(lines.map(line=>[line,line.reduce((sum,c)=>sum+watts(c),0)]));
  const byTrack = new Map<number, Set<Cell[]>>();
  for (const line of lines) {
@@ -80,8 +123,8 @@ function powerCircuits(lines: Cell[][], limit: number, byRows: boolean, watts:(c
     if (used + lineWatts.get(next)! > limit) continue;
     for (const reverse of [!backwards, backwards]) {
      const start = reverse ? next.at(-1)! : next[0];
-     const offset = alongGap(start,tail);
-     if (offset > 1) continue;
+     const offset = byRows ? horizontalGap(start,tail) : Math.abs(start.r-tail.r);
+     if (offset > 1 && !links.get(tail)?.has(start)) continue;
      // Prefer a straight transition, then preserve the alternating direction.
      const score = offset * 2 + Number(reverse === backwards);
      if (!best || score < best.score) best = {line: next, backwards: reverse, score};
@@ -190,11 +233,17 @@ function packEdgeBands(lines: Cell[][], entries: Map<Cell, number[]>, neighbors:
 }
 
 function edgeCircuits(lines: Cell[][], limit: number, byRows: boolean, watts: (cell: Cell) => number,
- track: (cell: Cell) => number, entries: Map<Cell, number[]>, baseline: Cell[][] | null, total: number) {
+ track: (cell: Cell) => number, entries: Map<Cell, number[]>, baseline: Cell[][] | null, total: number,
+ links: Map<Cell, Set<Cell>>) {
  const ordered = lines.flat();
  if (!ordered.length || total > entries.size * limit) return null;
  const rank = new Map(ordered.map((cell, index) => [cell, index]));
- const neighbors = powerNeighbors(ordered);
+ function connectedNeighbors(corners = false) {
+  const neighbors = powerNeighbors(ordered, corners);
+  for (const [cell, targets] of links) neighbors.get(cell)!.push(...targets);
+  return neighbors;
+ }
+ const neighbors = connectedNeighbors();
  const minimum = Math.ceil(total / limit);
  const offAxis = (a: Cell, b: Cell) => byRows ? a.r !== b.r : a.r === b.r;
  let best = baseline;
@@ -262,7 +311,7 @@ function edgeCircuits(lines: Cell[][], limit: number, byRows: boolean, watts: (c
  }
  if (best || ordered.length > 16) return best;
  return searchEdgeCircuits(ordered, neighbors, entries, limit, watts)
-  ?? searchEdgeCircuits(ordered, powerNeighbors(ordered, true), entries, limit, watts);
+  ?? searchEdgeCircuits(ordered, connectedNeighbors(true), entries, limit, watts);
 }
 
 export function powerPlan(screen: Screen, settings = screen.powerRouting ?? defaultPowerSettings) {
@@ -283,12 +332,13 @@ export function powerPlan(screen: Screen, settings = screen.powerRouting ?? defa
  const track = ({c,r,span=1}:Cell) => byRows ? r : settings.edge === 'right' ? screen.cols-c-span : c;
  const manual = settings.routeMode === 'manual' ? manualPowerRouteState(screen, settings) : null;
  const lines = !manual && !missingPower && !overLimit ? contiguousLines(cells,byRows,reverse,track) : [];
- const wholeLines = powerCircuits(lines,settings.limitW,byRows,watts,track);
+ const links = lines.length && (screen.removed.length || screen.mixed) ? steppedLinks(cells,byRows) : new Map<Cell, Set<Cell>>();
+ const wholeLines = powerCircuits(lines,settings.limitW,byRows,watts,track,links);
  const entries = powerEntryTracks(cells, settings);
  const straight = !wholeLines.splitLines && wholeLines.ports.every(route => entries.has(route[0])) ? wholeLines.ports : null;
  let ports = straight;
  if (lines.length && (!straight || screen.removed.length || screen.mixed)) {
-  ports = edgeCircuits(lines, settings.limitW, byRows, watts, track, entries, straight, totalWatts!);
+  ports = edgeCircuits(lines, settings.limitW, byRows, watts, track, entries, straight, totalWatts!, links);
  }
  if (manual) ports = manual.routes;
  const routingIssue = manual ? manual.routingIssue : ports === null
