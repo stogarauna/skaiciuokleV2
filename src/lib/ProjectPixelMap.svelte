@@ -15,6 +15,7 @@
  export let download:(blob:Blob,name:string)=>void;
  let view:MapView='output',busy=false,error='';
  const presets=[[1920,1080],[2560,1440],[3840,2160],[4096,2160]];
+ const outputFormats:PixelMapFormat[]=['png','jpg'];
  const splitCounts:SplitCount[]=[2,3,4];
  let activeId:number|null=null;
  let selectedPiece='';
@@ -203,13 +204,17 @@
   if(view==='output')placeOutput(d.id,{x:p.x+d.dx,y:p.y+d.dy});
   else placeScene(p.screen.id,Math.max(-1000,Math.min(1000,p.screen.x+d.dx/d.scale)),Math.max(-1000,Math.min(1000,p.screen.y+d.dy/d.scale)));
  }
- async function save(format:PixelMapFormat){
-  if(busy||issues.length||drag||!items.length)return;
+ async function save(format:PixelMapFormat,outId?:number){
+  if(busy||drag)return;
+  const entries=outId===undefined?scene.items:packed.filter(item=>item.output===outId);
+  if(outId===undefined && !entries.length)return;
+  if(outId!==undefined && outputIssues(entries,settings).length)return;
+  const size=outId===undefined?settings:outputDimensions(settings,outId);
   busy=true;error='';
   try{
-   const suffix=view==='output'?'OUT-'+page:'scenine-kompozicija';
-   const basename=(project.name.trim().slice(0,100)||'LED projektas')+'-'+suffix;
-   const file=await exportMap(items,frameSize,view,project.name,basename,format,exportMark(project));
+   const name=project.name.trim().slice(0,100)||'LED projektas';
+   const basename=outId===undefined?name+'-scenine-kompozicija':`OUT-${outId}-${name}`;
+   const file=await exportMap(entries,size,outId===undefined?'scene':'output',project.name,basename,format,exportMark(project));
    download(file.blob,file.filename);
   }catch(e){error=e instanceof Error?e.message:'Nepavyko eksportuoti vaizdo.';}
   finally{busy=false;}
@@ -222,18 +227,29 @@
    <button class:active={view==='output'} aria-pressed={view==='output'} on:click={()=>{view='output';error='';drag=null;}}>Output Map</button>
    <button class:active={view==='scene'} aria-pressed={view==='scene'} on:click={()=>{view='scene';error='';drag=null;}}>Sceninė kompozicija</button>
   </div>
-  <div class="exports">
+  {#if view==='scene'}<div class="exports">
    <button disabled={busy||!!issues.length||!!drag||!items.length} on:click={()=>save('png')}>Atsisiųsti PNG</button>
    <button disabled={busy||!!issues.length||!!drag||!items.length} on:click={()=>save('jpg')}>Atsisiųsti JPG</button>
-  </div>
+  </div>{/if}
  </div>
  {#if view==='output'}
   <div class="pages" role="group" aria-label="Išvestys">
    {#each outputs as out (out.id)}
+    {@const problems=outputIssues(packed.filter(item=>item.output===out.id),settings)}
+    <div class="output-card">
     <button class="page" class:active={out.id===page} aria-pressed={out.id===page} aria-label={'OUT '+out.id}
      on:click={()=>selectPage(out.id)} on:dragover={acceptScreenDrag} on:drop={e=>dropOnTab(e,out.id)}>
      <strong>OUT {out.id}</strong><small>{out.width} × {out.height} px</small>
     </button>
+    <div class="out-downloads" role="group" aria-label={`OUT ${out.id} atsisiuntimas`}>
+     {#each outputFormats as format}
+      <button type="button" aria-label={`Atsisiųsti OUT ${out.id} ${format.toUpperCase()}`}
+       title={problems[0]??`Atsisiųsti OUT ${out.id} ${format.toUpperCase()}`}
+       disabled={busy||!!drag||!!problems.length}
+       on:click={()=>save(format,out.id)}>↓ {format.toUpperCase()}</button>
+     {/each}
+    </div>
+    </div>
    {/each}
    <button class="add" disabled={pages.length>=maxMapOutputs} on:click={addOutput}>＋ Pridėti OUT</button>
   </div>
@@ -342,6 +358,8 @@
  .mapper button{cursor:pointer}.mapper button:disabled{opacity:.42;cursor:default}.mapper button:hover:not(:disabled){border-color:#68d7c6}
  .switch button{border-color:transparent;background:transparent}.mapper button.active{background:#22463f;color:#96f4df;border-color:#427f72}
  .exports button:first-child{background:#83e3cf;color:#102923;font-weight:650;border-color:#83e3cf}
+ .output-card{display:grid;gap:3px}.out-downloads{display:flex;gap:3px}
+ .out-downloads button{flex:1;min-height:32px;padding:4px 8px;color:#b9e5db;font-size:.78rem}
  .mapper label{display:grid;gap:5px;font-size:.83rem;color:#bacbd6}.settings,.selection{align-items:flex-end;column-gap:12px}
  .mapper input[type=number]{width:90px}.mapper select{max-width:100%}.mapper input[type=color]{width:54px;padding:4px;cursor:pointer}.times{align-self:flex-end;margin-bottom:12px;color:#8da4b2}
  .preview{background:#0b1118;border-block:1px solid #354352;display:flex;justify-content:center;padding:12px}
