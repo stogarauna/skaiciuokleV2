@@ -51,6 +51,24 @@ export async function readCatalog(fetch: typeof globalThis.fetch, forWrite=false
  return {catalog:await seedCatalog(fetch),revision:''};
 }
 
+// Display-only snapshots must never supply a revision or ETag for a catalog write.
+let lastSharedCatalog: Catalog | undefined;
+export async function readDisplayCatalog(fetch: typeof globalThis.fetch) {
+ try {
+  const snapshot = await readCatalog(fetch);
+  lastSharedCatalog = snapshot.revision ? snapshot.catalog : undefined;
+  return {...snapshot, catalogNotice: null};
+ } catch (cause) {
+  if (!blobToken()) throw cause;
+  console.warn('Shared catalog unavailable for display', cause instanceof Error ? cause.name : 'UnknownError');
+  const catalog = lastSharedCatalog ?? await seedCatalog(fetch);
+  const catalogNotice = lastSharedCatalog
+   ? 'Bendras įrangos katalogas laikinai nepasiekiamas. Rodoma paskutinė gauta katalogo kopija.'
+   : 'Bendras įrangos katalogas laikinai nepasiekiamas. Naujiems ekranams rodomas pradinis panelių katalogas.';
+  return {catalog, revision: '', catalogNotice};
+ }
+}
+
 export async function writeCatalog(catalog:Catalog,expected:string,etag?:string){
  const contents=JSON.stringify(catalog);
  const token=blobToken();

@@ -21,7 +21,7 @@
  {#if data.signedIn}
   <h1>Administravimas</h1>
   <p class="intro">Nauji projektai naudoja katalogo duomenis. Esamuose projektuose katalogas užpildo trūkstamus montavimo įrangos svorius. Jau įrašyti svoriai ir panelių specifikacijos lieka projekto kopijoje.</p>
-  {#if !data.writable}<p class="notice" role="alert">Katalogo saugykla nesukonfigūruota.</p>{/if}
+  {#if !data.writable}<p class="notice" role="alert">{data.catalogNotice??'Katalogo saugykla nesukonfigūruota.'}</p>{/if}
   {#if form?.message}<p class="notice" class:success={'saved' in form} role={'saved' in form?'status':'alert'}>{form.message}</p>{/if}
   {#if data.showBeta}
    <section class="card" id="beta-versijos" aria-labelledby="beta-heading">

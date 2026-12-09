@@ -3,14 +3,14 @@ import {panelFields} from '$lib/catalog-fields';
 import {equipmentFields, equipmentKeys, type EquipmentWeights} from '$lib/mounting';
 import type {Panel} from '$lib/project';
 import {adminConfigured, canUseBeta, isAdmin, signIn, signOut} from '$lib/server/admin-auth';
-import {canWriteCatalog, CatalogChanged, readCatalog, writeCatalog, type Catalog} from '$lib/server/catalog';
+import {canWriteCatalog, CatalogChanged, readCatalog, readDisplayCatalog, writeCatalog, type Catalog} from '$lib/server/catalog';
 import type {Actions, PageServerLoad, RequestEvent} from './$types';
 
 export const load:PageServerLoad=async ({cookies,fetch,setHeaders,locals})=>{
  setHeaders({'cache-control':'private, no-store','x-robots-tag':'noindex'});
  if(!await isAdmin(cookies))return {signedIn:false as const, configured:adminConfigured()};
- const {catalog,revision}=await readCatalog(fetch);
- return {signedIn:true as const,showBeta:canUseBeta(locals.user),catalog,revision,writable:canWriteCatalog()};
+ const {catalog,revision,catalogNotice}=await readDisplayCatalog(fetch);
+ return {signedIn:true as const,showBeta:canUseBeta(locals.user),catalog,revision,catalogNotice,writable:!catalogNotice&&canWriteCatalog()};
 };
 
 class InvalidField extends Error {}

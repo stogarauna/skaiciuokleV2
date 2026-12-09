@@ -35,8 +35,9 @@
  import {onMount,tick} from 'svelte';
  import {makeScreen,stats,parseProject,resolvePanelDepth,uid,type Panel,type Screen,type Project} from '$lib/project';
  export let betaTitle='';
- export let data:{panels:Panel[];equipmentWeights:EquipmentWeights;usage:'allowed'|'declined'|'undecided'|null;user:{username:string;role:'admin'|'user'}};
+ export let data:{catalogNotice?:string|null;panels:Panel[];equipmentWeights:EquipmentWeights;usage:'allowed'|'declined'|'undecided'|null;user:{username:string;role:'admin'|'user'}};
  $: catalog=data.panels;
+ $: depthCatalog=data.catalogNotice?[]:catalog;
  $: equipmentWeights=resolveEquipmentWeights(project.equipmentWeights,data.equipmentWeights);
  const first=data.panels.find(p=>p.name==='P2 YESTECH')??data.panels[0];
  let project:Project={version:1,revision:defaultProjectRevision,name:'Naujas LED projektas',screens:first?[makeScreen(first)]:[]};
@@ -99,7 +100,7 @@
  const powerPlans=new WeakMap<Screen,ReturnType<typeof powerPlan>>();
  $: distribution=mode==='power'?stageboxPlan(project.screens,powerPlans):null;
  $: pair=screen?compatiblePair(screen.panel,catalog):undefined;
- $: panelSpecs=screen?resolvePanelDepth(specSize==='large'&&screen.mixed?screen.mixed.large:screen.panel,catalog):null;
+ $: panelSpecs=screen?resolvePanelDepth(specSize==='large'&&screen.mixed?screen.mixed.large:screen.panel,depthCatalog):null;
  $: if(tool==='size'&&!screen?.mixed)tool='select';
  $: if(pending&&(tool!=='size'||selected!==pending.id||!['screen','project'].includes(mode)))pending=null;
  $: actualModels=screen?.mixed?cabinetCounts(screen):[];
@@ -118,7 +119,7 @@
  onMount(()=>{
   try{
    const saved=localStorage.getItem('led-studija-project-v1');
-   if(saved){project=parseProject(JSON.parse(saved),catalog);selected=project.screens[0]?.id??'';}
+   if(saved){project=parseProject(JSON.parse(saved),depthCatalog);selected=project.screens[0]?.id??'';}
   }catch{failedRestore=project;saveState='Nepavyko atkurti projekto';message='Nepavyko atkurti išsaugoto projekto. Galite atidaryti projekto JSON.';}
   ready=true;
   if(!failedRestore)return startDrawingCacheSession(()=>drawingSources(project.drawings));
@@ -339,7 +340,7 @@
   input.value='';
   const request=++openRequest;opening=true;
   try{
-   const next=await openProjectFile(file,catalog);
+   const next=await openProjectFile(file,depthCatalog);
    if(request!==openRequest)return;
    checkpoint();sectionViews={};replaceProject(next,next.screens[0]?.id??'');message='Projektas sėkmingai atidarytas.';
   }catch(e){if(request===openRequest)message=e instanceof Error?e.message:'Nepavyko atidaryti projekto.';}
@@ -423,7 +424,7 @@
    pixelMapBusy=false;
   }
  }
- function exportDXF(){try{downloadDXF(visible,mode==='project'?project.name:screen.name,catalog,project.revision);}catch{message='Nepavyko eksportuoti DXF.';}}
+ function exportDXF(){try{downloadDXF(visible,mode==='project'?project.name:screen.name,depthCatalog,project.revision);}catch{message='Nepavyko eksportuoti DXF.';}}
  async function exportPNG(){
   if(!svg)return;
   const mark=exportMark(project);
@@ -479,6 +480,7 @@
   </div>
   <div class="header-actions"><label class="button secondary">↥ <span>Atidaryti</span><input class="file-input" type="file" accept=".zip,.json,application/zip,application/json" on:change={importJSON} /></label><button class="secondary" disabled={fileBusy||drawingBusy||opening} on:click={exportJSON}>↓ <span>{fileBusy?'Išsaugoma…':'Išsaugoti'}</span></button><button class="primary" aria-label="Suvestinė" aria-haspopup="dialog" on:click={e=>reportDialog.open(e.currentTarget)} disabled={!project.screens.length}>↓ <span>Suvestinė</span></button>{#if data.user.role==='admin'}<a href="/admin" class="button secondary">Administravimas</a>{/if}<form method="POST" action="/logout"><button class="secondary" title={data.user.username}>Atsijungti</button></form></div>
  </header>
+ {#if data.catalogNotice}<p class="catalog-notice" role="status">{data.catalogNotice}</p>{/if}
  <div class="workspace" class:beta-workspace={!!betaTitle}>
   <aside class="sidebar">
    <div class="section-heading"><span>PROJEKTO EKRANAI</span><span class="count">{project.screens.length}</span></div>
@@ -652,9 +654,11 @@
  <div class="catalog-grid">{#each filtered as p}<article class="catalog-card"><span class="mini-panel">▦</span><h3>{p.name}</h3><p>{f(p.widthM*1000,0)} × {f(p.heightM*1000,0)}{p.depthM?` × ${f(p.depthM*1000)}`:''} mm · {p.resX} × {p.resY} px</p><div class="catalog-metrics"><span>{p.weightKg===null?'—':`${f(p.weightKg)} kg`}</span><span>{p.power===null?'—':`${f(p.power)} W`}</span></div><div class="form-actions"><button class="primary" on:click={()=>add(p)}>＋ Ekranas</button></div></article>{/each}{#if !filtered.length}<p>Modelių nerasta.</p>{/if}</div>
  <p class="catalog-footnote">Ekrano specifikacijos išsaugomos projekto JSON faile.</p></div></div>
 {/if}
-<section class="print-report"><table><thead><tr><th>Ekranas / modelis</th><th>Geometrija</th><th>Rezoliucija</th><th>Panelės</th><th>Plotas</th><th>Svoris</th><th>Galia</th></tr></thead><tbody>{#each project.screens as s}{@const t=stats(s)}{@const geo=geometry({...s,panel:resolvePanelDepth(s.panel,catalog)})}<tr><td>{s.name}{#if s.mixed}{#each cabinetCounts(s) as item}<br/>{item.panel.name} · {item.count} vnt.{/each}{:else}<br/>{s.panel.name}{/if}</td><td>{f(geo.angle)}° / jungtis<br/>{f(geo.width)} × {f(geo.depth)} m (plotis × gylis)<br/>R: {geo.radius===null?'∞':`${f(geo.radius)} m`}</td><td>{t.pxW} × {t.pxH}</td><td>{t.n}</td><td>{f(t.area)} m²</td><td>{t.weight===null?'—':`${f(t.weight)} kg`}</td><td>{t.power===null?'—':`${f(t.power/1000)} kW`}</td></tr>{/each}</tbody></table><p>Iš viso: {totals.n} panelių · {f(totals.area)} m² · {f(totals.weight)} kg{totals.missingWeight?' (nepilna suma)':''} · {f(totals.power/1000)} kW{totals.missingPower?' (nepilna suma)':''}</p><p>Galia ir panelių svoris pagal projekto katalogą. Konstrukcijų svoris neįtrauktas. Duomenis reikia patikrinti.</p>{#if !pageMarginFooter}<p class="print-export-mark">{projectCopyright}</p>{/if}</section>
+<section class="print-report"><table><thead><tr><th>Ekranas / modelis</th><th>Geometrija</th><th>Rezoliucija</th><th>Panelės</th><th>Plotas</th><th>Svoris</th><th>Galia</th></tr></thead><tbody>{#each project.screens as s}{@const t=stats(s)}{@const geo=geometry({...s,panel:resolvePanelDepth(s.panel,depthCatalog)})}<tr><td>{s.name}{#if s.mixed}{#each cabinetCounts(s) as item}<br/>{item.panel.name} · {item.count} vnt.{/each}{:else}<br/>{s.panel.name}{/if}</td><td>{f(geo.angle)}° / jungtis<br/>{f(geo.width)} × {f(geo.depth)} m (plotis × gylis)<br/>R: {geo.radius===null?'∞':`${f(geo.radius)} m`}</td><td>{t.pxW} × {t.pxH}</td><td>{t.n}</td><td>{f(t.area)} m²</td><td>{t.weight===null?'—':`${f(t.weight)} kg`}</td><td>{t.power===null?'—':`${f(t.power/1000)} kW`}</td></tr>{/each}</tbody></table><p>Iš viso: {totals.n} panelių · {f(totals.area)} m² · {f(totals.weight)} kg{totals.missingWeight?' (nepilna suma)':''} · {f(totals.power/1000)} kW{totals.missingPower?' (nepilna suma)':''}</p><p>Galia ir panelių svoris pagal projekto katalogą. Konstrukcijų svoris neįtrauktas. Duomenis reikia patikrinti.</p>{#if !pageMarginFooter}<p class="print-export-mark">{projectCopyright}</p>{/if}</section>
 
 <style>
+ .catalog-notice{margin:0;padding:8px 20px;background:#302a1d;color:#f8df9c;font-size:13px}
+ @media print{.catalog-notice{display:none}}
  .project-fields{display:grid;grid-template-columns:minmax(6rem,25rem) minmax(5.6rem,8rem);gap:10px}
  @media(max-width:760px){
   .project-title{min-width:min(100%,13rem)}
