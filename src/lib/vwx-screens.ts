@@ -1,9 +1,10 @@
 import {makeScreen,type Panel,type Screen} from './project.ts';
 import {compatiblePair} from './mixed-panels.ts';
-import type {VwxScene,VwxVec3} from './vwx-types.ts';
+import {solidFaceOf,type SolidFaceKind,type VwxScene,type VwxVec3} from './vwx-types.ts';
+import {defaultMounting} from './mounting.ts';
 
 type CadPanel=VwxScene['panels'][number];
-export type VwxModel={key:string;name:string;width:number;height:number;unidentified?:boolean};
+export type VwxModel={key:string;name:string;width:number;height:number;surface?:SolidFaceKind;unidentified?:boolean};
 type Cell={c:number;r:number;span:number;model:string};
 export type VwxScreenGroup={
  id:string;layerId:string;wallIds:string[];name:string;models:VwxModel[];count:number;hiddenByClass:boolean;
@@ -131,8 +132,8 @@ export function detectVwxScreens(scene:VwxScene):VwxScreenGroup[]{
  for(const cad of scene.panels){
   const width=Math.round(distance(cad.front[0],cad.front[1])),height=Math.round(distance(cad.front[0],cad.front[3]));
   const zs=cad.front.map(p=>p[2]),low=Math.min(...zs),high=Math.max(...zs);
-  const unidentified=cad.provenance==='screen-grid';
-  const model={name:cad.model,width,height,unidentified,key:JSON.stringify([cad.model,width,height,unidentified])};
+  const surface=solidFaceOf(cad),unidentified=!!cad.provenance;
+  const model={name:cad.model,width,height,unidentified,surface,key:JSON.stringify([cad.model,width,height,unidentified])};
   if(!layers.has(cad.layerId))layers.set(cad.layerId,[]);
   layers.get(cad.layerId)!.push({model,cad,low,high});
   for(const pt of cad.front)minSceneX=Math.min(minSceneX,pt[0]);
@@ -164,11 +165,12 @@ export function detectVwxScreens(scene:VwxScene):VwxScreenGroup[]{
    const x=(centre[0]-minSceneX-shape.cols*models[0].width/2)/1000,y=(maxSceneZ-hi[2])/1000;
    if(Math.abs(x)>1000||Math.abs(y)>1000)shape.issue='Ekrano padėtis viršija projekto koordinačių ribas.';
    const hiddenByClass=block.some(({cad})=>hiddenClasses.has(cad.classId??'')||hiddenClasses.has(cad.sourceClassId??''));
-   groups.push({id:JSON.stringify([layerId,wallIds]),layerId,wallIds,name:'',models,count:block.length,hiddenByClass,x,y,centre,...shape});
+   groups.push({id:JSON.stringify([layerId,wallIds]),layerId,wallIds,name:'',models,count:models[0].surface?0:block.length,hiddenByClass,x,y,centre,...shape});
   }
  }
  groups.sort((a,b)=>a.x-b.x||a.y-b.y||a.id.localeCompare(b.id));
- return groups.map((g,i)=>({...g,name:`Ekranas ${i+1}`}));
+ let screens=0,faces=0;
+ return groups.map(g=>({...g,name:g.models[0].surface?g.models[0].name+' '+(++faces):'Ekranas '+(++screens)}));
 }
 
 export function vwxScreenLayers(scene:VwxScene,groups:VwxScreenGroup[]){
@@ -189,8 +191,16 @@ export function initialVwxScreenSelection(layers:ReturnType<typeof vwxScreenLaye
  ])));
 }
 
+// A solid describes the whole screen. Only a selected rental cabinet establishes
+// the panel grid. Allow millimetre rounding over the complete dimension.
+export function solidPanelGrid(face:VwxModel,panel:Panel){
+ const width=1000*panel.widthM,height=1000*panel.heightM;
+ const cols=Math.round(face.width/width),rows=Math.round(face.height/height);
+ if(!(cols>=1&&cols<=100&&rows>=1&&rows<=100&&cols*rows<=5000))return;
+ if(Math.abs(cols*width-face.width)<=1&&Math.abs(rows*height-face.height)<=1)return {cols,rows};
+}
 export const matchingVwxModels=(model:VwxModel,catalog:Panel[])=>catalog.filter(
- p=>Math.abs(1000*p.widthM-model.width)<=1&&Math.abs(1000*p.heightM-model.height)<=1);
+ p=>model.surface?!!solidPanelGrid(model,p):Math.abs(1000*p.widthM-model.width)<=1&&Math.abs(1000*p.heightM-model.height)<=1);
 export function suggestedVwxModel(model:VwxModel,catalog:Panel[]){
  if(model.unidentified)return '';
  const choices=matchingVwxModels(model,catalog),normal=(s:string)=>s.replace(/[^\p{L}\d]/gu,'').toLowerCase();
@@ -211,11 +221,17 @@ export function createVwxScreen(group:VwxScreenGroup,name:string,mapping:Record<
  if(distinct.length>2||wide&&compatiblePair(base,[wide])?.large.name!==wide.name)
   throw Error('Šių katalogo modelių negalima derinti viename ekrane.');
  if(!name.trim())throw Error('Įrašykite ekrano pavadinimą.');
+ const linked={...makeScreen(base),name:name.trim(),x:group.x,y:group.y,
+  vwxSource:{layerId:group.layerId,wallIds:[...group.wallIds],folded:group.folded}};
+ const face=group.models[0];
+ if(face.surface){
+  const grid=solidPanelGrid(face,base);
+  if(!grid)throw Error('Parinktos panelės neužpildo visos sienelės.');
+  return {...linked,...grid,...(face.surface==='riser-face'?{mounting:{...defaultMounting(),mode:'standing' as const}}:{})};
+ }
  const {cols,rows}=group,occupied=new Set<string>(),anchors:string[]=[];
  for(const {c,r,span} of group.cells){for(let dx=0;dx<span;dx++)occupied.add(c+dx+','+r);if(span===2)anchors.push(c+','+r);}
  const removed:string[]=[];
  for(let r=0;r<rows;r++)for(let c=0;c<cols;c++)if(!occupied.has(c+','+r))removed.push(c+','+r);
- return {...makeScreen(base),name:name.trim(),cols,rows,x:group.x,y:group.y,removed,
-  ...(wide?{mixed:{large:structuredClone(wide),anchors}}:{}),
-  vwxSource:{layerId:group.layerId,wallIds:[...group.wallIds],folded:group.folded}};
+ return {...linked,cols,rows,removed,...(wide?{mixed:{large:structuredClone(wide),anchors}}:{})};
 }

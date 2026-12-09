@@ -91,3 +91,23 @@ test('Spotlight screen owners preserve adjacent screens and leave unbranded cabi
  assert.equal(createVwxScreen(groups[0],'A',{[model.key]:'P2 XR'},choices).panel.resX,192);
  assert.equal(createVwxScreen(groups[1],'B',{[model.key]:choices[0].name},choices).panel.resX,128);
 });
+
+test('each riser face remains a screen and only whole catalogue cabinets establish its grid',()=>{
+ const faces=[0,1].map((n)=>{
+  const p=panel('riser-'+n,0,0,2200,n?0:2000,n?2000:0);
+  p.front.slice(2).forEach(v=>v[2]=3700);
+  p.back=p.front.map(([x,y,z])=>[x+(n?50:0),y+(n?0:50),z]);
+  return {...p,provenance:'riser-face' as const,model:'Pakylos LED sienelė'};
+ });
+ const groups=detectVwxScreens(scene(faces));assert.equal(groups.length,2);
+ const g=groups[0],m=g.models[0];
+ assert.deepEqual([m.width,m.height,g.count,g.issue],[2000,1500,0,'']);
+ assert.equal(suggestedVwxModel(m,catalog),'');
+ assert.throws(()=>createVwxScreen(g,'Side',{},catalog),/katalogo/);
+ const uneven={...catalog[0],widthM:.6,name:'600 mm'};
+ assert.throws(()=>createVwxScreen(g,'Side',{[m.key]:uneven.name},[uneven]),/katalogo/);
+ const screen=createVwxScreen(g,'Side',{[m.key]:catalog[0].name},catalog);
+ assert.deepEqual([screen.cols,screen.rows,stats(screen).n,stats(screen).pxW,screen.mounting?.mode],[4,3,12,512,'standing']);
+ assert.equal(alreadyImported(g,[screen]),true);
+ assert.equal(alreadyImported(groups[1],[screen]),false);
+});

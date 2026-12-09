@@ -4,7 +4,7 @@
  import type {VwxPanel} from './vwx-types';
  import type {Panel,Screen} from './project';
  import type {VwxScene} from './vwx-types';
- import {alreadyImported,createVwxScreen,detectVwxScreens,initialVwxScreenSelection,matchingVwxModels,suggestedVwxModel,vwxScreenLayers,type VwxScreenGroup} from './vwx-screens';
+ import {alreadyImported,createVwxScreen,detectVwxScreens,initialVwxScreenSelection,matchingVwxModels,solidPanelGrid,suggestedVwxModel,vwxScreenLayers,type VwxScreenGroup} from './vwx-screens';
  export let scene:VwxScene;
  export let catalog:Panel[];
  export let screens:Screen[];
@@ -42,10 +42,11 @@
 {#if groups.length}
  <details class="vwx-import">
   <summary>Ekranai projekte <small>· {groups.length}</small></summary>
-  {#if models.some(m=>m.unidentified)}<p>VWX tinklelis nurodo panelių matmenis ir kiekį. Raiškai, galiai ir svoriui parinkite savo katalogo modelį.</p>{/if}
+  {#if models.some(m=>m.unidentified&&!m.surface)}<p>VWX tinklelis nurodo panelių matmenis ir kiekį. Raiškai, galiai ir svoriui parinkite savo katalogo modelį.</p>{/if}
+  {#if models.some(m=>m.surface)}<p>Vientisos LED sienelės rodomos pagal brėžinio matmenis. Parinkite panelės modelį, kad sukurtumėte ekraną ir apskaičiuotumėte jo raišką.</p>{/if}
   <div class="models">
    {#each models as m (m.key)}
-    <label><span>{m.unidentified?'Bendras katalogo modelis':m.name} · {metres(m.width)} × {metres(m.height)} m</span>
+    <label><span>{m.surface?m.name:m.unidentified?'Bendras katalogo modelis':m.name} · {metres(m.width)} × {metres(m.height)} m</span>
      <select value={mapping[m.key]} on:change={e=>chosenModels={...chosenModels,[m.key]:e.currentTarget.value}} aria-label={'Katalogo modelis: '+m.name}>
       <option value="">Pasirinkti katalogo modelį</option>
       {#each matchingVwxModels(m,catalog) as p}<option value={p.name}>{p.name}</option>{/each}
@@ -71,7 +72,12 @@
        <input type="checkbox" aria-label={'Kurti '+names[g.id]} checked={!!included[g.id]&&!exists} disabled={exists||!!g.issue}
         on:change={e=>included={...included,[g.id]:e.currentTarget.checked}}/>
        <input type="text" aria-label="Ekrano pavadinimas" bind:value={names[g.id]} disabled={exists} />
-       <span>{g.count} panel. {#if g.cols}· {metres(g.cols*g.models[0].width)} × {metres(g.rows*g.models[0].height)} m {g.folded?'(išklotinė)':''}{/if}</span>
+       {#if g.models[0].surface}
+        {@const face=g.models[0]}
+        {@const selectedModel=catalog.find(p=>p.name===(overrides[g.id]?.[face.key]??mapping[face.key]))}
+        {@const grid=selectedModel&&solidPanelGrid(face,selectedModel)}
+        <span>{metres(face.width)} × {metres(face.height)} m{#if grid} · {grid.cols} × {grid.rows} panel.{/if}</span>
+       {:else}<span>{g.count} panel. {#if g.cols}· {metres(g.cols*g.models[0].width)} × {metres(g.rows*g.models[0].height)} m {g.folded?'(išklotinė)':''}{/if}</span>{/if}
        {#if g.hiddenByClass}<small>VWX faile paslėpta panelių klasė</small>{/if}
        {#if !exists&&!g.issue}
         {#each g.models.filter(m=>m.unidentified) as m (m.key)}

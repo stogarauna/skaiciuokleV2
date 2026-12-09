@@ -1,7 +1,8 @@
 import { createVwxClassIndex, vwxClassId, vwxLayerVisibility } from './vwx-classes.ts';
 import {isRoofStructure, makeRoofGroup, roofMeshVertices} from './vwx-roof.ts';
+import {solidFaceKind,solidScreenFace} from './vwx-solid-face.ts';
 import { readVwxBlocks } from './vwx-stream.ts';
-import type { VwxObject, VwxPanel, VwxScene, VwxVec3 } from './vwx-types.ts';
+import type { SolidFaceKind, VwxObject, VwxPanel, VwxScene, VwxVec3 } from './vwx-types.ts';
 
 type Matrix = number[];
 type Bounds = [number, number, number, number, number, number];
@@ -12,7 +13,7 @@ type ScreenBuild = { count?: number; tileGroups: Map<number,TileGeometry[]> };
 type NativeNode = { id: string; parent: number; matrix: Matrix; bounds?: Bounds; equipment?: Equipment; rigRecord?: 'Hoist'|'Truss'; hoistName?:string; panelRecord?: string; classId?: string; screen?: ScreenBuild; rigPositionName?:string; trussRecordName?:string; trussItemName?:string };
 type PositionBranch = {owner:NativeNode; group:number};
 type Pending = { parent: number; node?: NativeNode; layer?: boolean; group?: boolean; roofGroupClass?: string; screenOwner?: NativeNode; positionBranch?:PositionBranch };
-type VwxReadOptions = {readPanelRecords?: boolean; readRigRecords?:boolean;readRoofRecords?:boolean; readPositionTrusses?:boolean};
+export type VwxReadOptions = {readSolidFaces?:boolean;readPanelRecords?: boolean; readRigRecords?:boolean;readRoofRecords?:boolean; readPositionTrusses?:boolean};
 
 const little = true;
 const utf16 = new TextDecoder('utf-16le');
@@ -148,7 +149,7 @@ function authoredTiles(n:NativeNode, layerId:string):VwxPanel[] {
 
 function makeLayer(name: string, id: string) {
  return {info:{name,id} as Layer, pointer:0, groups:new Set<number>(), roofGroups:new Map<number,string>(), screenGroups:new Map<number,NativeNode>(), positionGroups:new Map<number,PositionBranch>(), nodes:new Map<number,NativeNode>(),
-  layerBounds:undefined as Bounds|undefined, context:[] as VwxObject[], seen:0, seed:73};
+  faces:[] as VwxPanel[], layerBounds:undefined as Bounds|undefined, context:[] as VwxObject[], seen:0, seed:73};
 }
 type LayerData=ReturnType<typeof makeLayer>;
 
@@ -173,7 +174,7 @@ function contextObject(layer: LayerData, id: string, name: string, points: VwxVe
  return {id,layerId:layer.info.id,classId,kind:'context',name,position:center.map(round) as VwxVec3,...(path ? {vertices:points} : {corners:points})};
 }
 
-function nativeContext(d: DataView, type: number, layer: LayerData, offset: number) {
+function nativeContext(d: DataView, type: number, layer: LayerData, offset: number, faceKind?:SolidFaceKind) {
  // Groups have no local transform. Only trace their real placed children, never
  // children of a PIO/symbol that already has a placed transform of its own.
  if(type===25 && d.byteLength>=258) {
@@ -185,7 +186,13 @@ function nativeContext(d: DataView, type: number, layer: LayerData, offset: numb
   });
  } else if([24,40,84].includes(type)) {
   const box=bounds(d), transform=type===40?identity:matrixAt(d,204);
-  if(box && transform)addContext(layer,()=>contextObject(layer,objectId(d,offset),'3D objekto gabaritai',corners(box,transform),false,vwxClassId(d)));
+  if(box && transform){
+   if(faceKind){
+    const face=solidScreenFace(corners(box,transform),faceKind,objectId(d,offset),layer.info.id,vwxClassId(d));
+    if(face)layer.faces.push(face);
+   }
+   addContext(layer,()=>contextObject(layer,objectId(d,offset),'3D objekto gabaritai',corners(box,transform),false,vwxClassId(d)));
+  }
  }
 }
 
@@ -234,6 +241,7 @@ function finishLayer(layer: LayerData, scene: VwxScene) {
  const direct=(n:NativeNode)=>n.parent===layer.pointer||layer.groups.has(n.parent);
  const layerId=layer.info.id, before=scene.objects.length;
  const positioned=positionedTrusses(layer);
+ for(const face of layer.faces)scene.panels.push(face);
  for(const truss of positioned.objects)scene.objects.push(truss);
  for(const n of layer.nodes.values()){
   const e=n.equipment, owner=layer.nodes.get(n.parent);
@@ -267,7 +275,8 @@ function finishLayer(layer: LayerData, scene: VwxScene) {
   if(item)layer.context.push(item);
  }
  // Filter after sampling, so unrelated context vertices used in saved measurements keep their IDs.
- const context=layer.context.filter(o=>!positioned.resolved.has(o.id));
+ const faceIds=new Set(layer.faces.map(p=>p.id));
+ const context=layer.context.filter(o=>!positioned.resolved.has(o.id)&&!faceIds.has(o.id));
  if(context.length)scene.contextSimplified=true;
  scene.objects.push(...context);
  scene.layers.push(layer.info);
@@ -408,7 +417,13 @@ function sceneBuilder(fileName: string,options:VwxReadOptions) {
     const count=screenTileCount(d);
     if(count)n.screen.count=count;
    }
-  } else if(direct)nativeContext(d,type,layer,offset);
+  } else if(direct){
+   // Infer surfaces only in placed, visible design layers. Hidden reference
+   // drawings can contain a displaced second copy of the complete stage.
+   const kind=options.readSolidFaces!==false && layer.info.nativeVisibility!=='hidden' && (type===24||type===84)
+    ? solidFaceKind(classes.resourceName(classIndex)??'') : undefined;
+   nativeContext(d,type,layer,offset,kind);
+  }
  }
  return {visit,finish(){
   if(layer)finishLayer(layer,scene);

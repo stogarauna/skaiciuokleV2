@@ -1,4 +1,5 @@
 <script lang="ts">
+ import {solidFaceOf} from './vwx-types';
  import {onDestroy,tick} from 'svelte';
  import {vwxObjectLabel,type VwxScene} from './vwx-types';
  import {overhead} from './vwx-overhead';
@@ -89,6 +90,7 @@
  $: pointLabels=Object.fromEntries([...allPoints,...allManual].map((o,i)=>[o.id,'T'+(i+1)]));
  $: bounds=vwxBounds(visible);
  $: styles=panelStyles(scene.panels);
+ $: visibleFaces=visible.panels.filter(solidFaceOf).length;
  $: hoists=visible.objects.filter(o=>o.kind==='hoist').sort((a,b)=>a.name.localeCompare(b.name,'lt',{numeric:true}));
  $: visibleRoles=rigRoleCounts(hoists,pointRoles);
  $: visibleRigCount=hoists.length+(planOpen?manualPoints.length:0);
@@ -317,7 +319,7 @@
  {#if scene.contextSimplified&&!state.hiddenKinds.includes('context')}<small>Arenos ir kitų objektų geometrija rodoma supaprastintai.</small>{/if}
  {#if !planOpen&&chosen}<div class="bar selection"><span>{chosen.name} · {layerNames.get(chosen.layer)}</span><button type="button" on:click={()=>{update({...state,hiddenObjects:toggle(state.hiddenObjects,chosen!.id)});selected='';}}> {state.hiddenObjects.includes(chosen.id)?'Rodyti objektą':'Slėpti objektą'}</button></div>{/if}
  <details>
-  <summary>Sluoksniai, klasės ir objektai <small>{visible.panels.length} panel. · {hoists.length} kelt.</small></summary>
+  <summary>Sluoksniai, klasės ir objektai <small>{visible.panels.length-visibleFaces} panel. · {#if visibleFaces}LED sienelių: {visibleFaces} · {/if}{hoists.length} kelt.</small></summary>
   <div class="buttons"><button type="button" on:click={()=>presetVisibility(true)}>Tik ekranai</button><button type="button" on:click={()=>presetVisibility(false)}>Rodyti viską</button>
    {#if hasNativeVisibility}<button type="button" on:click={useNativeVisibility}>Kaip VWX brėžinyje</button>{/if}</div>
   <div class="checks" aria-label="Objektų tipai">{#each kinds as kind}<label><input type="checkbox" checked={!state.hiddenKinds.includes(kind.id)} on:change={()=>update({...state,hiddenKinds:toggle(state.hiddenKinds,kind.id)})}/>{kind.name}</label>{/each}</div>

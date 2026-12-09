@@ -12,7 +12,8 @@
  import {annotatedImageSheet,composeDrawingSheets,rasterizeRigPlan,type DrawingSheet} from './drawing-sheets';
  import {drawingFields as exportFields,screenFieldValues,withAssignedScreens,exportScreenTable} from './vwx-drawing-export';
  import {drawVwxFront} from './vwx-front-export';
- import type {VwxScene} from './vwx-types';
+ import {solidFaceOf,type VwxScene} from './vwx-types';
+ import type {VwxReadOptions} from './vwx-scene';
  import ModelViewBar from './ModelViewBar.svelte';
  import {imageScreenFocus} from './drawing-focus';
  import RigOverlay from './RigOverlay.svelte';
@@ -552,19 +553,19 @@
   }
   pdfChoice.finish([...pages]);
  }
- function parseVwx(file:File,{readPanelRecords=true,readRigRecords=true,readRoofRecords=true,readPositionTrusses=true}={}){
+ function parseVwx(file:File,options:VwxReadOptions={}){
   return new Promise<VwxScene>((resolve,reject)=>{
    const worker=new Worker(new URL('./vwx.worker.ts',import.meta.url),{type:'module'});
    const done=()=>{worker.terminate();cancelVwx=undefined;};
    cancelVwx=()=>{done();reject(new DOMException('VWX įkėlimas atšauktas.','AbortError'));};
    worker.onerror=()=>{done();reject(new Error('Nepavyko perskaityti VWX failo.'));};
    worker.onmessage=({data})=>{
-    if(data.type==='progress'){importProgress=(readPositionTrusses?'Skaitomas':'Tikrinamas ankstesnis modelis')+' „'+file.name+'“ · '+Math.round(data.percent)+' %';return;}
+    if(data.type==='progress'){importProgress=(options.readSolidFaces!==false?'Skaitomas':'Tikrinamas ankstesnis modelis')+' „'+file.name+'“ · '+Math.round(data.percent)+' %';return;}
     done();
     if(data.type==='done')resolve(data.scene);
     else reject(new Error(data.message||'Nepavyko perskaityti VWX modelio.'));
    };
-   worker.postMessage({file,readPanelRecords,readRigRecords,readRoofRecords,readPositionTrusses});
+   worker.postMessage({file,options});
   });
  }
  async function loadVwx(file:File){
@@ -574,9 +575,10 @@
   const {source,blob}=await prepareVwxScene(scene);
   if(disposed)return;
   const previous=await previousVwxDrawing(models,source,scene,
-   ()=>parseVwx(file,{readPositionTrusses:false}),
-   ()=>parseVwx(file,{readRoofRecords:false,readRigRecords:false,readPositionTrusses:false}),
-   ()=>parseVwx(file,{readRoofRecords:false,readRigRecords:false,readPanelRecords:false,readPositionTrusses:false}));
+   ...(scene.panels.some(solidFaceOf)?[()=>parseVwx(file,{readSolidFaces:false})]:[]),
+   ()=>parseVwx(file,{readPositionTrusses:false,readSolidFaces:false}),
+   ()=>parseVwx(file,{readRoofRecords:false,readRigRecords:false,readPositionTrusses:false,readSolidFaces:false}),
+   ()=>parseVwx(file,{readRoofRecords:false,readRigRecords:false,readPanelRecords:false,readPositionTrusses:false,readSolidFaces:false}));
   const positionParts=previous?scene.objects.filter(o=>o.rigPositionId):[];
   return {source,previous,blob,positionParts};
  }

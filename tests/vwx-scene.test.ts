@@ -268,3 +268,29 @@ test('named roof group preserves placed CAD segments and polylines with original
  assert.deepEqual(roof.vertices,[[4,5,70],[100,250,85],[600,500,0],[700,-300,0]]);
  assert.deepEqual(roof.edges,[[0,1],[2,3]]);
 });
+
+test('placed LED riser faces keep their world orientation and skip stage decks, nested graphics and hidden reference copies',async()=>{
+ const names=['Show - LED risers','Show - risers'];
+ const classes=names.map((_,i)=>{const r=record(94,186);r.writeUInt32LE(i+1,26);return r;});
+ const reference=layer('Previous revision',true);reference.writeInt16LE(-1,216);
+ function face(parent:number,classIndex:number,matrix:number[]){
+  const r=record(24,324,parent);r.writeUInt32LE(classIndex,32);
+  [2000,1500,50,0,0,0].forEach((v,i)=>r.writeDoubleLE(v,156+8*i));
+  matrix.forEach((v,i)=>r.writeDoubleLE(v,204+8*i));return r;
+ }
+ const side=[0,1,0,0,0,-1,1,0,0,100,200,3700];
+ const deck=[1,0,0,0,1,0,0,0,1,100,200,2200];
+ const bytes=Buffer.concat([resourceDirectory(names),...classes,layer('Stage',true),record(44,118,100),
+  face(100,1,side),face(100,1,deck),face(100,2,side),placed(100,0,0,0),face(101,1,side),
+  reference,record(44,118,200),face(200,1,side)]);
+ const s=await sceneFromVwxBlocks('Stage.vwx',split(bytes));
+ assert.equal(s.panels.length,1);
+ const [p]=s.panels;
+ assert.equal(p.provenance,'riser-face');
+ assert.deepEqual(p.front,[[100,200,2200],[100,2200,2200],[100,2200,3700],[100,200,3700]]);
+ assert.deepEqual(p.back[0],[150,200,2200]);
+ assert.ok(!s.objects.some(o=>o.id===p.id));
+ const previous=await sceneFromVwxBlocks('Stage.vwx',split(bytes),{readSolidFaces:false});
+ assert.equal(previous.panels.length,0);
+ assert.ok(previous.objects.some(o=>o.id===p.id&&o.kind==='context'));
+});

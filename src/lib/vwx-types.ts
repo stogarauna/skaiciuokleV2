@@ -1,5 +1,11 @@
 import type {VwxVisibility} from './vwx-classes.ts';
 
+export type SolidFaceKind = 'riser-face' | 'screen-face';
+export function solidFaceOf(panel:VwxPanel){
+ const origin=panel.provenance;
+ return origin==='riser-face'||origin==='screen-face'?origin:undefined;
+}
+
 export type VwxVec3 = [number, number, number];
 export interface VwxCategory {id:string;name:string;nativeVisibility?:VwxVisibility}
 
@@ -10,7 +16,7 @@ export interface VwxPanel {
  sourceClassId?: string;
  wallId: string;
  model: string;
- provenance?: 'screen-grid';
+ provenance?: 'screen-grid' | SolidFaceKind;
  front: VwxVec3[];
  back: VwxVec3[];
 }
@@ -90,7 +96,7 @@ export function validVwxScene(value: unknown): value is VwxScene {
    return group.edges.every(edge=>Array.isArray(edge)&&edge.length===2&&edge.every(i=>Number.isInteger(i)&&i>=0&&i<count));
   }))return false;
  }
- return value.panels.every(p => placed(p) && named(p.wallId) && named(p.model) && (p.provenance === undefined || p.provenance === 'screen-grid') && corners(p.front, 4) && corners(p.back, 4))
+ return value.panels.every(p => placed(p) && named(p.wallId) && named(p.model) && (p.provenance === undefined || p.provenance==='screen-grid' || p.provenance==='riser-face' || p.provenance==='screen-face') && corners(p.front, 4) && corners(p.back, 4))
   && value.objects.every(o => placed(o) && (o.rigPositionId===undefined || named(o.rigPositionId)) && (o.rigPositionName===undefined || named(o.rigPositionName)) && ['hoist', 'truss', 'context'].includes(String(o.kind)) && named(o.name)
    && point(o.position) && (o.corners === undefined || corners(o.corners, 8))
    && (o.vertices === undefined || (Array.isArray(o.vertices) && o.vertices.length >= 2 && o.vertices.length <= 64 && o.vertices.every(point))));
