@@ -12,7 +12,6 @@
  import {downloadDXF} from '$lib/dxf';
  import {drawExportFooter,exportFooterHeight} from '$lib/export-footer';
  import {createPixelMap,pixelMapDimensions,type PixelMapFormat} from '$lib/pixel-map';
- import UsagePreference from '$lib/UsagePreference.svelte';
  import RiggingSummary from '$lib/RiggingSummary.svelte';
  import {projectTrusses} from '$lib/rigging-summary';
  import Mounting from '$lib/Mounting.svelte';
@@ -35,7 +34,7 @@
  import {onMount,tick} from 'svelte';
  import {makeScreen,stats,parseProject,resolvePanelDepth,uid,type Panel,type Screen,type Project} from '$lib/project';
  export let betaTitle='';
- export let data:{catalogNotice?:string|null;panels:Panel[];equipmentWeights:EquipmentWeights;usage:'allowed'|'declined'|'undecided'|null;user:{username:string;role:'admin'|'user'}};
+ export let data:{catalogNotice?:string|null;panels:Panel[];equipmentWeights:EquipmentWeights;user:{username:string;role:'admin'|'user'}};
  $: catalog=data.panels;
  $: depthCatalog=data.catalogNotice?[]:catalog;
  $: equipmentWeights=resolveEquipmentWeights(project.equipmentWeights,data.equipmentWeights);
@@ -643,9 +642,6 @@
    {/if}
   </aside>
  </div>
- {#if data.usage}
-  <footer class="workspace-footer"><UsagePreference initial={data.usage} /></footer>
- {/if}
 </div>
 {#if message}<div class="toast" role="status">{message}{#if project===clearedProject&&undoStack.length}<button class="undo-clear" on:click={()=>{undo();message='';}}>Atšaukti išvalymą</button>{/if}<button aria-label="Uždaryti pranešimą" on:click={()=>message=''}>×</button></div>{/if}
 <ReportExportDialog bind:this={reportDialog} onexport={exportPDF}/>
@@ -669,9 +665,7 @@
  .ratio-suggestion p{font-size:11px;line-height:1.6;margin:8px 0 10px}.ratio-suggestion p span{display:block;color:#a0afbc}.ratio-suggestion small{display:block;color:#8f9eae;font-size:10px;line-height:1.5;margin-top:9px}
  .remove-screen,.clear-screens{margin-top:8px;color:#f0aaa7}
  .toast .undo-clear{font-size:inherit;color:inherit;text-decoration:underline;white-space:nowrap}
- .workspace-footer{display:flex;justify-content:flex-end;border-top:1px solid #303a47;padding:5px 16px 12px}
  @media print{
-  .workspace-footer{display:none}
   @page{
    @top-left{content:var(--led-print-date-version);font:8pt Arial,sans-serif;color:#44535d}
    @bottom-left{content:var(--led-print-mark);font:8pt Arial,sans-serif;color:#44535d}
