@@ -68,6 +68,17 @@ test('mixed power sums catalogue wattage for each assigned cabinet and never ove
  assert.equal(stageboxPlan([missing]).feeds.length,0);
 });
 
+test('a mixed row uses the nearest whole-cabinet cut that fits both circuits', () => {
+ const wall = {...makeScreen(small), cols: 7, rows: 1, mixed: {large, anchors: ['0,0','2,0']}};
+ for (const edge of ['left','right'] as const) {
+  const plan = powerPlan(wall, {direction:'rows', edge, limitW:500});
+  assert.equal(powerPlanIssue(plan), null);
+  const routes = plan.ports.map(port => [port.watts, ...port.cells.map(cell => cell.c)]);
+  const left = [500, 0, 2], right = [450, 6, 5, 4];
+  assert.deepEqual(routes, edge === 'left' ? [left, right] : [right, left]);
+ }
+});
+
 test('a wide edge cabinet cannot provide two feeds on its two grid slots',()=>{
  for(const edge of ['top','bottom'] as const){
   // Five 250 W cabinets each require a separate circuit at this limit.

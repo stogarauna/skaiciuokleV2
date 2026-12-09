@@ -93,6 +93,44 @@ function steppedLinks(cells: Cell[], byRows: boolean) {
  return links;
 }
 
+// Keep cabinets whole. Prefer the middle boundary and give the entry side
+// the extra cabinet on an odd line, provided both circuits fit.
+function halfLineCut(line: Cell[], total: number, limit: number, watts: (cell: Cell) => number) {
+ if (total <= limit || total > 2 * limit) return 0;
+ let firstLoad = 0, cut = 0;
+ const middle = Math.ceil(line.length / 2);
+ for (let i = 1; i < line.length; i++) {
+  firstLoad += watts(line[i - 1]);
+  if (firstLoad > limit) break;
+  if (total - firstLoad <= limit && (!cut || Math.abs(i - middle) < Math.abs(cut - middle))) cut = i;
+ }
+ return cut;
+}
+
+// A short neighboring circuit can feed a half from its outside end. Try
+// the far half first so the preferred edge stays available for its own feed.
+function joinHalves(ports: Cell[][], halves: Cell[][], cells: Cell[], limit: number, watts: (cell: Cell) => number,
+ track: (cell: Cell) => number, links: Map<Cell, Set<Cell>>) {
+ const load = (route: Cell[]) => route.reduce((sum, cell) => sum + watts(cell), 0);
+ const ends = new Map(ports.map(route => [route.at(-1)!, route]));
+ const neighbors = ends.size ? powerNeighbors(cells, true) : new Map<Cell, Cell[]>();
+ const independent = new Set(halves);
+ for (let i = 0; i < halves.length; i += 2) {
+  for (const half of [halves[i + 1], halves[i]]) {
+   const start = half[0];
+   for (const end of [...(neighbors.get(start) ?? []), ...(links.get(start) ?? [])]) {
+    const route = ends.get(end);
+    if (!route || track(start) === track(end) || load(route) + load(half) > limit) continue;
+    route.push(...half);
+    ends.delete(end);
+    independent.delete(half);
+    break;
+   }
+  }
+ }
+ return [...ports, ...independent].sort((a,b) => track(a[0]) - track(b[0]));
+}
+
 function powerCircuits(lines: Cell[][], limit: number, byRows: boolean, watts:(cell:Cell)=>number,
  track:(cell:Cell)=>number, links: Map<Cell, Set<Cell>>) {
  const ports: Cell[][] = [];
@@ -240,7 +278,10 @@ function edgeCircuits(lines: Cell[][], limit: number, byRows: boolean, watts: (c
  const rank = new Map(ordered.map((cell, index) => [cell, index]));
  function connectedNeighbors(corners = false) {
   const neighbors = powerNeighbors(ordered, corners);
-  for (const [cell, targets] of links) neighbors.get(cell)!.push(...targets);
+  for (const [cell, targets] of links) {
+   const adjacent = neighbors.get(cell);
+   if (adjacent) for (const target of targets) if (neighbors.has(target)) adjacent.push(target);
+  }
   return neighbors;
  }
  const neighbors = connectedNeighbors();
@@ -333,19 +374,43 @@ export function powerPlan(screen: Screen, settings = screen.powerRouting ?? defa
  const manual = settings.routeMode === 'manual' ? manualPowerRouteState(screen, settings) : null;
  const lines = !manual && !missingPower && !overLimit ? contiguousLines(cells,byRows,reverse,track) : [];
  const links = lines.length && (screen.removed.length || screen.mixed) ? steppedLinks(cells,byRows) : new Map<Cell, Set<Cell>>();
- const wholeLines = powerCircuits(lines,settings.limitW,byRows,watts,track,links);
  const entries = powerEntryTracks(cells, settings);
- const straight = !wholeLines.splitLines && wholeLines.ports.every(route => entries.has(route[0])) ? wholeLines.ports : null;
- let ports = straight;
- if (lines.length && (!straight || screen.removed.length || screen.mixed)) {
-  ports = edgeCircuits(lines, settings.limitW, byRows, watts, track, entries, straight, totalWatts!, links);
+ const opposite = powerEntryTracks(cells, {...settings, edge: byRows ? (reverse ? 'left' : 'right') : (reverse ? 'top' : 'bottom')});
+ const remainingLines: Cell[][] = [], halves: Cell[][] = [];
+ for (const line of lines) {
+  const total = line.reduce((sum, cell) => sum + watts(cell), 0);
+  const cut = entries.has(line[0]) && opposite.has(line.at(-1)!) ? halfLineCut(line, total, settings.limitW, watts) : 0;
+  if (cut) {
+   halves.push(line.slice(0, cut), line.slice(cut).reverse());
+  } else {
+   remainingLines.push(line);
+  }
  }
- if (manual) ports = manual.routes;
+ function routeRemaining(runs: Cell[][]) {
+  const whole = powerCircuits(runs,settings.limitW,byRows,watts,track,links);
+  const straight = !whole.splitLines && whole.ports.every(route => entries.has(route[0])) ? whole.ports : null;
+  if (!runs.length || (straight && !screen.removed.length && !screen.mixed)) return straight;
+  const ordered = runs.flat();
+  const availableEntries = new Map(ordered.filter(cell => entries.has(cell)).map(cell => [cell, entries.get(cell)!]));
+  const total = ordered.reduce((sum,cell) => sum + watts(cell), 0);
+  return edgeCircuits(runs, settings.limitW, byRows, watts, track, availableEntries, straight, total, links);
+ }
+ let ports = manual ? manual.routes : routeRemaining(remainingLines);
+ let splitLines = 0;
+ if (halves.length) {
+  if (ports) {
+   splitLines = halves.length / 2;
+   ports = joinHalves(ports, halves, cells, settings.limitW, watts, track, links);
+  } else {
+   // A cutout may only be reachable through a neighboring long line.
+   ports = routeRemaining(lines);
+  }
+ }
  const routingIssue = manual ? manual.routingIssue : ports === null
   ? 'Automatiškai sujungti visų panelių nuo atskirų linijų kraštų nepavyko. Pakeiskite grandinių kryptį, pradžios pusę arba pasirinkite „Ranka“.'
   : null;
  return {
-  cells,panelWatts,panelsPerCircuit,splitLines:wholeLines.splitLines,
+  cells,panelWatts,panelsPerCircuit,splitLines,
   unassigned:manual?.unassigned ?? (missingPower || overLimit || !ports ? cells.length : 0),
   routingIssue,totalWatts,missingPower,overLimit,
   ports: (ports ?? []).map((cells,index)=>{

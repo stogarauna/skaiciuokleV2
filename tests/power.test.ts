@@ -66,25 +66,46 @@ test('adjacent full lines share a rectangular circuit when their combined load f
  assert.deepEqual(compact.ports[0].cells.slice(11, 13), [{c: 11, r: 0}, {c: 11, r: 1}]);
 });
 
-test('insufficient distinct edge feeds produce an issue and no partial circuits', () => {
- const screen = {...makeScreen(panel), cols: 25, rows: 4};
- for (const edge of ['left', 'right'] as const) {
-  const settings = {...horizontalSettings, edge};
-  for (const wall of [screen, {...screen, cols: 50, rows: 1}]) {
-   const plan = powerPlan(wall, settings);
-   assert.ok(powerPlanIssue(plan));
-   assert.deepEqual(plan.ports, []);
-   assert.equal(plan.totalWatts, wall.cols * wall.rows * panel.power);
+test('overlong rows and columns divide at the middle from both outside ends', () => {
+ for (const direction of ['rows','columns'] as const) {
+  const horizontal = direction === 'rows';
+  const edges = horizontal ? ['left','right'] as const : ['left','right','top','bottom'] as const;
+  for (const edge of edges) {
+   for (const length of [24,25,30,48,49]) {
+    const screen = {...makeScreen(panel), cols: horizontal ? length : 4, rows: horizontal ? 4 : length};
+    const settings = {direction, edge, limitW: 3600};
+    const plan = powerPlan(screen, settings);
+    if (length === 24) {
+     assertUniformFeedEdges(plan, settings);
+     assert.equal(plan.ports.length, 4);
+     continue;
+    }
+    if (length === 49) {
+     assert.ok(powerPlanIssue(plan));
+     assert.deepEqual(plan.ports, []);
+     assert.equal(plan.unassigned, 4 * length);
+     continue;
+    }
+    assert.equal(powerPlanIssue(plan), null);
+    assert.equal(plan.splitLines, 4);
+    assert.equal(plan.ports.length, 8);
+    const secondEndFirst = horizontal ? edge === 'right' : edge === 'bottom';
+    for (let i = 0; i < 4; i++) {
+     const lane = !horizontal && edge === 'right' ? 3 - i : i;
+     for (let half = 0; half < 2; half++) {
+      const port = plan.ports[i * 2 + half];
+      const count = half ? Math.floor(length / 2) : Math.ceil(length / 2);
+      const reverse = half ? !secondEndFirst : secondEndFirst;
+      assert.deepEqual(port.cells, Array.from({length: count}, (_, n) => {
+       const depth = reverse ? length - 1 - n : n;
+       return horizontal ? {c:depth,r:lane} : {c:lane,r:depth};
+      }));
+      assert.equal(port.watts, count * panel.power);
+      assert.ok(port.watts <= settings.limitW);
+     }
+    }
+   }
   }
-  const higherLimit = {...settings, limitW: 4000};
-  assertUniformFeedEdges(powerPlan(screen, higherLimit), higherLimit);
- }
- assertUniformFeedEdges(powerPlan(screen, defaultPowerSettings), defaultPowerSettings);
- const tall = {...screen, cols: 4, rows: 25};
- for (const edge of ['left', 'right', 'top', 'bottom'] as const) {
-  const plan = powerPlan(tall, {...defaultPowerSettings, edge});
-  assert.ok(powerPlanIssue(plan));
-  assert.deepEqual(plan.ports, []);
  }
 });
 

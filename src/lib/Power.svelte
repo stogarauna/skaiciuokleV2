@@ -111,7 +111,9 @@
   {/if}
  </div>
  {#if !manual}
-  <p class="power-note">{settings.direction === 'rows'
+  <p class="power-note">{plan.splitLines
+  ? (vertical ? 'Per ilgi stulpeliai padalyti į dvi dalis. Jos jungiamos nuo viršaus ir apačios link vidurio.' : 'Per ilgos eilės padalytos į dvi dalis. Jos jungiamos nuo kairiojo ir dešiniojo kraštų link vidurio.')
+  : settings.direction === 'rows'
   ? `Kiekvienos grandinės įvadas turi būti atskiros eilės ${settings.edge === 'right' ? 'dešiniajame' : 'kairiajame'} krašte.`
   : `Kiekvienos grandinės įvadas turi būti atskiro stulpelio ${settings.edge === 'bottom' ? 'apačioje' : 'viršuje'}.`}</p>
  {/if}
