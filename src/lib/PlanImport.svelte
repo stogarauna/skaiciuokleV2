@@ -30,7 +30,7 @@
  import {makeScreen,stats} from './project';
  import {cabinetCounts,compatiblePair,enableMixed} from './mixed-panels';
  import {withDrawingSupportCount} from './vwx-rig-assignments';
- export let screens:Screen[],catalog:Panel[],apply:(items:Screen[],action:'create'|'mounting',drawings:DrawingProject,images:Partial<Record<'front'|'plan',HTMLImageElement>>)=>void;
+ export let screens:Screen[],catalog:Panel[],apply:(items:Screen[],action:'create'|'mounting',drawings:DrawingProject,images:Partial<Record<'front'|'plan',HTMLImageElement>>,merged?:Map<string,string>)=>void;
  export let selectedScreen:Screen|undefined=undefined;
  export let revision:string|undefined=undefined;
  export let initial:DrawingProject|undefined;
@@ -993,7 +993,7 @@
   </div>
   {#key currentModel.hash}
    {@render scopeBar()}
-   <VwxDrawingView {focusScreen} bind:this={modelView} onscene={(hash,scene)=>loadedModel={hash,scene}} source={currentModel} {catalog} {screens} onsettings={saveVwxSettings} onmounting={items=>apply(items,'mounting',drawing,{})} oncreate={items=>apply(items,'create',drawing,{})}/>
+   <VwxDrawingView {focusScreen} bind:this={modelView} onscene={(hash,scene)=>loadedModel={hash,scene}} source={currentModel} {catalog} {screens} onsettings={saveVwxSettings} onmounting={items=>apply(items,'mounting',drawing,{})} oncreate={(items,merged)=>apply(items,'create',drawing,{},merged)}/>
   {/key}
  </section>
  {/if}

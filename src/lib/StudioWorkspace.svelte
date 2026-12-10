@@ -155,8 +155,25 @@
   });
   return result.some((s,i)=>s!==screens[i])?result:screens;
  }
- function applyDrawingScreens(items:Screen[],action:'create'|'mounting',drawings:DrawingProject,images:Partial<Record<'front'|'plan',HTMLImageElement>>){
+ let mergedRiserProject:Project|undefined;
+ function applyDrawingScreens(items:Screen[],action:'create'|'mounting',drawings:DrawingProject,images:Partial<Record<'front'|'plan',HTMLImageElement>>,merged?:Map<string,string>){
   const replacements=new Map(items.map(s=>[s.id,s]));
+  if(merged?.size){
+   const keep=project.screens.filter(s=>!merged.has(s.id)||replacements.has(s.id));
+   const screens=keep.map(s=>replacements.get(s.id)??s);
+   const rows=drawings.rows.map(row=>merged.has(row.target)?{...row,target:merged.get(row.target)!}:row);
+   const vwxModels=drawings.vwxModels?.map(model=>{
+    const owners=model.settings?.rigPlanScreenAssignments;
+    if(!owners)return model;
+    const rigPlanScreenAssignments=Object.fromEntries(Object.entries(owners).map(([id,owner])=>[id,merged.get(owner)??owner]));
+    return {...model,settings:{...model.settings!,rigPlanScreenAssignments}};
+   });
+   checkpoint();
+   replaceProject({...project,screens,drawings:{...drawings,rows,vwxModels}},merged.get(selected)??selected);
+   mergedRiserProject=project;
+   message='Sujungta pakylų: '+items.length+'.';
+   return;
+  }
   const additions=items.filter(s=>!project.screens.some(old=>old.id===s.id));
   let screens=[...project.screens.map(s=>replacements.get(s.id)??s),...additions];
   if(screens.length>50)throw Error('Projekte leidžiama iki 50 ekranų.');
@@ -643,7 +660,7 @@
   </aside>
  </div>
 </div>
-{#if message}<div class="toast" role="status">{message}{#if project===clearedProject&&undoStack.length}<button class="undo-clear" on:click={()=>{undo();message='';}}>Atšaukti išvalymą</button>{/if}<button aria-label="Uždaryti pranešimą" on:click={()=>message=''}>×</button></div>{/if}
+{#if message}<div class="toast" role="status">{message}{#if project===clearedProject&&undoStack.length}<button class="undo-clear" on:click={()=>{undo();message='';}}>Atšaukti išvalymą</button>{:else if project===mergedRiserProject&&undoStack.length}<button class="undo-clear" on:click={()=>{undo();message='';}}>Atšaukti sujungimą</button>{/if}<button aria-label="Uždaryti pranešimą" on:click={()=>message=''}>×</button></div>{/if}
 <ReportExportDialog bind:this={reportDialog} onexport={exportPDF}/>
 {#if showCatalog}
  <div class="modal-backdrop"><div class="catalog-modal" use:focusModal role="dialog" aria-modal="true" aria-label="Panelių katalogas" tabindex="-1"><div class="modal-header"><div><span class="eyebrow">ĮRANGOS BIBLIOTEKA</span><h2>Panelių katalogas <small>{catalog.length} modelių</small></h2></div><button aria-label="Uždaryti katalogą" on:click={()=>{showCatalog=false;}}>×</button></div><div class="catalog-tools"><input aria-label="Ieškoti panelių" placeholder="Ieškoti pagal modelį…" bind:value={query}/>{#if data.user.role==='admin'}<a class="button secondary" href="/admin">Administravimas</a>{/if}</div>

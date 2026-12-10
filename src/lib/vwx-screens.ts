@@ -4,7 +4,7 @@ import {solidFaceOf,type SolidFaceKind,type VwxScene,type VwxVec3} from './vwx-t
 import {defaultMounting} from './mounting.ts';
 
 type CadPanel=VwxScene['panels'][number];
-export type VwxModel={key:string;name:string;width:number;height:number;surface?:SolidFaceKind;unidentified?:boolean};
+export type VwxModel={key:string;name:string;width:number;height:number;surface?:SolidFaceKind;sectionWidths?:number[];unidentified?:boolean};
 type Cell={c:number;r:number;span:number;model:string};
 export type VwxScreenGroup={
  id:string;layerId:string;wallIds:string[];name:string;models:VwxModel[];count:number;hiddenByClass:boolean;
@@ -65,6 +65,51 @@ function connected(panels:Measured[],tolerance:number){
  const groups=new Map<string,Measured[]>();
  for(const p of panels){const key=root(p.cad.wallId);if(!groups.has(key))groups.set(key,[]);groups.get(key)!.push(p);}
  return groups.values();
+}
+
+// A riser has a front and two returns pointing to the same side of it. Match
+// either skin of each solid at its ends, since CAD extrusions can face either way.
+function riserBlocks(faces:Measured[]):Measured[][] {
+ const vertices=new Vertices(10);
+ type End={face:Measured; dx:number; dy:number; vertices:number[]};
+ const at=new Map<number,End[]>();
+ const ends=faces.map(face=>[0,1].map(i=>{
+  const {front,back}=face.cad,a=front[i],b=front[1-i];
+  const length=Math.hypot(b[0]-a[0],b[1]-a[1]);
+  const end={face,dx:(b[0]-a[0])/length,dy:(b[1]-a[1])/length,
+   vertices:[...new Set([vertices.at(a),vertices.at(back[i])])]};
+  for(const id of end.vertices){
+   if(!at.has(id))at.set(id,[]);
+   at.get(id)!.push(end);
+  }
+  return end;
+ }));
+ function returnsAt(end:End){
+  return [...new Set(end.vertices.flatMap(id=>at.get(id)!))].filter(other=>
+   other.face!==end.face && other.face.cad.classId===end.face.cad.classId &&
+   other.face.model.height===end.face.model.height && Math.abs(other.face.low-end.face.low)<=2 &&
+   Math.abs(other.dx*end.dx+other.dy*end.dy)<.18);
+ }
+ const candidates:Measured[][]=[],uses=new Map<Measured,number>();
+ for(const [a,b] of ends){
+  const first=returnsAt(a),last=returnsAt(b);
+  if(first.length!==1||last.length!==1)continue;
+  const [left]=first,[right]=last;
+  if(left.face===right.face||left.dx*right.dx+left.dy*right.dy<.98)continue;
+  const block=[left.face,a.face,right.face];
+  candidates.push(block);
+  for(const face of block)uses.set(face,(uses.get(face)??0)+1);
+ }
+ const groups=candidates.filter(block=>block.every(face=>uses.get(face)===1));
+ const grouped=new Set(groups.flat());
+ return [...groups,...faces.filter(face=>!grouped.has(face)).map(face=>[face])];
+}
+
+function riserModel(block:Measured[]):VwxModel {
+ const sectionWidths=block.map(p=>p.model.width),width=sectionWidths.reduce((n,w)=>n+w,0);
+ const height=block[0].model.height;
+ return {name:'Pakylos išklotinė',surface:'riser-face',unidentified:true,width,height,sectionWidths,
+  key:JSON.stringify(['riser',height,[...sectionWidths].sort((a,b)=>a-b)])};
 }
 
 function footprint(panels:Measured[],width:number,height:number,tolerance:number){
@@ -144,18 +189,21 @@ export function detectVwxScreens(scene:VwxScene):VwxScreenGroup[]{
   const tolerance=Math.max(.5,Math.min(35,minEdge*.07));
   // A Spotlight LED Screen already establishes the whole screen boundary. Two
   // adjacent authored screens may intentionally use different rental models.
-  const screensByOwner=new Map<string,Measured[]>(),sections:Measured[]=[];
+  const screensByOwner=new Map<string,Measured[]>(),sections:Measured[]=[],risers:Measured[]=[];
   for(const tile of members){
+   if(tile.model.surface==='riser-face'){risers.push(tile);continue;}
    if(!tile.model.unidentified){sections.push(tile);continue;}
    const wall=tile.cad.wallId;
    if(!screensByOwner.has(wall))screensByOwner.set(wall,[]);
    screensByOwner.get(wall)!.push(tile);
   }
-  for(const block of [...screensByOwner.values(),...connected(sections,tolerance)]){
-   const models=[...new Map(block.map(p=>[p.model.key,p.model])).values()].sort((a,b)=>a.width-b.width);
+  for(const block of [...screensByOwner.values(),...connected(sections,tolerance),...riserBlocks(risers)]){
+   const riser=block.length>1&&block[0].model.surface==='riser-face';
+   const models=riser?[riserModel(block)]:[...new Map(block.map(p=>[p.model.key,p.model])).values()].sort((a,b)=>a.width-b.width);
    const wallIds=[...new Set(block.map(p=>p.cad.wallId))].sort();
    const shape={cols:0,rows:0,cells:[] as Cell[],folded:false,issue:''};
-   try{Object.assign(shape,footprint(block,models[0].width,models[0].height,tolerance));}
+   if(riser){shape.cols=1;shape.rows=1;shape.folded=true;}
+   else try{Object.assign(shape,footprint(block,models[0].width,models[0].height,tolerance));}
    catch(e){shape.issue=e instanceof Error?e.message:'Nepavyko sudaryti išklotinės.';}
    const lo:VwxVec3=[Infinity,Infinity,Infinity],hi:VwxVec3=[-Infinity,-Infinity,-Infinity];
    for(const p of block)for(const q of p.cad.front)for(let axis=0;axis<3;axis++){
@@ -169,8 +217,8 @@ export function detectVwxScreens(scene:VwxScene):VwxScreenGroup[]{
   }
  }
  groups.sort((a,b)=>a.x-b.x||a.y-b.y||a.id.localeCompare(b.id));
- let screens=0,faces=0;
- return groups.map(g=>({...g,name:g.models[0].surface?g.models[0].name+' '+(++faces):'Ekranas '+(++screens)}));
+ let screens=0,faces=0,risers=0;
+ return groups.map(g=>({...g,name:g.models[0].sectionWidths?'Pakyla '+(++risers):g.models[0].surface?g.models[0].name+' '+(++faces):'Ekranas '+(++screens)}));
 }
 
 export function vwxScreenLayers(scene:VwxScene,groups:VwxScreenGroup[]){
@@ -195,9 +243,12 @@ export function initialVwxScreenSelection(layers:ReturnType<typeof vwxScreenLaye
 // the panel grid. Allow millimetre rounding over the complete dimension.
 export function solidPanelGrid(face:VwxModel,panel:Panel){
  const width=1000*panel.widthM,height=1000*panel.heightM;
- const cols=Math.round(face.width/width),rows=Math.round(face.height/height);
+ const sections=face.sectionWidths??[face.width];
+ const counts=sections.map(w=>Math.round(w/width));
+ if(counts.some((n,i)=>n<1||Math.abs(n*width-sections[i])>1))return;
+ const cols=counts.reduce((sum,n)=>sum+n,0),rows=Math.round(face.height/height);
  if(!(cols>=1&&cols<=100&&rows>=1&&rows<=100&&cols*rows<=5000))return;
- if(Math.abs(cols*width-face.width)<=1&&Math.abs(rows*height-face.height)<=1)return {cols,rows};
+ if(Math.abs(rows*height-face.height)<=1)return {cols,rows};
 }
 export const matchingVwxModels=(model:VwxModel,catalog:Panel[])=>catalog.filter(
  p=>model.surface?!!solidPanelGrid(model,p):Math.abs(1000*p.widthM-model.width)<=1&&Math.abs(1000*p.heightM-model.height)<=1);
@@ -209,8 +260,14 @@ export function suggestedVwxModel(model:VwxModel,catalog:Panel[]){
  return matches.length===1?matches[0].name:'';
 }
 export function alreadyImported(group:VwxScreenGroup,screens:Screen[]){
+ if(group.models[0].sectionWidths)return screens.some(s=>s.vwxSource?.layerId===group.layerId&&
+  group.wallIds.every(id=>s.vwxSource!.wallIds.includes(id)));
  const ids=new Set(group.wallIds);
  return screens.some(s=>s.vwxSource?.layerId===group.layerId&&s.vwxSource.wallIds.some(id=>ids.has(id)));
+}
+export function previousRiserFaces(group:VwxScreenGroup,screens:Screen[]){
+ if(!group.models[0].sectionWidths)return [];
+ return screens.filter(s=>s.vwxSource?.layerId===group.layerId&&s.vwxSource.wallIds.length===1&&group.wallIds.includes(s.vwxSource.wallIds[0]));
 }
 export function createVwxScreen(group:VwxScreenGroup,name:string,mapping:Record<string,string>,catalog:Panel[]):Screen{
  if(group.issue)throw Error(group.issue);

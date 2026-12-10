@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {alreadyImported,createVwxScreen,detectVwxScreens,initialVwxScreenSelection,suggestedVwxModel,vwxScreenLayers} from '../src/lib/vwx-screens.ts';
+import {alreadyImported,createVwxScreen,detectVwxScreens,initialVwxScreenSelection,previousRiserFaces,matchingVwxModels,suggestedVwxModel,vwxScreenLayers} from '../src/lib/vwx-screens.ts';
 import {parseProject,stats,type Panel} from '../src/lib/project.ts';
 import type {VwxPanel,VwxScene,VwxVec3} from '../src/lib/vwx-types.ts';
 
@@ -92,7 +92,7 @@ test('Spotlight screen owners preserve adjacent screens and leave unbranded cabi
  assert.equal(createVwxScreen(groups[1],'B',{[model.key]:choices[0].name},choices).panel.resX,128);
 });
 
-test('each riser face remains a screen and only whole catalogue cabinets establish its grid',()=>{
+test('two isolated corner faces stay independent and only whole catalogue cabinets establish their grids',()=>{
  const faces=[0,1].map((n)=>{
   const p=panel('riser-'+n,0,0,2200,n?0:2000,n?2000:0);
   p.front.slice(2).forEach(v=>v[2]=3700);
@@ -110,4 +110,38 @@ test('each riser face remains a screen and only whole catalogue cabinets establi
  assert.deepEqual([screen.cols,screen.rows,stats(screen).n,stats(screen).pxW,screen.mounting?.mode],[4,3,12,512,'standing']);
  assert.equal(alreadyImported(g,[screen]),true);
  assert.equal(alreadyImported(groups[1],[screen]),false);
+});
+
+test('assembles distinct three-sided risers in world space and tiles each return separately',()=>{
+ function riserFace(id:string,x:number,y:number,dx:number,dy:number,height=1500):VwxPanel{
+  const face=panel(id,x,y,2200,dx,dy);
+  for(const p of face.front.slice(2))p[2]=2200+height;
+  face.back=face.front.map(([x,y,z])=>[x+(dy?50:0),y+(dx?-50:0),z]);
+  return {...face,provenance:'riser-face',model:'Pakylos LED sienelė'};
+ }
+ function riser(prefix:string,x:number){
+  return [riserFace(prefix+'L',x+1,2000,0,-2000),riserFace(prefix+'C',x,0,2000,0),riserFace(prefix+'R',x+2000,-1,0,2000)];
+ }
+ const faces=[...riser('A',0),...riser('B',2500)];
+ const groups=detectVwxScreens(scene([...faces].reverse()));
+ assert.deepEqual(groups.map(g=>g.wallIds),[['AC','AL','AR'],['BC','BL','BR']]);
+ const group=groups[0],m=group.models[0];
+ assert.deepEqual([group.name,group.folded,m.width,m.height,group.issue],['Pakyla 1',true,6000,1500,'']);
+ const noCornerFit={...catalog[0],widthM:.75,name:'750 mm'};
+ assert.deepEqual(matchingVwxModels(m,[...catalog,noCornerFit]),catalog);
+ const whole=createVwxScreen(group,'Pakyla',{[m.key]:catalog[0].name},catalog);
+ assert.deepEqual([whole.cols,whole.rows,stats(whole).n,stats(whole).area,whole.mounting?.mode],[12,3,36,9,'standing']);
+ const singles=faces.map(f=>{
+  const [g]=detectVwxScreens(scene([f]));
+  return createVwxScreen(g,g.name,{[g.models[0].key]:catalog[0].name},catalog);
+ });
+ assert.equal(alreadyImported(group,singles),false);
+ assert.equal(previousRiserFaces(group,singles).length,3);
+ assert.equal(alreadyImported(group,[whole]),true);
+ const uneven=detectVwxScreens(scene([riserFace('l',0,0,0,1000),riserFace('m',0,0,3000,0),riserFace('r',3000,0,0,1500)]))[0];
+ assert.equal(uneven.models[0].width,5500);
+ assert.equal(createVwxScreen(uneven,uneven.name,{[uneven.models[0].key]:catalog[0].name},catalog).cols,11);
+ assert.equal(detectVwxScreens(scene([faces[0],faces[1],{...faces[2],classId:'other'}])).length,3);
+ const closed=[...riser('square',0),riserFace('back',0,2000,2000,0)];
+ assert.equal(detectVwxScreens(scene(closed)).length,4);
 });

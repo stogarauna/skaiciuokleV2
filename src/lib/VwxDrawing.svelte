@@ -16,7 +16,7 @@
  export function getRigPlanSvg(){return viewport.getRigPlanSvg();}
  export function getExportScreens(panels:VwxScene['panels'],fields:DrawingField[]){return screenImport.getExportScreens(panels,fields);}
  export let screens:Screen[],catalog:Panel[];
- export let oncreate:(items:Screen[])=>void;
+ export let oncreate:(items:Screen[],merged?:Map<string,string>)=>void;
  export let onmounting:(items:Screen[])=>void;
  export let onsettings:(settings:VwxViewSettings)=>void;
 

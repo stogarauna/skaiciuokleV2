@@ -49,7 +49,7 @@ export function vwxExportScreens(
    catch{/* A catalog model is optional until the screen is created. */}
   }
   const label='E'+(index+1)+' · '+name;
-  const dimensions=g.cols&&g.rows?pair(g.cols*g.models[0].width/1000,g.rows*g.models[0].height/1000,'m'):undefined;
+  const dimensions=g.cols&&g.rows?(g.folded?'Išklotinė ':'')+pair(g.cols*g.models[0].width/1000,g.rows*g.models[0].height/1000,'m'):undefined;
   entries.push({label,id:linkedId,model:screen?.panel.name??(g.models[0].surface?'Nepasirinktas':g.models.map(m=>m.name).join(' / ')),
    values:screen&&fields.length?screenFieldValues(screen,stats(screen),fields.includes('utp')):{dimensions}});
   for(const wall of visible)wallLabels.set(wall,label);

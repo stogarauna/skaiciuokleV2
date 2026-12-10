@@ -4,11 +4,11 @@
  import type {VwxPanel} from './vwx-types';
  import type {Panel,Screen} from './project';
  import type {VwxScene} from './vwx-types';
- import {alreadyImported,createVwxScreen,detectVwxScreens,initialVwxScreenSelection,matchingVwxModels,solidPanelGrid,suggestedVwxModel,vwxScreenLayers,type VwxScreenGroup} from './vwx-screens';
+ import {alreadyImported,createVwxScreen,detectVwxScreens,initialVwxScreenSelection,matchingVwxModels,previousRiserFaces,solidPanelGrid,suggestedVwxModel,vwxScreenLayers,type VwxScreenGroup} from './vwx-screens';
  export let scene:VwxScene;
  export let catalog:Panel[];
  export let screens:Screen[];
- export let oncreate:(screens:Screen[])=>void;
+ export let oncreate:(screens:Screen[],merged?:Map<string,string>)=>void;
  let included:Record<string,boolean>={},names:Record<string,string>={},chosenModels:Record<string,string>={},message='';
  let overrides:Record<string,Record<string,string>>={};
  $: groups=detectVwxScreens(scene);
@@ -19,13 +19,33 @@
   return [m.key,choice===''||matchingVwxModels(m,catalog).some(p=>p.name===choice)?choice:suggestedVwxModel(m,catalog)];
  }));
  $: { included=initialVwxScreenSelection(layers);names=Object.fromEntries(groups.map(g=>[g.id,g.name]));overrides={};chosenModels={};message=''; }
- $: pending=groups.filter(g=>included[g.id]&&!g.issue&&!alreadyImported(g,screens));
+ $: oldFaces=new Map(groups.map(g=>[g.id,previousRiserFaces(g,screens)]));
+ $: selectedGroups=groups.filter(g=>included[g.id]&&!g.issue&&!alreadyImported(g,screens));
+ $: pending=selectedGroups.filter(g=>!oldFaces.get(g.id)?.length);
+ $: toMerge=selectedGroups.filter(g=>oldFaces.get(g.id)?.length);
  const metres=(n:number)=>new Intl.NumberFormat('lt-LT',{maximumFractionDigits:3}).format(n/1000);
  function selectLayer(available:VwxScreenGroup[],checked:boolean){
   included={...included,...Object.fromEntries(available.map(g=>[g.id,checked]))};
  }
  export function getExportScreens(panels:VwxPanel[],fields:DrawingField[]){
   return vwxExportScreens(panels,groups,screens,catalog,names,mapping,overrides,fields);
+ }
+ function merge(){
+  try{
+   const ids=new Map<string,string>();
+   const combined=toMerge.map(g=>{
+    const parts=oldFaces.get(g.id)!, model=g.models[0];
+    const choice=overrides[g.id]?.[model.key]||mapping[model.key];
+    const saved=parts[0].panel;
+    const common=parts.every(s=>s.panel.name===saved.name&&s.panel.widthM===saved.widthM&&s.panel.heightM===saved.heightM&&s.panel.resX===saved.resX&&s.panel.resY===saved.resY);
+    if(!choice&&!common)throw Error(names[g.id]+' – parinkite bendrą pakylos panelės modelį.');
+    const next=createVwxScreen(g,names[g.id],{[model.key]:choice||saved.name},choice?catalog:[saved]);
+    next.id=parts[0].id;
+    for(const part of parts)ids.set(part.id,next.id);
+    return next;
+   });
+   if(combined.length)oncreate(combined,ids);
+  }catch(e){message=e instanceof Error?e.message:'Nepavyko sujungti sienelių.';}
  }
  function create(){
   try{
@@ -76,7 +96,7 @@
         {@const face=g.models[0]}
         {@const selectedModel=catalog.find(p=>p.name===(overrides[g.id]?.[face.key]??mapping[face.key]))}
         {@const grid=selectedModel&&solidPanelGrid(face,selectedModel)}
-        <span>{metres(face.width)} × {metres(face.height)} m{#if grid} · {grid.cols} × {grid.rows} panel.{/if}</span>
+        <span>{face.sectionWidths?'Išklotinė · ':''}{metres(face.width)} × {metres(face.height)} m{#if grid} · {grid.cols} × {grid.rows} panel.{/if}</span>
        {:else}<span>{g.count} panel. {#if g.cols}· {metres(g.cols*g.models[0].width)} × {metres(g.rows*g.models[0].height)} m {g.folded?'(išklotinė)':''}{/if}</span>{/if}
        {#if g.hiddenByClass}<small>VWX faile paslėpta panelių klasė</small>{/if}
        {#if !exists&&!g.issue}
@@ -107,6 +127,10 @@
    </table>
   </details>
   <button type="button" class="secondary drawing-action" on:click={create} disabled={!pending.length}>Sukurti pažymėtus ekranus{pending.length?' ('+pending.length+')':''}</button>
+  {#if toMerge.length}
+   <p>Sujungtos pakylos turės bendrą panelių tinklelį. Atskirų sienelių komutaciją ir „Pixel Map“ išdėstymą reikės parinkti iš naujo. Sujungimą galima atšaukti.</p>
+   <button type="button" class="secondary drawing-action" on:click={merge}>Sujungti pakylų sieneles ({toMerge.length})</button>
+  {/if}
   {#if message}<p role="status">{message}</p>{/if}
  </details>
 {/if}
