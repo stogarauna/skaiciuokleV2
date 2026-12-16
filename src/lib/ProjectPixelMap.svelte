@@ -85,12 +85,12 @@
  let labels=true,numbers=true,pixels=true,grid=true,moduleX=0,moduleY=0;
  $: port={width:vw,height:vh};
  $: resetKey=[view,view==='output'?page:0,frameSize.width,frameSize.height,vw,vh].join('/');
- $: if(resetKey && vw && vh) fit();
+ $: if(resetKey && vw && vh && dpr) fit();
  function fit(box:Box={...frameSize,x:0,y:0}){
-  if(vw&&vh&&!drag&&!pan)camera=fitMap(port,box);
+  if(vw&&vh&&!drag&&!pan)camera=fitMap(port,box,dpr);
  }
  function zoom(scale:number,x=vw/2,y=vh/2){
-  if(!drag&&!pan)camera=zoomMap(camera,{x,y},scale);
+  if(!drag&&!pan)camera=zoomMap(camera,{x,y},scale,dpr);
  }
  function wheel(e:WheelEvent){
   e.preventDefault();
@@ -342,7 +342,7 @@
  }
  function start(e:PointerEvent,p:MapItem){
   if(e.button!==0||drag||pan)return;
-  if(e.detail===2){fit(p);return;}
+  
   if(view==='output')activeId=page;
   selectItem(p);
   drag={id:mapItemKey(p),pointer:e.pointerId,sx:e.clientX,sy:e.clientY,dx:0,dy:0,items,scale:scene.scale,snapshot:project};

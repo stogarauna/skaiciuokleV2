@@ -216,15 +216,18 @@ function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,sce
  if(scene){
   drawSceneLabel(ctx,{x:ax,y:ay,width:aw,height:ah},title,res,size,sceneFont);
  }else if(detail){
-  const z=detail.scale,first=cabinets[0];
-  const font=Math.min(aw*.18,ah*.21,Math.max(14/z,Math.min(32/z,Math.min(w,h)*.05)));
-  const lines=[title];
-  if(z>=.15&&ah>=font*3.1)lines.push(res);
-  if(z>=.5&&ah>=font*4.6)lines.push(size);
+  const z=detail.scale;
+  const left=part?.sourceX??ax,top=part?.sourceY??ay;
+  const width=part?item.width:aw,height=part?item.height:ah;
+  const tx=left+width/2,ty=top+height/2;
+  const font=Math.min(width*.18,height*.21,Math.max(14/z,Math.min(32/z,Math.min(w,h)*.05)));
+  const lines=[part?title+' · '+(part.index+1):title];
+  if(z>=.15&&height>=font*3.1)lines.push(res);
+  if(z>=.5&&height>=font*4.6)lines.push(size);
   const stack=lines.length*font*1.35;
-  lines.forEach((value,i)=>badge(ctx,value,cx,cy-stack/2+i*font*1.35,font,aw*.96,'center',i===0,i===0));
-  if(z>=.5&&ah>stack+40/z)
-   badge(ctx,'X '+item.x+'   Y '+item.y,first.c*cw+border,first.r*ch+border+(detail.numbers&&z>=1?24/z:0),14/z,aw*.96,'left');
+  lines.forEach((value,i)=>badge(ctx,value,tx,ty-stack/2+i*font*1.35,font,width*.96,'center',i===0,i===0));
+  if(z>=.5&&height>stack+80/z)
+   badge(ctx,'X '+item.x+'   Y '+item.y,left+border,top+border+(detail.numbers&&z>=1?24/z:0),14/z,width*.96,'left');
  }else if(test){
   const font=Math.min(aw*.12,ah*.105,Math.max(14,Math.min(w,h)*.05));
   badge(ctx,title,cx,cy-font*1.29,font,aw*.94,'center',true,true);

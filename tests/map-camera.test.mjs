@@ -22,3 +22,8 @@ test('fit selection, pan and offscreen clipping',()=>{
  assert.ok(intersects(visibleBox(cam,port),box));
  assert.ok(!intersects(visibleBox({...cam,x:cam.x+2048},port),box));
 });
+test('physical zoom range at 200% display scaling',()=>{
+ const cam=fitMap(port,map,2);
+ assert.equal(zoomMap(cam,{x:0,y:0},40,2).scale,16);
+ assert.equal(zoomMap(cam,{x:0,y:0},0,2).scale,.005);
+});
