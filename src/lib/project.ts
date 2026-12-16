@@ -67,9 +67,9 @@ export function parseProject(value:unknown,catalog:Panel[]=[]):Project {
    ||!src.wallIds.every(id=>typeof id==='string'&&!!id)||new Set(src.wallIds).size!==src.wallIds.length
    ||(src.folded!==undefined&&typeof src.folded!=='boolean'))throw Error('Netinkamos VWX ekrano sekcijos.');
  }
- if(s.pixelMap!==undefined&&!validScreenMap(s.pixelMap))throw Error('Netinkama ekrano „Pixel Map“ vieta arba spalva.');
  if(!validPanel(s.panel))throw Error('Netinkama panelio specifikacija.');
  if(!validMixed(s,validPanel))throw Error('Netinkamas mišrių panelių išdėstymas.');
+ if(s.pixelMap!==undefined&&!validScreenMap(s.pixelMap,s))throw Error('Netinkamos ekrano dalys, „Pixel Map“ vieta arba spalva.');
  const issue=angleIssue(s);if(issue)throw Error(issue);
  if(s.removed.some(k=>typeof k!=='string'||!/^\d+,\d+$/.test(k)||Number(k.split(',')[0])>=s.cols||Number(k.split(',')[1])>=s.rows)||new Set(s.removed).size!==s.removed.length)throw Error('Netinkamas panelių išdėstymas.');
  }

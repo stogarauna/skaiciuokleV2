@@ -4,7 +4,8 @@
  import ReportExportDialog from '$lib/ReportExportDialog.svelte';
  import type {ReportSelection} from '$lib/report-sections';
  import {defaultProjectRevision,exportMark,getProjectRevision,maxRevisionLength,projectCopyright,reportDateVersion} from '$lib/export-mark';
- import {mapColor} from '$lib/map-layout';
+ import {mapColor,validRegions} from '$lib/map-layout';
+ import {stripPreset,stackStrips,shareSavedSplits} from '$lib/screen-parts';
  import {stageboxPlan} from '$lib/stagebox';
  import PanelSpecs from '$lib/PanelSpecs.svelte';
  import ScreenGrid from '$lib/ScreenGrid.svelte';
@@ -78,6 +79,21 @@
  }
  let reportDialog:ReportExportDialog;
  let pixelMapBusy=false;
+ let signalMap=false;
+ let cutting=false;
+ let selectedPiece='';
+ $: preset=screen&&(mode==='signal'||mode==='pixelMap')?stripPreset(project,screen):undefined;
+ function stackOutput(){
+  if(!screen||!preset)return;
+  selectedPiece=JSON.stringify([screen.id,0]);
+  changeProject(stackStrips(project,screen,preset));
+ }
+ $: if(mode!=='signal')signalMap=false;
+ function editParts(manual:boolean,part?:number){
+  if(part!==undefined)selectedPiece=JSON.stringify([screen.id,part-1]);
+  cutting=manual;
+  signalMap=true;
+ }
  let drawingsVisited=false,drawingBusy=false,drawingRevision=0,fileBusy=false,opening=false,openRequest=0;
  let layoutBusy=false;
  $: if(mode==='importPlan')drawingsVisited=true;
@@ -118,7 +134,7 @@
  onMount(()=>{
   try{
    const saved=localStorage.getItem('led-studija-project-v1');
-   if(saved){project=parseProject(JSON.parse(saved),depthCatalog);selected=project.screens[0]?.id??'';}
+   if(saved){project=shareSavedSplits(parseProject(JSON.parse(saved),depthCatalog));selected=project.screens[0]?.id??'';}
   }catch{failedRestore=project;saveState='Nepavyko atkurti projekto';message='Nepavyko atkurti išsaugoto projekto. Galite atidaryti projekto JSON.';}
   ready=true;
   if(!failedRestore)return startDrawingCacheSession(()=>drawingSources(project.drawings));
@@ -228,7 +244,7 @@
   }
   checkpoint(entry);
   project={...project,equipmentWeights:project.equipmentWeights??(patch.mounting?structuredClone(data.equipmentWeights):undefined),
-   screens:project.screens.map(s=>s.id===screen.id?{...s,...patch}:s)};
+   screens:project.screens.map(s=>s.id===screen.id?checkParts(s,{...s,...patch}):s)};
  }
  function updatePower(powerRouting:PowerSettings,selection?:PowerCircuitSelectionChange){
   const entry=selection?{screenId:screen.id,routes:screen.powerRouting?.manualRoutes,selection}:undefined;
@@ -238,7 +254,19 @@
   const issue=angleIssue(next);
   if(issue){message=issue;return;}
   checkpoint();
-  project={...project,screens:project.screens.map(s=>s.id===next.id?next:s)};
+  project={...project,screens:project.screens.map(s=>s.id===next.id?checkParts(s,next):s)};
+ }
+ function checkParts(previous:Screen,next:Screen){
+  const split=next.pixelMap?.split;
+  if(split?.axis!=='manual')return next;
+  if(previous.cols===next.cols&&previous.rows===next.rows&&previous.mixed===next.mixed)return next;
+  if(!previous.mixed&&next.mixed&&previous.cols*2===next.cols){
+   const regions=split.regions.map(box=>({...box,x:box.x*2,width:box.width*2}));
+   return {...next,pixelMap:{...next.pixelMap,split:{...split,regions}}};
+  }
+  if(validRegions(next,split.regions))return next;
+  message='Pasikeitė panelių tinklelis. Ekrano dalys sujungtos. Pakeitimą galima atšaukti.';
+  return {...next,pixelMap:{...next.pixelMap,split:undefined}};
  }
  function setMixed(enabled:boolean){
   if(!screen)return;
@@ -328,9 +356,14 @@
  function workspaceKeydown(event:KeyboardEvent){
   if(event.key==='Escape'&&pending)pending=null;
   if(event.defaultPrevented||event.isComposing||event.altKey||!(event.ctrlKey||event.metaKey)||event.key.toLowerCase()!=='z')return;
-  if(!powerEditor||mode!=='power'||showRoutingModel||showCatalog||screen?.powerRouting?.routeMode!=='manual')return;
   const target=event.target;
   if(target instanceof Element && (target.closest('input,textarea,dialog,[role="dialog"]') || (target instanceof HTMLElement && target.isContentEditable)))return;
+  if((mode==='pixelMap'||signalMap)&&!showCatalog&&!betaTitle){
+   event.preventDefault();
+   if(event.shiftKey)redo();else undo();
+   return;
+  }
+  if(!powerEditor||mode!=='power'||showRoutingModel||showCatalog||screen?.powerRouting?.routeMode!=='manual')return;
   const entry=(event.shiftKey?redoStack:undoStack).at(-1);
   if(!entry||!('screenId' in entry)||entry.screenId!==screen.id)return;
   event.preventDefault();
@@ -356,7 +389,7 @@
   input.value='';
   const request=++openRequest;opening=true;
   try{
-   const next=await openProjectFile(file,depthCatalog);
+   const next=shareSavedSplits(await openProjectFile(file,depthCatalog));
    if(request!==openRequest)return;
    checkpoint();sectionViews={};replaceProject(next,next.screens[0]?.id??'');message='Projektas sėkmingai atidarytas.';
   }catch(e){if(request===openRequest)message=e instanceof Error?e.message:'Nepavyko atidaryti projekto.';}
@@ -564,8 +597,12 @@
    {#if mode!=='importPlan'}
    {#if betaTitle}
     <slot {project} {updateBeta} {download} {undo} {redo} canUndo={undoStack.length>0} canRedo={redoStack.length>0}/>
-   {:else if mode==='pixelMap'}
-    <ProjectPixelMap {project} selected={screen?.id??''} onselect={id=>selected=id} onchange={changeProject} {download}/>
+   {:else if mode==='pixelMap'||signalMap}
+    {#key mode}
+     <ProjectPixelMap {project} selected={screen?.id??''} onselect={id=>selected=id} onchange={changeProject} {download}
+      bind:cutting bind:selectedPiece {preset} onstack={stackOutput} onroute={signalMap?()=>signalMap=false:undefined}
+      onundo={undoStack.length?undo:undefined} onredo={redoStack.length?redo:undefined}/>
+    {/key}
    {:else if !screen}
     <div class="canvas-frame empty-project">
      <p>Projekte nėra ekranų.</p>
@@ -582,7 +619,8 @@
     <div hidden={showRoutingModel}>
      {#key screen.id}
       {#if mode==='signal'}
-       <Signal {screen} drawingHeader={showRoutingModel?undefined:routingViewHeader} onchange={signal=>update({signal})}/>
+       <Signal {screen} drawingHeader={showRoutingModel?undefined:routingViewHeader} onchange={signal=>update({signal})} onmap={editParts}
+        {preset} onstack={stackOutput}/>
       {:else if distribution}
        <Power bind:this={powerEditor} {screen} {distribution} drawingHeader={showRoutingModel?undefined:routingViewHeader} onchange={updatePower}/>
       {/if}

@@ -25,8 +25,10 @@ export function appendSignalSheet(doc:jsPDF, screens:Screen[], outputs:ReturnTyp
   const entries:string[]=[],notes:string[]=[];
   if(output.issue)notes.push(output.issue);
   for(const part of output.parts){
-   const partName=screen.signal?.output?`Dalis ${part.number} · `:'';
-   if(partName)notes.push(`${partName}${part.width} × ${part.height} px`);
+   const partName=screen.signal?.output||part.destination?`Dalis ${part.number} · `:'';
+   const position=part.destination;
+   const address=position?` · OUT ${position.output} · X ${position.x}, Y ${position.y}`:'';
+   if(partName)notes.push(`${partName}${part.width} × ${part.height} px${address}`);
    for(const port of part.plan.ports){
     const start=physicalPanelNumber(screen,part,port.cells[0]);
     entries.push(`${partName}P${port.number} / ${start} / ${format(port.cells.length)}${port.remaining<0?' · Viršytas limitas':''}`);

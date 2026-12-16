@@ -1,3 +1,4 @@
+import {balancedRegions,signalRegions,regionKey} from './panel-divisions.ts';
 import type {Screen} from './project.ts';
 
 export type MapStyle = 'test' | 'technical';
@@ -8,11 +9,13 @@ export type MapSettings = {width:number; height:number; style:MapStyle; outputs?
 export type MapPosition = {output:number; x:number; y:number};
 export type SplitCount = 2 | 3 | 4;
 export type SplitAxis = 'x' | 'y' | 'grid';
-export type MapSplit = {count:SplitCount; axis:SplitAxis; positions?:MapPosition[]};
-export type ScreenMap = {color?:string; position?:MapPosition; split?:MapSplit};
+export type MapSplit =
+ | {count:SplitCount; axis:SplitAxis; positions?:MapPosition[]}
+ | {axis:'manual'; regions:Box[]; positions:MapPosition[]};
+export type ScreenMap = {color?:string; position?:MapPosition; split?:MapSplit; outByRegion?:Record<string,MapPosition>};
 export type Box = {x:number; y:number; width:number; height:number};
 export type MapItem = Box & {screen:Screen; color:string; output:number;
- part?:{index:number;count:SplitCount;sourceX:number;sourceY:number}};
+ part?:{index:number;count:number;sourceX:number;sourceY:number}};
 export const defaultMap:MapSettings = {width:3840,height:2160,style:'test'};
 export const maxMapOutputs = 50;
 const palette = ['#00cfc4','#ff981d','#ab78ff','#53bcff','#e95197','#88ca40'];
@@ -61,12 +64,38 @@ export function mapOutputs(items:MapItem[],settings:MapSettings):number[] {
  for(const item of items)if(item.output)ids.add(item.output);
  return ids.size?[...ids].sort((a,b)=>a-b):[1];
 }
-export function validScreenMap(s:ScreenMap) {
+// Regions use source grid slots, including holes. OUT addresses use native pixels.
+export function validRegions(screen:Screen,regions:Box[]) {
+ if(!Array.isArray(regions)||regions.length<2||regions.length>screen.cols*screen.rows)return false;
+ const owners=new Uint16Array(screen.cols*screen.rows);
+ for(const [index,box] of regions.entries()){
+  if(!box||![box.x,box.y,box.width,box.height].every(Number.isInteger)||
+   box.x<0||box.y<0||box.width<1||box.height<1||box.x+box.width>screen.cols||box.y+box.height>screen.rows)return false;
+  for(let r=box.y;r<box.y+box.height;r++){
+   for(let c=box.x;c<box.x+box.width;c++){
+    const slot=r*screen.cols+c;
+    if(owners[slot])return false;
+    owners[slot]=index+1;
+   }
+  }
+ }
+ if(owners.includes(0))return false;
+ return !screen.mixed?.anchors.some(key=>{
+  const [c,r]=key.split(',').map(Number),slot=r*screen.cols+c;
+  return owners[slot]!==owners[slot+1];
+ });
+}
+export function validScreenMap(s:ScreenMap,screen?:Screen) {
  if(!s || typeof s!=='object' || Array.isArray(s))return false;
  if(s.color!==undefined && (typeof s.color!=='string'||!/^#[0-9a-f]{6}$/i.test(s.color)))return false;
  if(s.position!==undefined && !validPosition(s.position))return false;
+ const byRegion=s.outByRegion;
+ if(byRegion!==undefined && (!byRegion || typeof byRegion!=='object' || Array.isArray(byRegion) ||
+   Object.entries(byRegion).some(([key,p])=>!/^\d{1,3},\d{1,3},\d{1,3},\d{1,3}$/.test(key)||!validPosition(p))))return false;
  const split=s.split;
  if(split===undefined)return true;
+ if(split?.axis==='manual')return !!screen && validRegions(screen,split.regions) &&
+  Array.isArray(split.positions)&&split.positions.length===split.regions.length&&Array.from(split.positions).every(validPosition);
  if(!split || !validSplitShape(split.count,split.axis))return false;
  return split.positions===undefined || (Array.isArray(split.positions) && split.positions.length===split.count &&
   Array.from(split.positions).every(validPosition));
@@ -80,23 +109,26 @@ function validSplitShape(count:SplitCount,axis:SplitAxis) {
 export function canSplitScreen(screen:Screen,count:1|SplitCount,axis:SplitAxis) {
  if(count===1)return true;
  if(!validSplitShape(count,axis))return false;
- const {width,height}=pixelMapDimensions(screen);
- return axis==='grid'?width>=2&&height>=2:axis==='x'?width>=count:height>=count;
+ return balancedRegions(screen,count,axis).length===count;
+}
+export function mapRegions(screen:Screen):Box[] {
+ const split=screen.pixelMap?.split;
+ if(split?.axis==='manual')return split.regions;
+ if(split)return balancedRegions(screen,split.count,split.axis);
+ const signal=screen.signal;
+ if(!signal?.output)return [];
+ return signalRegions(screen,signal,signal.output).regions;
 }
 export function screenOutputItems(screen:Screen,screenIndex:number,automatic=false):MapItem[] {
  const {width,height}=pixelMapDimensions(screen),color=mapColor(screen,screenIndex);
- const unplaced={output:0,x:0,y:0},split=screen.pixelMap?.split;
- if(!split || !canSplitScreen(screen,split.count,split.axis)){
-  return [{screen,color,width,height,...(!automatic&&screen.pixelMap?.position||unplaced)}];
- }
- const columns=split.axis==='grid'?2:split.axis==='x'?split.count:1;
- const rows=split.count/columns;
- return Array.from({length:split.count},(_,index)=>{
-  const col=index%columns,row=Math.floor(index/columns);
-  const sourceX=Math.floor(width*col/columns),sourceY=Math.floor(height*row/rows);
-  return {screen,color,part:{index,count:split.count,sourceX,sourceY},
-   width:Math.floor(width*(col+1)/columns)-sourceX,height:Math.floor(height*(row+1)/rows)-sourceY,
-   ...(!automatic&&split.positions?.[index]||unplaced)};
+ const unplaced={output:0,x:0,y:0},map=screen.pixelMap;
+ const regions=mapRegions(screen);
+ if(regions.length<2)return [{screen,color,width,height,...(!automatic&&map?.position||unplaced)}];
+ const {resX,resY}=screen.panel;
+ return regions.map((box,index)=>{
+  const saved=map?.split?map.split.positions?.[index]:map?.outByRegion?.[regionKey(box)];
+  return {screen,color,part:{index,count:regions.length,sourceX:box.x*resX,sourceY:box.y*resY},
+   width:box.width*resX,height:box.height*resY,...(!automatic&&saved||unplaced)};
  });
 }
 function overlaps(a:Box,b:Box) {
@@ -118,7 +150,7 @@ export function findOutputSpace(item:Pick<Box,'width'|'height'>,placed:Box[],siz
 export function outputLayout(screens:Screen[],settings:MapSettings,automatic=false):MapItem[] {
  return packItems(screens.flatMap((screen,i)=>screenOutputItems(screen,i,automatic)),settings);
 }
-function packItems(items:MapItem[],settings:MapSettings,preferredOutput?:number):MapItem[] {
+export function packItems(items:MapItem[],settings:MapSettings,preferredOutput?:number):MapItem[] {
  const placed=items.filter(item=>item.output);
  const pending=items.filter(item=>!item.output).sort((a,b)=>b.width*b.height-a.width*a.height);
  const available=Array.from({length:maxMapOutputs},(_,i)=>i+1);
@@ -153,6 +185,11 @@ export function withMapPositions(screens:Screen[],items:MapItem[]):Screen[] {
   const list=byScreen.get(screen.id);
   if(!list?.length)return screen;
   const split=screen.pixelMap?.split;
+  if(!split && list[0].part){
+   const regions=mapRegions(screen);
+   const outByRegion=Object.fromEntries(list.map(p=>[regionKey(regions[p.part!.index]),position(p)]));
+   return {...screen,pixelMap:{...screen.pixelMap,outByRegion}};
+  }
   if(split && list[0].part){
    const positions=list.sort((a,b)=>a.part!.index-b.part!.index).map(position);
    return {...screen,pixelMap:{...screen.pixelMap,split:{...split,positions}}};
@@ -164,16 +201,17 @@ export function changeMapSplit(screens:Screen[],settings:MapSettings,screenId:st
  const index=screens.findIndex(screen=>screen.id===screenId);
  if(index<0 || !canSplitScreen(screens[index],count,axis))return screens;
  const previous=screens[index].pixelMap?.split;
- if(count===1?!previous:previous?.axis===axis&&previous.count===count)return screens;
+ if(count===1?!previous&&!screens[index].signal?.output:previous?.axis===axis&&previous.count===count)return screens;
  const current=outputLayout(screens,settings);
  const frozen=withMapPositions(screens,current);
  const screen=frozen[index],first=current.find(item=>item.screen.id===screenId)!;
  const anchor={output:first.output,x:first.x,y:first.y};
  // Keep the whole screen's original placement so joining works after pieces move to other outputs.
- const {split:oldSplit,...map}=screen.pixelMap??{};
+ const {split:oldSplit,outByRegion,...map}=screen.pixelMap??{};
  map.position??=anchor;
  if(count===1){
   frozen[index]={...screen,pixelMap:map};
+  if(screen.signal?.output)frozen[index].signal={...screen.signal,output:undefined};
   return frozen;
  }
  const newScreen={...screen,pixelMap:{...map,split:{count,axis}}};

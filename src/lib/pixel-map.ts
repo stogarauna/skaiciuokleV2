@@ -96,10 +96,10 @@ function drawMapMark(ctx:CanvasRenderingContext2D,mark:string,box:Box,background
  texts.forEach((text,index)=>ctx.fillText(text,x+width/2,y+height/2+(index-(texts.length-1)/2)*font*1.2,width*.94));
 }
 function drawOutputMarks(ctx:CanvasRenderingContext2D,mark:string,item:MapItem,primary:Box,test:boolean,cabinets:ReturnType<typeof cabinetPositions>,cw:number,ch:number,inset:number){
- const pieces=item.screen.pixelMap?.split?screenOutputItems(item.screen,0):[];
+ const pieces=item.screen.pixelMap?.split||item.screen.signal?.output?screenOutputItems(item.screen,0):[];
  if(!pieces[0]?.part){drawMapMark(ctx,mark,primary,test);return;}
  // Use the configured source partition for both the full map and individual
- // OUTs, including cuts halfway through a cabinet. Destination X/Y never enter.
+ // OUTs. Destination X/Y never enter.
  for(const piece of pieces){
   if(item.part && item.part.index!==piece.part!.index)continue;
   const {sourceX:x,sourceY:y}=piece.part!;

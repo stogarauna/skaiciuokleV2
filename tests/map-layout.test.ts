@@ -72,8 +72,8 @@ test('per-output dimensions and IDs are validated and free space respects the de
  assert.deepEqual(findOutputSpace({width:640,height:1080},[{x:0,y:0,width:1280,height:1080}],output),{x:1280,y:0});
  assert.equal(findOutputSpace({width:641,height:1080},[{x:0,y:0,width:1280,height:1080}],output),undefined);
 });
-test('strips and quadrants partition every native pixel once, including indivisible dimensions',()=>{
- const screen=wall('Odd',1,1,0);
+test('strips and quadrants partition every native pixel once, without cutting odd-sized cabinets',()=>{
+ const screen=wall('Odd',7,5,0);
  screen.panel={...screen.panel,resX:11,resY:7};
  for(const count of [2,3,4] as SplitCount[]){
   const axes:SplitAxis[]=count===4?['x','y','grid']:['x','y'];
@@ -81,17 +81,18 @@ test('strips and quadrants partition every native pixel once, including indivisi
    const screens=changeMapSplit([screen],defaultMap,screen.id,count,axis);
    const items=outputLayout(screens,defaultMap);
    assert.equal(items.length,count);
-   const coverage=new Array(77).fill(0);
+   const coverage=new Array(77*7*5).fill(0);
    for(const item of items){
     const {sourceX,sourceY}=item.part!;
-    for(let y=sourceY;y<sourceY+item.height;y++)for(let x=sourceX;x<sourceX+item.width;x++)coverage[y*11+x]++;
+    assert.deepEqual([sourceX%11,sourceY%7,item.width%11,item.height%7],[0,0,0,0]);
+    for(let y=sourceY;y<sourceY+item.height;y++)for(let x=sourceX;x<sourceX+item.width;x++)coverage[y*77+x]++;
    }
    assert.ok(coverage.every(n=>n===1));
    for(const dim of ['width','height'] as const){
     const sizes=items.map(p=>p[dim]);
-    assert.ok(Math.max(...sizes)-Math.min(...sizes)<=1);
+    assert.ok(Math.max(...sizes)-Math.min(...sizes)<=(dim==='width'?11:7));
    }
-   if(axis==='grid')assert.deepEqual(items.map(p=>[p.part!.sourceX,p.part!.sourceY]),[[0,0],[5,0],[0,3],[5,3]]);
+   if(axis==='grid')assert.deepEqual(items.map(p=>[p.part!.sourceX,p.part!.sourceY]),[[0,0],[44,0],[0,21],[44,21]]);
    assert.deepEqual(outputIssues(items,defaultMap),[]);
   }
  }
@@ -124,7 +125,8 @@ test('invalid split shapes are rejected and a wall resized below its split count
  screen.panel={...screen.panel,resX:2,resY:2};
  assert.equal(canSplitScreen(screen,3,'x'),false);
  assert.equal(canSplitScreen(screen,3,'grid'),false);
- assert.equal(canSplitScreen(screen,4,'grid'),true);
+ assert.equal(canSplitScreen(screen,4,'grid'),false);
+ assert.equal(canSplitScreen({...screen,cols:2,rows:2},4,'grid'),true);
  assert.deepEqual(changeMapSplit([screen],defaultMap,screen.id,4,'y'),[screen]);
  const position={output:1,x:0,y:1};
  for(const split of [{axis:'z',count:2},{axis:'grid',count:3},{axis:'y',count:5},{axis:'x',count:3,positions:[position]},

@@ -51,7 +51,8 @@
  const snap = (value: number) => Math.round(value * 4) / 4;
 
  $: height = Math.min(3, Math.max(0.35, screen.panel.heightM / screen.panel.widthM));
- $: tiles = place(parts, height, positions, editable);
+ $: separated = editable || parts.length>1;
+ $: tiles = place(parts, height, positions, separated);
  $: selection = tiles.filter(tile => selected.includes(tile.part.number));
  $: delta = gesture?.mode === 'move'
   ? {x: snap(gesture.end.x - gesture.start.x), y: snap(gesture.end.y - gesture.start.y)}
@@ -61,7 +62,7 @@
  $: selectedCells = new Set(panelBlock?.cells.map(({c,r}) => `${c},${r}`));
  $: previewCells = panelBlock?.cells.length
   ? [...(previewTail ? [previewTail] : []), ...panelBlock.cells] : [];
- $: fitted = fit(tiles, editable);
+ $: fitted = fit(tiles, separated);
  $: baseView = viewport ? union(viewport, fitted) : fitted;
  $: view = zoomView(baseView, zoom);
 
@@ -286,10 +287,10 @@
     role={editable && !onpanel ? 'button' : undefined} tabindex={editable && !onpanel ? 0 : undefined}
     aria-label={editable ? `Dalis ${part.number}, ${part.width} × ${part.height} px` : undefined}
     aria-pressed={editable ? picked : undefined} on:pointerdown={event => start(event, tile)} on:keydown={event => keydown(event, tile)}>
-    {#if editable}
+    {#if separated}
      <rect class="tile-outline" x="-0.12" y="-0.72" width={tile.width + 0.24} height={tile.height + 0.84}
       fill="#172330" stroke={picked ? '#facc6b' : activePart === part.number ? '#5eead4' : '#496479'} stroke-width="1" vector-effect="non-scaling-stroke" rx="0.12" />
-     <text x="0.12" y="-0.27" fill="#e2e8f0" font-size="0.36" font-weight="700">Dalis {part.number}</text>
+     <text x="0.12" y="-0.27" fill="#e2e8f0" font-size={Math.min(.36,tile.width/4)} font-weight="700">Dalis {part.number}</text>
      {#if tile.width >= 10}
       <text x={tile.width - 0.12} y="-0.27" text-anchor="end" fill="#a3b4c7" font-size="0.32">{format.format(part.width)} × {format.format(part.height)} px · {plan.ports.length || '—'} port.</text>
      {/if}

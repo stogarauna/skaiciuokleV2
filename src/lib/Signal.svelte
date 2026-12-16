@@ -2,6 +2,7 @@
  import type {Snippet} from 'svelte';
  import {signalColors as colors} from './route-colors';
  import type {Screen} from './project';
+ import type {stripPreset} from './screen-parts';
  import {physicalPanelNumber, signalOutputs, signalLineSummary} from './signal-output';
  import SignalCanvas from './SignalCanvas.svelte';
  import {defaultSignalOutput, defaultSignalSettings, fitPortRoute, signalEntryEdge, signalPartKey, signalPresets, snakePanelBlock, validPortCapacity, validSignalTrackLimit, type Cell, type SignalEntryEdge, type SignalOutputSettings, type SignalPartPositions, type SignalSettings} from './signal';
@@ -9,6 +10,9 @@
  export let drawingHeader: Snippet | undefined = undefined;
  export let screen: Screen;
  export let onchange: (settings: SignalSettings) => void;
+ export let onmap: (manual:boolean,part?:number) => void;
+ export let preset: ReturnType<typeof stripPreset>;
+ export let onstack: ()=>void;
 
  let selectedPart = 1;
  let selectedParts: number[] = [];
@@ -45,6 +49,8 @@
  ];
 
  $: settings = screen.signal ?? defaultSignalSettings;
+ $: shared = screen.pixelMap?.split?.axis==='manual' || (!!screen.pixelMap?.split && !settings.output && outputs.parts.length>1);
+ $: divided = shared || !!settings.output;
  $: manual = settings.routeMode === 'manual';
  $: entry = signalEntryEdge(settings);
  $: fullRows = entry === 'left' || entry === 'right';
@@ -270,6 +276,18 @@
   <span>{screen.panel.name}{#if screen.mixed} + {screen.mixed.large.name}{:else} · {format.format(panelPixels)} px / panelė{/if}</span>
  </div>
  <div class="output-controls">
+  <div class="part-actions">
+   <button type="button" class="secondary" on:click={()=>onmap(true)}>Dalyti ranka</button>
+   <button type="button" class="secondary" on:click={()=>onmap(false)}>Dalys ir OUT</button>
+   {#if shared}<span>Su „Pixel Map“ susietos dalys · {outputs.parts.length}</span>{/if}
+  </div>
+  {#if preset}
+   <div class="part-actions">
+    <button class="secondary" type="button" on:click={onstack}>{preset.label}</button>
+    <span>{preset.description}</span>
+   </div>
+  {/if}
+  {#if !shared}
   <label class="output-toggle">
    <input type="checkbox" checked={settings.output !== undefined}
     on:change={event => setOutput(event.currentTarget.checked ? {...defaultSignalOutput} : undefined)} />
@@ -296,6 +314,7 @@
    </div>
    {#if outputError}<p class="signal-notice" role="alert">{outputError}</p>{/if}
    {#if outputs.issue}<p class="signal-notice" role="alert">{outputs.issue}</p>{/if}
+  {/if}
   {/if}
  </div>
  <div class="segmented routing-mode" role="group" aria-label="Maršruto braižymas">
@@ -365,12 +384,17 @@
   <div class="part-summaries" aria-label="Visų dalių portai">
    {#each outputs.parts as part (part.number)}
     {@const plan = part.plan}
-    <section class="part-summary" aria-label={settings.output ? `Dalis ${part.number}` : 'Ekrano portai'}>
-     {#if settings.output}
+    <section class="part-summary" aria-label={divided ? `Dalis ${part.number}` : 'Ekrano portai'}>
+     {#if divided}
       <div class="part-title">
        <h3>Dalis {part.number}</h3>
-       <span>{format.format(part.width)} × {format.format(part.height)} px</span>
+       <span>{part.screen.cols} × {part.screen.rows} · {format.format(part.width)} × {format.format(part.height)} px</span>
       </div>
+      {#if part.destination}
+       <button class="part-destination" type="button" on:click={()=>onmap(false,part.number)}>
+        OUT {part.destination.output} · X {part.destination.x} · Y {part.destination.y} px ↗
+       </button>
+      {/if}
       <p class="part-position">Stulpeliai {part.column + 1}–{part.column + part.screen.cols} · eilės {part.row + 1}–{part.row + part.screen.rows}</p>
       <p class="part-position">{format.format(plan.cells.length)} panel. · {format.format(plan.pixels)} aktyvių px · {plan.ports.length || '—'} port.</p>
      {/if}
@@ -463,6 +487,9 @@
 
 <style>
  .signal-panel{display:grid;gap:16px}
+ .part-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:#a3b4c7}
+ .part-actions button:first-child,.part-destination{border:1px solid #427f72;background:#22463f;color:#96f4df}
+ .part-destination{font-size:12px;padding:7px;justify-content:flex-start}
  .routing-mode{justify-self:start}
  .manual-tools,.tool-set,.manual-status{display:flex;align-items:center;gap:5px}
  .manual-tools{flex-wrap:wrap;gap:8px;padding:6px;background:#19212b;border:1px solid var(--line);border-radius:8px}
