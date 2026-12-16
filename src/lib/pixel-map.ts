@@ -1,3 +1,4 @@
+import {intersects} from './map-camera.ts';
 import type {Screen} from './project.ts';
 import {cabinetPositions} from './mixed-panels.ts';
 import {drawVideoProjektaiLogo,videoProjektaiLogoAspect} from './videoprojektai-logo.ts';
@@ -121,7 +122,24 @@ function drawOutputMarks(ctx:CanvasRenderingContext2D,mark:string,item:MapItem,p
   if(best)drawMapMark(ctx,mark,best,true);
  }
 }
-function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,sceneFont:number,mark:string) {
+export type PreviewOptions={box:Box;scale:number;labels:boolean;numbers:boolean;pixels:boolean;grid:boolean;moduleX:number;moduleY:number};
+
+// Restrict fine lines to the visible fragment, aligned to the cabinet's own origin.
+function detailGrid(ctx:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,box:Box,dx:number,dy:number,ink:string,scale:number){
+ if(!(dx>0&&dy>0))return;
+ const left=Math.max(x,box.x),top=Math.max(y,box.y);
+ const right=Math.min(x+w,box.x+box.width),bottom=Math.min(y+h,box.y+box.height);
+ if(right<=left||bottom<=top)return;
+ ctx.save();ctx.beginPath();
+ for(let i=Math.max(1,Math.ceil((left-x)/dx));x+i*dx<right;i++){
+  ctx.moveTo(x+i*dx,top);ctx.lineTo(x+i*dx,bottom);
+ }
+ for(let j=Math.max(1,Math.ceil((top-y)/dy));y+j*dy<bottom;j++){
+  ctx.moveTo(left,y+j*dy);ctx.lineTo(right,y+j*dy);
+ }
+ ctx.strokeStyle=ink;ctx.lineWidth=1/scale;ctx.stroke();ctx.restore();
+}
+function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,sceneFont:number,mark:string,preview?:PreviewOptions) {
  const scene=sceneFont>0;
  const {screen:s,color}=item,part=scene?undefined:item.part;
  const {width:w,height:h}=part?pixelMapDimensions(s):item;
@@ -143,32 +161,49 @@ function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,sce
  else for(const cab of cabinets)ctx.rect(cab.c*cw,cab.r*ch,cab.span*cw,ch);
  ctx.clip();
  const bright=tint(color,test?1:.43),dark=tint(color,test?.40:.40);
+ const detail=scene?undefined:preview;
+ const local=preview?{...preview.box,x:preview.box.x-item.x+(part?.sourceX??0),y:preview.box.y-item.y+(part?.sourceY??0)}:undefined;
  const line=Math.min(unit*.14,Math.max(.5,unit*(test?.009:.0045)));
+ const border=detail&&!detail.grid?0:test?Math.min(4,unit*.25):line;
  let row=-1,joined=0;
- ctx.fillStyle=test?'#edf6f6':tint(color,.70);
+ ctx.fillStyle=test?'#ffffff':tint(color,.70);
  ctx.fillRect(0,0,w,h);
- for(const {c,r,span} of cabinets){
+ for(const {c,r,span,number} of cabinets){
   if(row!==r){row=r;joined=0;}
-  ctx.fillStyle=(r+c-joined)%2===0?dark:bright;
-  ctx.fillRect(c*cw+line/2,r*ch+line/2,cw*span-line,ch-line);
+  const fill=(r+c-joined)%2===0?dark:bright;
   joined+=span-1;
+  const x=c*cw,y=r*ch,width=cw*span;
+  if(local&&!intersects(local,{x,y,width,height:ch}))continue;
+  ctx.fillStyle=fill;
+  ctx.fillRect(x+border/2,y+border/2,width-border,ch-border);
+  if(detail&&local){
+   const {scale,moduleX,moduleY}=detail;
+   if(scale>=3){
+    if(detail.pixels)detailGrid(ctx,x,y,width,ch,local,1,1,'rgba(0,0,0,.24)',scale);
+    if(Number.isInteger(moduleX)&&Number.isInteger(moduleY)&&moduleX>0&&moduleY>0)
+     detailGrid(ctx,x,y,width,ch,local,moduleX,moduleY,'#ffe177',scale);
+   }
+   if(detail.numbers&&scale>=1&&unit*scale>=40)
+    badge(ctx,'#'+number,x+border+3/scale,y+border+3/scale,14/scale,width*.7,'left');
+  }
  }
  ctx.strokeStyle='#e3f6f7';ctx.lineWidth=line;
  if(test){
   ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(w,h);ctx.moveTo(w,0);ctx.lineTo(0,h);ctx.stroke();
   ctx.globalAlpha=.80;
-  for(const ratio of [.19,.33,.48]){
+  for(const ratio of [.19,.33,.5]){
    ctx.setLineDash(ratio===.33?[line*4,line*4]:[]);
-   ctx.beginPath();ctx.arc(w/2,h/2,Math.min(w,h)*ratio,0,Math.PI*2);ctx.stroke();
+   ctx.beginPath();ctx.arc(w/2,h/2,ratio===.5?w/2:Math.min(w,h)*ratio,0,Math.PI*2);ctx.stroke();
   }
   ctx.setLineDash([line*5,line*4]);ctx.beginPath();
   ctx.moveTo(w/2,0);ctx.lineTo(w/2,h);ctx.moveTo(0,h/2);ctx.lineTo(w,h/2);ctx.stroke();ctx.setLineDash([]);
- }else if(!scene && unit>=32){
+ }else if(!scene && !preview && unit>=32){
   ctx.fillStyle='rgba(255,255,255,.32)';ctx.font=`${unit*.075}px ${mono}`;ctx.textAlign='left';ctx.textBaseline='top';
   for(const cab of cabinets)ctx.fillText(`${cab.c+1}·${cab.r+1}`,cab.c*cw+unit*.06,cab.r*ch+unit*.06);
  }
  ctx.globalAlpha=1;
  ctx.strokeStyle='rgba(255,255,255,.75)';ctx.strokeRect(line/2,line/2,w-line,h-line);
+ if(detail&&!detail.labels){ctx.restore();return true;}
  const area=labelArea(s);
  const aw=area.width*cw,ah=area.height*ch,ax=area.x*cw,ay=area.y*ch;
  const cx=ax+aw/2,cy=ay+ah/2;
@@ -180,8 +215,18 @@ function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,sce
  const title=s.name.trim()||'Ekranas';
  if(scene){
   drawSceneLabel(ctx,{x:ax,y:ay,width:aw,height:ah},title,res,size,sceneFont);
+ }else if(detail){
+  const z=detail.scale,first=cabinets[0];
+  const font=Math.min(aw*.18,ah*.21,Math.max(14/z,Math.min(32/z,Math.min(w,h)*.05)));
+  const lines=[title];
+  if(z>=.15&&ah>=font*3.1)lines.push(res);
+  if(z>=.5&&ah>=font*4.6)lines.push(size);
+  const stack=lines.length*font*1.35;
+  lines.forEach((value,i)=>badge(ctx,value,cx,cy-stack/2+i*font*1.35,font,aw*.96,'center',i===0,i===0));
+  if(z>=.5&&ah>stack+40/z)
+   badge(ctx,'X '+item.x+'   Y '+item.y,first.c*cw+border,first.r*ch+border+(detail.numbers&&z>=1?24/z:0),14/z,aw*.96,'left');
  }else if(test){
-  const font=Math.min(aw*.12,ah*.105,Math.max(14,Math.min(w,h)*.07));
+  const font=Math.min(aw*.12,ah*.105,Math.max(14,Math.min(w,h)*.05));
   badge(ctx,title,cx,cy-font*1.29,font,aw*.94,'center',true,true);
   badge(ctx,res,cx,cy+font*.08,font*.65,aw*.94,'center');
   const corner=Math.min(font*.52,unit*.27),first=cabinets[0];
@@ -269,13 +314,16 @@ function drawSceneFrame(ctx:CanvasRenderingContext2D,items:MapItem[],size:MapSet
  let edge=sorted[0].x+sorted[0].width;
  for(const p of sorted.slice(1)){if(p.x>edge)drawGap(edge,p.x);edge=Math.max(edge,p.x+p.width);}
 }
-export function paintMap(ctx:CanvasRenderingContext2D,items:MapItem[],size:MapSettings,view:MapView,name:string,mark=exportMark()) {
+export function paintMap(ctx:CanvasRenderingContext2D,items:MapItem[],size:MapSettings,view:MapView,name:string,mark=exportMark(),preview?:PreviewOptions) {
  ctx.save();ctx.fillStyle=view==='output'?'#000':'#101820';ctx.fillRect(0,0,size.width,size.height);
  if(view==='scene')drawSceneFrame(ctx,items,size,name,mark);
  const sceneFont=view==='scene'?Math.min(size.width/94,size.height/50):0;
  let hasCabinets=false;
- for(const item of items)if(drawScreen(ctx,item,size.style,sceneFont,mark))hasCabinets=true;
- if(view==='output'&&!hasCabinets)drawMapMark(ctx,mark,{
+ for(const item of items){
+  if(preview&&!intersects(item,preview.box))continue;
+  if(drawScreen(ctx,item,size.style,sceneFont,mark,preview))hasCabinets=true;
+ }
+ if(view==='output'&&!hasCabinets&&!preview)drawMapMark(ctx,mark,{
   x:size.width*.05,y:size.height*.91,width:size.width*.9,height:Math.min(size.height*.05,size.width*.024)
  });
  ctx.restore();

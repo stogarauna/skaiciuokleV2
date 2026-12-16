@@ -1,4 +1,7 @@
 <script lang="ts">
+ import {onMount} from 'svelte';
+ import {fitMap,zoomMap,visibleBox,type Camera} from './map-camera.ts';
+ import type {PreviewOptions} from './pixel-map.ts';
  import ProjectTextField from './ProjectTextField.svelte';
  import ScreenCut from './ScreenCut.svelte';
  import SignalMapLayer from './SignalMapLayer.svelte';
@@ -28,7 +31,7 @@
  export let cutting=false;
  let showRoutes=!!onroute,snapEdges=true;
  let view:MapView='output',busy=false,error='';
- const presets=[[1920,1080],[2560,1440],[3840,2160],[4096,2160]];
+ const presets=[[1920,1080],[2560,1440],[3840,2160],[4096,2160],[7680,4320]];
  const outputFormats:PixelMapFormat[]=['png','jpg'];
  const splitCounts:SplitCount[]=[2,3,4];
  let activeId:number|null=null;
@@ -59,7 +62,8 @@
  $: visible=drag&&drag.snapshot===project?drag.items.map(p=>mapItemKey(p)===drag?.id?{...p,x:p.x+drag.dx,y:p.y+drag.dy}:p):items;
  $: target=visible.find(p=>picked&&mapItemKey(p)===mapItemKey(picked))??picked;
  $: issues=view==='output'?outputIssues(visible,settings):[];
- $: if(canvas)preview(canvas,visible,frameSize,view,project.name,exportMark(project));
+ $: if(canvas&&vw&&vh)preview(canvas,visible,frameSize,view,project.name,exportMark(project),camera,port,dpr,
+  {box:visibleBox(camera,port),scale:camera.scale*dpr,labels,numbers,pixels,grid,moduleX,moduleY});
  function regularSplit(screen:Screen){
   const saved=screen.pixelMap?.split;
   if(saved?.axis!=='manual')return saved;
@@ -74,12 +78,64 @@
    }))return {axis,count};
   }
  }
- function preview(el:HTMLCanvasElement,entries:MapItem[],size:MapSettings,mode:MapView,name:string,mark:string){
-  const k=Math.min(1,1800/size.width,1250/size.height);
-  el.width=Math.max(1,Math.round(size.width*k));el.height=Math.max(1,Math.round(size.height*k));
-  const ctx=el.getContext('2d');if(!ctx)return;
-  ctx.scale(el.width/size.width,el.height/size.height);paintMap(ctx,entries,size,mode,name,mark);
+ let viewport:HTMLDivElement;
+ let vw=0,vh=0,dpr=1,raf=0;
+ let camera:Camera={x:0,y:0,scale:1};
+ let pan:{id:number;x:number;y:number}|null=null;
+ let labels=true,numbers=true,pixels=true,grid=true,moduleX=0,moduleY=0;
+ $: port={width:vw,height:vh};
+ $: resetKey=[view,view==='output'?page:0,frameSize.width,frameSize.height,vw,vh].join('/');
+ $: if(resetKey && vw && vh) fit();
+ function fit(box:Box={...frameSize,x:0,y:0}){
+  if(vw&&vh&&!drag&&!pan)camera=fitMap(port,box);
  }
+ function zoom(scale:number,x=vw/2,y=vh/2){
+  if(!drag&&!pan)camera=zoomMap(camera,{x,y},scale);
+ }
+ function wheel(e:WheelEvent){
+  e.preventDefault();
+  const rect=viewport.getBoundingClientRect();
+  const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?vh:1);
+  zoom(camera.scale*Math.exp(-Math.max(-240,Math.min(240,delta))*.0016),e.clientX-rect.left,e.clientY-rect.top);
+ }
+ function beginPan(e:PointerEvent){
+  if(e.button!==1||drag||pan)return;
+  e.preventDefault();
+  pan={id:e.pointerId,x:e.clientX-camera.x,y:e.clientY-camera.y};
+  viewport.setPointerCapture(e.pointerId);
+ }
+ function panMove(e:PointerEvent){
+  if(pan&&e.pointerId===pan.id)camera={...camera,x:e.clientX-pan.x,y:e.clientY-pan.y};
+ }
+ function endPan(e:PointerEvent){if(pan?.id===e.pointerId)pan=null;}
+ function shortcut(e:KeyboardEvent){
+  if(e.ctrlKey||e.altKey||e.metaKey||e.defaultPrevented||!viewport)return;
+  if(e.target instanceof HTMLElement && (e.target.isContentEditable||e.target.closest('input,textarea,select')))return;
+  if(!viewport.matches(':hover,:focus-within'))return;
+  if(e.key.toLowerCase()==='f'){e.preventDefault();fit();}
+ }
+ onMount(()=>{
+  const density=()=>{dpr=window.devicePixelRatio||1;};
+  density();window.addEventListener('resize',density);
+  return ()=>{window.removeEventListener('resize',density);cancelAnimationFrame(raf);};
+ });
+ function preview(el:HTMLCanvasElement,entries:MapItem[],size:MapSettings,mode:MapView,name:string,mark:string,
+  cam:Camera,bounds:{width:number;height:number},density:number,options:PreviewOptions){
+  cancelAnimationFrame(raf);
+  raf=requestAnimationFrame(()=>{
+   const w=Math.round(bounds.width*density),h=Math.round(bounds.height*density);
+   if(el.width!==w)el.width=w;
+   if(el.height!==h)el.height=h;
+   const ctx=el.getContext('2d');if(!ctx)return;
+   ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,w,h);
+   ctx.save();
+   ctx.setTransform(cam.scale*density,0,0,cam.scale*density,cam.x*density,cam.y*density);
+   ctx.beginPath();ctx.rect(0,0,size.width,size.height);ctx.clip();
+   paintMap(ctx,entries,size,mode,name,mark,options);
+   ctx.restore();
+  });
+ }
+
  function editSettings(patch:Partial<MapSettings>){
   error='';drag=null;onchange({...project,pixelMap:{...settings,...patch}});
  }
@@ -199,6 +255,8 @@
   applyRegions(parts.map(p=>({x:p.column,y:p.row,width:p.screen.cols,height:p.screen.rows})),0);
  }
  function dropPart(index:number,clientX:number,clientY:number,free:boolean){
+  const clip=viewport.getBoundingClientRect();
+  if(clientX<clip.left||clientX>clip.right||clientY<clip.top||clientY>clip.bottom)return false;
   const rect=frame.getBoundingClientRect();
   if(clientX<rect.left||clientX>rect.right||clientY<rect.top||clientY>rect.bottom)return false;
   const item=packed.find(p=>p.screen===picked?.screen&&p.part?.index===index);
@@ -283,11 +341,12 @@
   else placeScene(picked.screen.id,key==='x'?n:source.x,key==='y'?n:source.y);
  }
  function start(e:PointerEvent,p:MapItem){
-  if(e.button!==0||drag)return;
+  if(e.button!==0||drag||pan)return;
+  if(e.detail===2){fit(p);return;}
   if(view==='output')activeId=page;
   selectItem(p);
   drag={id:mapItemKey(p),pointer:e.pointerId,sx:e.clientX,sy:e.clientY,dx:0,dy:0,items,scale:scene.scale,snapshot:project};
-  frame.setPointerCapture(e.pointerId);
+  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
  }
  function move(e:PointerEvent){
   if(!drag||e.pointerId!==drag.pointer)return;
@@ -328,6 +387,7 @@
  }
 </script>
 
+<svelte:window on:keydown={shortcut}/>
 <section class="mapper" aria-label="Projekto pikselių žemėlapis">
  <div class="top">
   {#if onroute}
@@ -463,10 +523,32 @@
   </div>
  {/if}
  {#if error}<p class="problem" role="alert">{error}</p>{/if}
- <div class="preview">
-  <div class="art" class:drop-target={overCanvas} bind:this={frame} style={`--aspect:${frameSize.width}/${frameSize.height};width:min(100%, ${68*frameSize.width/frameSize.height}vh)`}
-   role="group" aria-label="Ekranų išdėstymas" on:dragover={e=>{acceptScreenDrag(e);overCanvas=e.defaultPrevented;}} on:dragleave={e=>{if(!(e.relatedTarget instanceof Node)||!frame.contains(e.relatedTarget))overCanvas=false;}} on:drop={dropScreen} on:pointermove={move} on:pointerup={finish} on:pointercancel={finish} on:lostpointercapture={finish}>
+ <div class="tools navigation" role="group" aria-label="Žemėlapio mastelis">
+  <button on:click={()=>fit()} title="F virš žemėlapio">Sutalpinti</button>
+  <button on:click={()=>zoom(camera.scale/1.2)} aria-label="Atitolinti">−</button>
+  <output>{+(camera.scale*dpr*100).toFixed(1)} %</output>
+  <button on:click={()=>zoom(camera.scale*1.2)} aria-label="Priartinti">+</button>
+  <button on:click={()=>zoom(1/dpr)} title="Vienas projekto pikselis vienam monitoriaus pikseliui">1:1</button>
+  <button disabled={!target||!visible.includes(target)} on:click={()=>target&&fit(target)}>Pasirinktas ekranas</button>
+  {#if view==='output'&&!showRoutes}
+   <label><input type="checkbox" bind:checked={labels}/> Užrašai</label>
+   <label><input type="checkbox" bind:checked={grid}/> Ribos</label>
+   <label><input type="checkbox" bind:checked={numbers}/> Numeriai nuo 100 %</label>
+   <label><input type="checkbox" bind:checked={pixels}/> Pikseliai nuo 300 %</label>
+   <label title="Modulio plotis ir aukštis pikseliais. 0 išjungia tinklelį.">Modulis, px
+    <input type="number" min="0" max="16384" aria-label="Modulio plotis" bind:value={moduleX}/> ×
+    <input type="number" min="0" max="16384" aria-label="Modulio aukštis" bind:value={moduleY}/>
+   </label>
+  {/if}
+ </div>
+ <div class="preview" class:panning={!!pan} bind:this={viewport} bind:clientWidth={vw} bind:clientHeight={vh}
+  role="group" aria-label="Žemėlapio peržiūra" on:wheel|nonpassive={wheel} on:pointerdown={beginPan}
+  on:pointermove={panMove} on:pointerup={endPan} on:pointercancel={endPan} on:lostpointercapture={endPan}>
    <canvas bind:this={canvas} aria-label={view==='output'?'Išvesties pikselių žemėlapis':'Sceninė kompozicija'}></canvas>
+  <div class="art" class:drop-target={overCanvas} bind:this={frame}
+   style={`left:${camera.x}px;top:${camera.y}px;width:${camera.scale*frameSize.width}px;height:${camera.scale*frameSize.height}px`}
+   role="group" aria-label="Ekranų išdėstymas" on:dragover={e=>{acceptScreenDrag(e);overCanvas=e.defaultPrevented;}} on:dragleave={e=>{if(!(e.relatedTarget instanceof Node)||!frame.contains(e.relatedTarget))overCanvas=false;}} on:drop={dropScreen} on:pointermove={move} on:pointerup={finish} on:pointercancel={finish} on:lostpointercapture={finish}>
+
    {#if showRoutes && view==='output'}
     <SignalMapLayer items={visible} size={frameSize}/>
    {/if}
@@ -474,7 +556,7 @@
    {#each visible as p (mapItemKey(p))}
     <button class="hit" class:current={picked&&mapItemKey(p)===mapItemKey(picked)}
      style={`left:${100*p.x/frameSize.width}%;top:${100*p.y/frameSize.height}%;width:${100*p.width/frameSize.width}%;height:${100*p.height/frameSize.height}%`}
-     aria-label={'Pasirinkti ekraną '+mapItemName(p)} on:pointerdown={e=>start(e,p)} on:click={()=>selectItem(p)}></button>
+     aria-label={'Pasirinkti ekraną '+mapItemName(p)} on:pointerdown={e=>start(e,p)} on:click={()=>selectItem(p)} on:dblclick={()=>fit(p)}></button>
     {#if p.part && !showRoutes && (cutting||p.screen.pixelMap?.split?.axis==='manual')}
      <span class="part-number" style={`left:${100*p.x/frameSize.width}%;top:${100*p.y/frameSize.height}%`}>{p.part.index+1}</span>
     {/if}
@@ -483,7 +565,7 @@
    {#if drag?.guides?.y!==undefined}<span class="snap-line horizontal" style:top={100*drag.guides.y/frameSize.height+'%'}></span>{/if}
   </div>
  </div>
- <p class="caption"><strong>{view==='output'?'OUT '+page:'Scena'}</strong>{frameSize.width} × {frameSize.height} px <span>{view==='output'?'1:1 pikselių išdėstymas':'Vienodas fizinis mastelis'}</span></p>
+ <p class="caption"><strong>{view==='output'?'OUT '+page:'Scena'}</strong>{frameSize.width} × {frameSize.height} px <span>{view==='output'?'Ratukas – mastelis · Vidurinis mygtukas – slinkimas · F – visas vaizdas':'Vienodas fizinis mastelis'}</span></p>
  {#if view==='output'}
   <div class="tools"><button disabled={!items.length} on:click={autoArrangePage}>Išdėstyti OUT {page}</button><button on:click={autoArrangeProject}>Išdėstyti visą projektą</button></div>
  {/if}
@@ -513,8 +595,13 @@
  .snap-line{position:absolute;background:#69ffec;box-shadow:0 0 3px #001c23;pointer-events:none;z-index:3}
  .snap-line.vertical{top:0;bottom:0;width:2px;transform:translateX(-1px)}
  .snap-line.horizontal{left:0;right:0;height:2px;transform:translateY(-1px)}
- .preview{background:#0b1118;border-block:1px solid #354352;display:flex;justify-content:center;padding:12px}
- .art{position:relative;aspect-ratio:var(--aspect);overflow:hidden;background:#000;outline:1px solid #40505a;touch-action:none}
+ .navigation{align-items:center;padding-bottom:10px}
+ .navigation output{min-width:68px;text-align:center;font-variant-numeric:tabular-nums}
+ .mapper .navigation label{display:flex;flex-direction:row;align-items:center;gap:4px}
+ .navigation input[type=number]{width:66px}
+ .preview{position:relative;overflow:hidden;isolation:isolate;height:68vh;background:#0b1118;touch-action:none;overscroll-behavior:contain}
+ .preview.panning,.preview.panning .hit{cursor:grabbing}
+ .art{position:absolute;overflow:hidden;outline:1px solid #40505a;touch-action:none}
  canvas{display:block;width:100%;height:100%}.mapper .hit{position:absolute;background:transparent;border:0;border-radius:0;padding:0;min-height:0;cursor:grab}
  .mapper .hit.current{box-shadow:inset 0 0 0 1px #e6fff6aa}.mapper .hit:focus-visible{outline:2px solid white;outline-offset:-3px}.mapper .hit:active{cursor:grabbing}
  .caption{margin:0;padding:8px 14px;font: .82rem monospace;color:#b1c2ce;background:#101922}.caption strong{color:#8ce5cd}.caption span{margin-left:auto}
