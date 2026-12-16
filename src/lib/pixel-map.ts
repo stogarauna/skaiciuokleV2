@@ -211,7 +211,7 @@ function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,sce
  const size=`${m(s.cols*s.panel.widthM)} × ${m(s.rows*s.panel.heightM)} m`;
  const grid=s.mixed?`${s.cols} × ${s.rows} lang.`:`${s.cols} × ${s.rows} panelių`;
  const source=part||s.pixelMap?.split;
- const xy=source?'X 0   Y 0':`X ${item.x}   Y ${item.y}`;
+ const xy=`X ${item.x}   Y ${item.y}`;
  const title=s.name.trim()||'Ekranas';
  if(scene){
   drawSceneLabel(ctx,{x:ax,y:ay,width:aw,height:ah},title,res,size,sceneFont);
@@ -227,13 +227,13 @@ function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,sce
   const stack=lines.length*font*1.35;
   lines.forEach((value,i)=>badge(ctx,value,tx,ty-stack/2+i*font*1.35,font,width*.96,'center',i===0,i===0));
   if(z>=.5&&height>stack+80/z)
-   badge(ctx,'X '+item.x+'   Y '+item.y,left+border,top+border+(detail.numbers&&z>=1?24/z:0),14/z,width*.96,'left');
+   badge(ctx,xy,left+border,top+border+(detail.numbers&&z>=1?24/z:0),14/z,width*.96,'left');
  }else if(test){
   const font=Math.min(aw*.12,ah*.105,Math.max(14,Math.min(w,h)*.05));
   badge(ctx,title,cx,cy-font*1.29,font,aw*.94,'center',true,true);
   badge(ctx,res,cx,cy+font*.08,font*.65,aw*.94,'center');
   const corner=Math.min(font*.52,unit*.27),first=cabinets[0];
-  badge(ctx,xy,first.c*cw+line,first.r*ch+line,corner,Math.min(w-first.c*cw,aw)*.98,'left');
+  if(!part)badge(ctx,xy,first.c*cw+line,first.r*ch+line,corner,Math.min(w-first.c*cw,aw)*.98,'left');
   const bottomLabel=ay+ah-corner*1.38-line;
   badge(ctx,`${size}  ·  ${grid}  ·  ${cabinets.length} vnt.`,cx,bottomLabel,corner,aw*.96,'center',true);
   // Attach the imprint to the bottom label inside a single installed cabinet.
@@ -259,8 +259,28 @@ function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,sce
   ctx.font=`bold ${font}px ${ui}`;ctx.fillStyle='#fff';ctx.fillText(title,tx,y+cardH*.25,tw);
   write(res,.42,font*.62,ui,'#f3f7fa');
   ctx.fillStyle='#38505c';ctx.fillRect(x+pad,y+cardH*.54,tw,Math.max(.5,font*.018));
-  write(xy,.63,font*.40,mono,color);write(`${size}  ·  ${grid}  ·  ${cabinets.length} vnt.`,.74,font*.36,ui,'#d9e3eb');
+  if(!part)write(xy,.63,font*.40,mono,color);
+  write(`${size}  ·  ${grid}  ·  ${cabinets.length} vnt.`,.74,font*.36,ui,'#d9e3eb');
   drawOutputMarks(ctx,mark,item,{x:tx,y:y+cardH*.80,width:tw,height:cardH*.18},false,cabinets,cw,ch,Math.max(line,1));
+ }
+ if(part&&!preview){
+  // The pattern is in source space. Anchor the OUT coordinates inside this crop.
+  const right=part.sourceX+item.width,bottom=part.sourceY+item.height;
+  const first=cabinets.find(({c,r,span})=>c*cw<right&&(c+span)*cw>part.sourceX&&r*ch<bottom&&(r+1)*ch>part.sourceY);
+  if(first){
+   const left=Math.max(first.c*cw,part.sourceX),top=Math.max(first.r*ch,part.sourceY);
+   let end=right;
+   if(s.removed.length){
+    end=(first.c+first.span)*cw;
+    for(const cab of cabinets)if(cab.r===first.r&&cab.c*cw===end)end+=cab.span*cw;
+    end=Math.min(end,right);
+   }
+   const available=end-left-2*border;
+   const rowHeight=Math.min(bottom,(first.r+1)*ch)-top;
+   const inset=unit>=32?unit*.24:border;
+   const font=Math.min(36,Math.max(14,unit*.34),available/(xy.length*.64+1),(rowHeight-inset-border)/1.35);
+   badge(ctx,xy,left+border,top+inset,font,available,'left');
+  }
  }
  ctx.restore();
  return true;
