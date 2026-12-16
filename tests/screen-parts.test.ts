@@ -139,21 +139,23 @@ test('an automatic signal split can also be joined from the mapping controls',()
  assert.deepEqual(signalOutputs(joined).parts[0].plan.ports[0].cells,[{c:6,r:3},{c:7,r:3}]);
 });
 
-test('Marijonas 360 uses 16+15+15+15 in both tools and stacks all 488 panels in 4096 × 2160',()=>{
+test('Marijonas 360 keeps balanced four-way cuts available while the OUT preset prioritises top backups',()=>{
  const screen=ring();
  const project={version:1 as const,name:'Marijonas 360',screens:[screen]};
  const sizes=[16,15,15,15];
  const [quick]=changeMapSplit([screen],defaultMap,screen.id,4,'x');
  assert.deepEqual(sourceRegions(quick).map(p=>p.width),sizes);
  const large={width:4096,height:2160};
+ const balanced=signalOutputs(screen,{...defaultSignalSettings,output:{...large,partsAcross:4}});
+ assert.deepEqual(balanced.parts.map(p=>p.screen.cols),sizes);
  const automatic=signalOutputs(screen,{...defaultSignalSettings,output:large});
- assert.deepEqual(automatic.parts.map(p=>p.screen.cols),sizes);
+ assert.deepEqual(automatic.parts.map(p=>p.screen.cols),[16,16,16,13]);
  const preset=stripPreset(project,screen)!;
  assert.ok(preset);
  const stacked=parseProject(JSON.parse(JSON.stringify(stackStrips(project,screen,preset))));
  const items=outputLayout(stacked.screens,stacked.pixelMap!);
  assert.deepEqual(items.map(p=>[p.output,p.x,p.y,p.width,p.height,p.part!.sourceX]),
-  [[1,0,0,4096,512,0],[1,0,512,3840,512,4096],[1,0,1024,3840,512,7936],[1,0,1536,3840,512,11776]]);
+  [[1,0,0,4096,512,0],[1,0,512,4096,512,4096],[1,0,1024,4096,512,8192],[1,0,1536,3328,512,12288]]);
  assert.deepEqual(outputIssues(items,stacked.pixelMap!),[]);
  assert.equal(stripPreset(stacked,stacked.screens[0]),undefined);
  assertShared(stacked.screens[0]);
@@ -161,6 +163,28 @@ test('Marijonas 360 uses 16+15+15+15 in both tools and stacks all 488 panels in 
  assert.equal(ports.length,16);
  assert.ok(ports.every(p=>p.remaining>=0));
  assert.equal(ports[3].pixels,524288);
+ assert.equal(ports.filter(port=>port.cells.at(-1)!.r===0).length,15);
+ assert.deepEqual(ports.slice(12).map(p=>[p.number,p.columns,p.rows]),[[13,4,8],[14,4,8],[15,4,8],[16,1,8]]);
+});
+
+test('moving an automatic 4096 strip keeps the signal and pixel map on the same panel boundaries',()=>{
+ const screen={...ring(),signal:{...defaultSignalSettings,output:{width:4096,height:2160}}};
+ const map={...defaultMap,width:4096};
+ const items=outputLayout([screen],map);
+ items[3].x=240;
+ const [saved]=reload(withMapPositions([screen],items));
+ assert.deepEqual(sourceRegions(saved).map(box=>box.width),[16,16,16,13]);
+ assert.equal(signalOutputs(saved).parts[3].destination?.x,240);
+ assertShared(saved);
+});
+
+test('the automatic strip preset avoids gaining backup endpoints at the cost of more ports',()=>{
+ const screen={...ring(),signal:{...defaultSignalSettings,preset:'50-8' as const,portCapacity:780000}};
+ const project={version:1 as const,name:'Marijonas 360',screens:[screen]};
+ const preset=stripPreset(project,screen)!;
+ assert.deepEqual(preset.regions.map(r=>r.width),[16,15,15,15]);
+ const {parts}=signalOutputs(stackStrips(project,screen,preset).screens[0]);
+ assert.equal(parts.flatMap(p=>p.plan.ports).length,13);
 });
 
 test('at strict 3840 the last column uses the spare port without straddling outputs or exceeding its limit',()=>{

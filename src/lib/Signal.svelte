@@ -5,7 +5,7 @@
  import type {stripPreset} from './screen-parts';
  import {physicalPanelNumber, signalOutputs, signalLineSummary} from './signal-output';
  import SignalCanvas from './SignalCanvas.svelte';
- import {defaultSignalOutput, defaultSignalSettings, fitPortRoute, signalEntryEdge, signalPartKey, signalPresets, snakePanelBlock, validPortCapacity, validSignalTrackLimit, type Cell, type SignalEntryEdge, type SignalOutputSettings, type SignalPartPositions, type SignalSettings} from './signal';
+ import {defaultSignalOutput, defaultSignalSettings, fitPortRoute, signalEntryEdge, signalPartKey, signalPresets, snakePanelBlock, topBackupCount, validPortCapacity, validSignalTrackLimit, type Cell, type SignalEntryEdge, type SignalOutputSettings, type SignalPartPositions, type SignalSettings} from './signal';
 
  export let drawingHeader: Snippet | undefined = undefined;
  export let screen: Screen;
@@ -59,6 +59,7 @@
  $: panelsPerPort = Math.floor(settings.portCapacity / panelPixels);
  $: activePixels = outputs.parts.reduce((sum, part) => sum + part.plan.pixels, 0);
  $: lines = signalLineSummary(outputs);
+ $: topBackups = outputs.parts.reduce((n,part)=>n+(part.row===0?topBackupCount(part.plan.ports):0),0);
  $: tracksLimitedByPixels = settings.maxTracksPerPort !== undefined && outputs.parts.some(({plan}) =>
   plan.ports.some(port => {
    if (port.activePixels !== port.pixels) return false;
@@ -283,7 +284,7 @@
   </div>
   {#if preset}
    <div class="part-actions">
-    <button class="secondary" type="button" on:click={onstack}>{preset.label}</button>
+    <button class="secondary" type="button" on:click={()=>onstack()}>{preset.label}</button>
     <span>{preset.description}</span>
    </div>
   {/if}
@@ -369,6 +370,12 @@
   editable={settings.output !== undefined} activePart={selectedPart} {focusedPort} {colors}
   bind:selected={selectedParts} onselect={selectPart} onlayout={saveLayout}
   panelBlock={markedBlock} {previewTail} onpanelblock={selectPanelBlock} onpanel={manual ? addPanel : undefined} />
+ {#if lines.count}
+  <div class="backup-summary">
+   <span><b>P</b> Pagrindinis <b>B</b> Backup</span>
+   <strong>Backup viršuje · {topBackups} iš {lines.count}</strong>
+  </div>
+ {/if}
  {#if manual}<p class="part-position">Spustelėk panelę arba apibrėžk bloką ir pasirink jungimo schemą.</p>{/if}
  {:else}
   {@render drawingHeader?.()}
@@ -397,6 +404,7 @@
       {/if}
       <p class="part-position">Stulpeliai {part.column + 1}–{part.column + part.screen.cols} · eilės {part.row + 1}–{part.row + part.screen.rows}</p>
       <p class="part-position">{format.format(plan.cells.length)} panel. · {format.format(plan.pixels)} aktyvių px · {plan.ports.length || '—'} port.</p>
+      {#if plan.ports.length}<p class="backup-count">Backup {part.row?'dalies ':''}viršuje · {topBackupCount(plan.ports)} iš {plan.ports.length}</p>{/if}
      {/if}
 
      {#if !plan.cells.length}
@@ -410,12 +418,17 @@
      {:else}
       <div class="port-list">
        {#each plan.ports as port (port.number)}
+        {@const backup=port.cells[port.cells.length-1]}
         <button type="button" class="port-row" class:overloaded={port.remaining < 0} aria-pressed={focusedPort === port.number}
          style:--port-color={color(port.number)} on:click={() => highlightPort(part.number, port.number)}>
          <strong>P{port.number}</strong>
-         <span>{port.cells.length} panel. · {port.columns} × {port.rows} blokas · {format.format(port.pixels)} px</span>
-         <span class="port-reserve">{port.remaining < 0 ? 'Viršyta' : 'Laisva'} {format.format(Math.abs(port.remaining))} px</span>
-         <span class="port-entry">Įėjimas: panelė {physicalPanelNumber(screen, part, port.cells[0])}</span>
+         <span class="port-size">{port.columns} × {port.rows} · {port.cells.length} panel.</span>
+         <span class="port-load">{format.format(port.pixels)} px
+          <span class="port-reserve">{port.remaining < 0 ? 'Viršyta' : 'Laisva'} {format.format(Math.abs(port.remaining))} px</span>
+         </span>
+         <span class="port-entry">Pagrindinis · {physicalPanelNumber(screen, part, port.cells[0])}
+          <span class:top-end={backup.r===0}>Backup · {physicalPanelNumber(screen, part, backup)} {backup.r===0?'↑':backup.r===part.screen.rows-1?'↓':''}</span>
+         </span>
          <span class="port-meter" aria-hidden="true"><span style:width={`${Math.min(100, 100 * port.pixels / settings.portCapacity)}%`}></span></span>
         </button>
        {/each}
@@ -487,6 +500,10 @@
 
 <style>
  .signal-panel{display:grid;gap:16px}
+ .backup-summary{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:#b5c7d4}
+ .backup-summary b{display:inline-block;text-align:center;min-width:20px;padding:2px;border-radius:4px;background:#88e6d5;color:#10212c}
+ .backup-summary b+b{margin-left:10px;border:1px solid #88e6d5;background:#101820;color:#88e6d5}
+ .backup-count,.backup-summary strong{margin:0;color:#90e6d9;font-size:12px}
  .part-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:#a3b4c7}
  .part-actions button:first-child,.part-destination{border:1px solid #427f72;background:#22463f;color:#96f4df}
  .part-destination{font-size:12px;padding:7px;justify-content:flex-start}
@@ -532,13 +549,15 @@
  .part-title h3{margin:0;font-size:14px}
  .part-title span{font-size:12px;color:#a3b4c7}
  .port-list{display:grid;gap:6px}
- .port-row{display:grid;grid-template-columns:minmax(2.5rem,auto) minmax(0,1fr) minmax(0,1fr);gap:6px 10px;text-align:left;padding:9px 11px;background:#1b2530;border-color:#344252}
+ .port-row{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;text-align:left;padding:9px 11px;background:#1b2530;border-color:#344252}
  .port-row:hover,.port-row[aria-pressed=true]{border-color:var(--port-color);background:#243141}
  .port-row strong{color:var(--port-color)}
  .port-row span{overflow-wrap:anywhere}
  .port-reserve{text-align:right;color:#a3b4c7}
- .port-entry{grid-column:2/-1;font-size:10px;color:#a3b4c7}
- .port-meter{grid-column:2/-1;height:3px;background:#344252;border-radius:2px}
+ .port-size{text-align:right}
+ .top-end{color:#90e6d9}
+ .port-load,.port-entry{grid-column:1/-1;display:flex;gap:4px 8px;justify-content:space-between;flex-wrap:wrap;font-size:11px;color:#c0cfdd}
+ .port-meter{grid-column:1/-1;height:3px;background:#344252;border-radius:2px}
  .port-meter span{display:block;height:100%;border-radius:inherit;background:var(--port-color)}
  @media(min-width:1450px){.signal-controls{grid-template-columns:repeat(4,minmax(0,1fr))}}
 </style>

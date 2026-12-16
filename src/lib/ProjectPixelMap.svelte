@@ -20,7 +20,7 @@
  export let download:(blob:Blob,name:string)=>void;
  export let onroute:(()=>void)|undefined=undefined;
  export let preset:ReturnType<typeof stripPreset>;
- export let onstack:()=>void;
+ export let onstack:(regions?:Box[])=>void;
  export let onundo:(()=>void)|undefined=undefined;
  export let onredo:(()=>void)|undefined=undefined;
  export let selectedPiece='';
@@ -125,10 +125,10 @@
  function placeOutput(id:string,patch:Partial<MapPosition>){
   saveOutputs(outputs,packed.map(p=>mapItemKey(p)===id?{...p,...patch}:p));
  }
- function stackOutput(){
+ function stackOutput(regions?:Box[]){
   if(!preset)return;
   error='';drag=null;activeId=preset.definition.id;
-  onstack();
+  onstack(regions);
  }
  function divideScreen(count:1|SplitCount,axis:SplitAxis){
   if(!picked)return;
@@ -136,7 +136,7 @@
    const regions=balancedRegions(picked.screen,count,axis);
    if(!regions.length||(regular?.axis===axis&&regular.count===count))return;
    if(axis==='x' && preset?.regions.length===count && !project.pixelMap && !picked.screen.pixelMap && !oldSignal){
-    stackOutput();return;
+    stackOutput(regions);return;
    }
    applyRegions(regions,0);
    return;
@@ -411,7 +411,7 @@
      {#if split||picked.part}<button on:click={()=>divideScreen(1,stripAxis)}>Sujungti dalis</button>{/if}
     </fieldset>
     {#if preset}
-     <div class="hint"><button class="cut" on:click={stackOutput}>{preset.label}</button> {preset.description}</div>
+     <div class="hint"><button class="cut" on:click={()=>stackOutput()}>{preset.label}</button> {preset.description}</div>
     {/if}
     {#if cutting}
      <ScreenCut screen={picked.screen} {picked} oncut={cut} ondropPart={dropPart}/>

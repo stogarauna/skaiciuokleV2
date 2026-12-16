@@ -1,11 +1,69 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {makeScreen, parseProject} from '../src/lib/project.ts';
-import {defaultSignalSettings, fitPortRoute, signalPlan, signalPresets, snakePanelBlock} from '../src/lib/signal.ts';
+import {defaultSignalSettings, fitPortRoute, signalPlan, signalPresets, snakePanelBlock, topBackupCount} from '../src/lib/signal.ts';
 
 const panel = {name: 'P2', widthM: 0.5, heightM: 0.5, resX: 192, resY: 192, weightKg: null, power: null};
 
 const horizontal50Hz = {preset:'50-8',portCapacity:780_000,direction:'rows',corner:'bottom-left'} as const;
+
+test('a 13 × 8 strip returns three backup ends to the top without adding a port',()=>{
+ const wall={...makeScreen({...panel,resX:256,resY:64}),cols:13,rows:8};
+ for(const corner of ['top-left','top-right'] as const){
+  const {ports}=signalPlan(wall,{...defaultSignalSettings,corner});
+  assert.deepEqual(ports.map(p=>[p.columns,p.rows,p.pixels]),[
+   [4,8,524288],[4,8,524288],[4,8,524288],[1,8,131072]
+  ]);
+  assert.deepEqual(ports.map(p=>p.cells.at(-1)!.r),[0,0,0,7]);
+  assert.ok(ports.every(p=>p.cells[0].r===0 && p.remaining>=0));
+  assert.equal(ports[3].cells[0].c,corner==='top-left'?12:0);
+ }
+ const even=signalPlan({...wall,cols:14}).ports;
+ assert.deepEqual(even.map(p=>p.columns),[4,4,4,2]);
+ assert.equal(topBackupCount(even),4);
+});
+
+test('auto column plans reach the most possible top ends at fixed port count and selected entry edge',()=>{
+ // Enumerate all compositions of each small wall independently of the planner.
+ function maximum(cols:number,limit:number,ports:number,top:boolean):number{
+  if(!ports)return cols===0?0:-Infinity;
+  let best=-Infinity;
+  for(let width=1;width<=Math.min(cols,limit);width++){
+   const returns=top?width%2===0:width%2===1;
+   best=Math.max(best,Number(returns)+maximum(cols-width,limit,ports-1,top));
+  }
+  return best;
+ }
+ const base=makeScreen({...panel,resX:64,resY:64});
+ for(const corner of ['top-left','bottom-right'] as const){
+  for(let cols=1;cols<=15;cols++)for(let limit=1;limit<=7;limit++){
+   const count=Math.ceil(cols/limit),top=corner==='top-left';
+   const {ports}=signalPlan({...base,cols,rows:4},{...defaultSignalSettings,corner,maxTracksPerPort:limit});
+   assert.equal(ports.length,count);
+   assert.equal(topBackupCount(ports),maximum(cols,limit,count,top));
+   assert.ok(ports.every(p=>p.columns<=limit&&p.cells[0].r===(top?0:3)));
+   assert.equal(new Set(ports.flatMap(p=>p.cells.map(c=>c.c+','+c.r))).size,cols*4);
+  }
+ }
+});
+
+test('the backup preference applies to physical wide cabinets and skips holes without changing manual order',()=>{
+ const small={...panel,name:'Narrow',mixedFamily:'test',resX:128,resY:64};
+ const large={...small,name:'Wide',widthM:1,resX:256};
+ const wall={...makeScreen(small),cols:26,rows:8,mixed:{large,
+  anchors:Array.from({length:104},(_,i)=>(i%13)*2+','+Math.floor(i/13))}};
+ const {ports}=signalPlan(wall);
+ assert.deepEqual(ports.map(p=>p.cells.length),[32,32,32,8]);
+ assert.equal(topBackupCount(ports),3);
+ const irregular={...makeScreen(large),cols:13,rows:8,removed:['2,3','3,4']};
+ const stepped=signalPlan(irregular);
+ assert.equal(topBackupCount(stepped.ports),3);
+ assert.equal(stepped.ports.flatMap(p=>p.cells).length,102);
+ const path=[{c:2,r:0},{c:2,r:1},{c:2,r:2}];
+ const hand=signalPlan(irregular,{...defaultSignalSettings,routeMode:'manual',manualRoutes:{'0,0,13,8':[path]}});
+ assert.deepEqual(hand.ports[0].cells,path);
+ assert.equal(topBackupCount(hand.ports),0);
+});
 
 test('new screens use 8-bit 60 Hz with top-left vertical full-height signal blocks', () => {
  const screen = makeScreen(panel);

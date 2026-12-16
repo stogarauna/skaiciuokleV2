@@ -1,5 +1,6 @@
 import {stats, type Screen} from './project.ts';
 import {cabinetPositions} from './mixed-panels.ts';
+import {bestBlocks,portWidths,verticalEntry} from './signal-blocks.ts';
 
 // 1 Gb/s at 93.6% utilisation. This table's 10/12-bit mode uses 16 bits per channel.
 const signalModes = [
@@ -226,10 +227,8 @@ export function rectangularRoutes(screen: Screen, settings: BlockRoutingSettings
   while (end < trackCount && tracks[end].depth === depth) end++;
   const capacityTracks = Math.floor(panelsPerPort / depth);
   const maxTracks = Math.min(capacityTracks, settings.maxTracksPerPort ?? capacityTracks);
-  const blockCount = Math.ceil((end - start) / maxTracks);
-
-  for (let block = 0; block < blockCount; block++) {
-   const width = Math.ceil((end - start) / (blockCount - block));
+  const widths=portWidths(end-start,maxTracks,depth>1?verticalEntry(settings):undefined);
+  for (const width of widths) {
    const offset = reverse ? trackCount - start - width : start;
    const columns = sideEntry ? depth : width;
    const rows = sideEntry ? width : depth;
@@ -305,6 +304,33 @@ function irregularRoutes(cells: Cell[], settings: BlockRoutingSettings, panelsPe
   ports.push({number: ports.length + 1, cells: snakePanelBlock(group, settings), ...routeBounds(group)});
  }
 
+ // With missing or mixed cabinets the final panel may be below the top
+ // row even for an even-width block. Score the actual end of the last lane.
+ if(verticalEntry(settings)){
+  const bounds=tracks.map(routeBounds);
+  const top=Math.min(...bounds.map(b=>b.top));
+  let left=0,right=0,first=0,last=0;
+  const best=bestBlocks(tracks.length,(start,end)=>{
+   const b=bounds[end-1];
+   if(end===start+1){left=b.left;right=b.left+b.columns;first=b.top;last=b.top+b.rows;}
+   else{
+    left=Math.min(left,b.left);right=Math.max(right,b.left+b.columns);
+    first=Math.min(first,b.top);last=Math.max(last,b.top+b.rows);
+   }
+   if((right-left)*(last-first)>panelsPerPort || end-start>(settings.maxTracksPerPort??Infinity))return;
+   const lane=tracks[end-1];
+   return lane[(end-start)%2?lane.length-1:0].r===top;
+  });
+  if(best){
+   let start=0;
+   for(const width of best.widths){
+    addPort(tracks.slice(start,start+width).flat());
+    start+=width;
+   }
+   return ports;
+  }
+ }
+
  for (const panels of tracks) {
   if (block.length && (footprint([...block, ...panels]) > panelsPerPort || trackCount === settings.maxTracksPerPort)) {
    addPort(block);
@@ -359,7 +385,9 @@ export function signalPlan(screen: Screen, settings = screen.signal ?? defaultSi
  if (!manual && !mixedCells && panelsPerPort && rectangular.cells.length && screen.removed.length) {
   if (footprint(rectangular.cells) !== rectangular.cells.length) {
    const ports = irregularRoutes(rectangular.cells, settings, panelsPerPort);
-   if (rectangular.issue || ports.length < rectangular.ports.length) routes = {...rectangular, ports, issue: null};
+   if (rectangular.issue || ports.length < rectangular.ports.length ||
+    (ports.length===rectangular.ports.length && topBackupCount(ports)>topBackupCount(rectangular.ports)))
+    routes = {...rectangular, ports, issue: null};
   }
  }
  return {
@@ -369,4 +397,8 @@ export function signalPlan(screen: Screen, settings = screen.signal ?? defaultSi
    return {...port, pixels, activePixels: activeSlots(port.cells) * panelPixels, remaining: settings.portCapacity - pixels};
   })
  };
+}
+
+export function topBackupCount(ports:PanelRoute[]){
+ return ports.filter(port=>port.cells.at(-1)?.r===0).length;
 }

@@ -46,6 +46,20 @@ test('an empty project adds no routing sheets',()=>{
  assert.equal(doc.getNumberOfPages(),1);
 });
 
+test('the signal sheet identifies both ends of a port on the original screen',()=>{
+ const doc=report(),labels:string[]=[];
+ const screen={...makeScreen({...panel,resX:256,resY:64,widthM:1}),cols:61,rows:8,
+  signal:{...defaultSignalSettings,output:{width:4096,height:2160}}};
+ const text=doc.text.bind(doc);
+ doc.text=(value,x,y,options,transform)=>{
+  labels.push(String(value));return text(value,x,y,options,transform);
+ };
+ appendSignalSheet(doc,[screen],[signalOutputs(screen)]);
+ const printed=labels.join(' ');
+ assert.match(printed,/Dalis 4 · P13 \/ 49 \/ 52 \/ 32/);
+ assert.match(printed,/Dalis 4 · P16 \/ 61 \/ 488 \/ 8/);
+});
+
 test('every screen on a crowded cover has its own external label, drawn above the leaders',()=>{
  const doc=report(),box={x:12,y:32,width:135,height:65};
  const screens=Array.from({length:50},(_,i)=>({...makeScreen(panel,i),x:i%10,y:Math.floor(i/10),cols:2,rows:2}));

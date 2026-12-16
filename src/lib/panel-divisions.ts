@@ -1,6 +1,7 @@
 import type {Screen} from './project.ts';
 import type {Box, SplitAxis} from './map-layout.ts';
 import type {SignalSettings, SignalOutputSettings} from './signal.ts';
+import {portWidths,returnsToTop,verticalEntry} from './signal-blocks.ts';
 
 function spans(length: number, count: number, capacity: number) {
  const spans: {start: number; size: number}[] = [];
@@ -103,6 +104,38 @@ export function balancedRegions(screen:Screen,count:number,axis:SplitAxis):Box[]
  return regions;
 }
 
+function columnLimit(screen:Screen,settings:SignalSettings,rows:number){
+ const capacity=Math.floor(settings.portCapacity/(rows*screen.panel.resX*screen.panel.resY));
+ return Math.min(capacity,settings.maxTracksPerPort??capacity);
+}
+
+// For automatic strips, compare balanced cuts with full-width strips.
+// Only change the cuts if more backups finish at the top without extra ports.
+export function preferTopBackups(screen:Screen,settings:SignalSettings,rows:number,maxCols:number,columns:Span[],rowStart?:number){
+ if(screen.mixed || screen.removed.length || columns.length<2 || columns.length!==Math.ceil(screen.cols/maxCols))return columns;
+ const full=columns.map((_,i)=>({start:i*maxCols,size:Math.min(maxCols,screen.cols-i*maxCols)}));
+ if(full.every((col,i)=>col.size===columns[i].size))return columns;
+ // Saved coordinates and manual paths are keyed by the original rectangle.
+ // Keep their partition even if the preferred cable direction later changes.
+ if(rowStart!==undefined){
+  const saved=(spans:Span[])=>spans.filter(col=>{
+   const key=[col.start,rowStart,col.size,rows].join(',');
+   return settings.manualRoutes?.[key] || settings.output?.positions?.[key] || screen.pixelMap?.outByRegion?.[key];
+  }).length;
+  const a=saved(columns),b=saved(full);
+  if(a!==b)return b>a?full:columns;
+ }else if(settings.routeMode==='manual'||settings.manualRoutes)return columns;
+ const entry=verticalEntry(settings);
+ const limit=columnLimit(screen,settings,rows);
+ if(!entry || !limit || rows<=1)return columns;
+ function score(spans:Span[],side:'top'|'bottom'){
+  const widths=spans.flatMap(col=>portWidths(col.size,limit,side));
+  return {ports:widths.length,top:widths.filter(w=>returnsToTop(w,side)).length};
+ }
+ const current=score(columns,entry),next=score(full,entry);
+ return next.ports<=current.ports && next.top>current.top?full:columns;
+}
+
 // When the final strip fits the preceding port, move the boundary to
 // the start of that port. No port needs to cross two different outputs.
 function useLastPort(screen:Screen,settings:SignalSettings,columns:Span[],rows:number,maxCols:number) {
@@ -110,13 +143,11 @@ function useLastPort(screen:Screen,settings:SignalSettings,columns:Span[],rows:n
  if(!prev || !tail || screen.mixed || screen.removed.length || settings.routeMode==='manual' ||
   settings.manualRoutes || settings.output?.partsAcross!==undefined ||
   (settings.entryEdge && ['left','right'].includes(settings.entryEdge)))return;
- const fullTracks=Math.floor(settings.portCapacity/(rows*screen.panel.resX*screen.panel.resY));
- const limit=Math.min(fullTracks,settings.maxTracksPerPort??fullTracks);
+ const limit=columnLimit(screen,settings,rows);
  if(!limit || tail.size>=limit)return;
- const ports=Math.ceil(prev.size/limit);
- // rectangularRoutes distributes columns as evenly as possible.
- const last=Math.floor(prev.size/ports);
- if(ports<2 || last+tail.size>Math.min(limit,maxCols) || Math.ceil((prev.size-last)/limit)!==ports-1)return;
+ const widths=portWidths(prev.size,limit,verticalEntry(settings));
+ const last=widths.at(-1)!;
+ if(widths.length<2 || last+tail.size>Math.min(limit,maxCols) || Math.ceil((prev.size-last)/limit)!==widths.length-1)return;
  prev.size-=last;
  tail.start-=last;
  tail.size+=last;
@@ -145,7 +176,9 @@ export function signalRegions(screen:Screen,settings:SignalSettings,output:Signa
 
  const rows = spans(screen.rows, Math.ceil(screen.rows / maxRows), maxRows);
  const bands = mixed?.bands ?? rows.map(row=>{
-  const columns = spans(screen.cols, across, maxCols);
+  const base = spans(screen.cols, across, maxCols);
+  const columns=output.partsAcross===undefined
+   ?preferTopBackups(screen,settings,row.size,maxCols,base,row.start):base;
   useLastPort(screen,settings,columns,row.size,maxCols);
   return {row,columns};
  });

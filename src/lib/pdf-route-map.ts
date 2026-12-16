@@ -86,5 +86,18 @@ export function drawRouteMap(doc: jsPDF, screen: Screen, plan: RouteMap, drawing
   } else {
    doc.circle(start.x, start.y, Math.min(cellSize * 0.18, 0.8), 'F');
   }
+  if(circuitPrefix==='P' && port.cells.length>1){
+   const last=port.cells[port.cells.length-1];
+   const end=center(last);
+   const backup='B'+port.number;
+   const w=doc.getTextWidth(backup)+cellSize*.18;
+   doc.setFillColor(255,255,255);
+   doc.setLineWidth(Math.min(.25,cellSize*.065));
+   if(cellSize>=3 && w<(last.span??1)*cellWidth*.92){
+    doc.roundedRect(end.x-w/2,end.y-badgeHeight/2,w,badgeHeight,.5,.5,'FD');
+    doc.setTextColor(...color);
+    doc.text(backup,end.x,end.y,{align:'center',baseline:'middle'});
+   }else doc.circle(end.x,end.y,Math.min(cellSize*.18,.8),'FD');
+  }
  }
 }

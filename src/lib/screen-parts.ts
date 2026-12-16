@@ -1,12 +1,12 @@
 import type {Project,Screen} from './project.ts';
-import {balancedRegions} from './panel-divisions.ts';
+import {balancedRegions,preferTopBackups} from './panel-divisions.ts';
 import {cabinetPositions} from './mixed-panels.ts';
 import {
  defaultMap, mapRegions, maxMapOutputs, outputDimensions, outputLayout, packItems, screenOutputItems, validRegions, withMapPositions,
  type Box, type MapItem, type MapPosition, type MapSettings
 } from './map-layout.ts';
 import {signalOutputs} from './signal-output.ts';
-import {signalPartKey, type Cell} from './signal.ts';
+import {defaultSignalSettings,signalPartKey, type Cell} from './signal.ts';
 
 export const wholeGrid = (s:Screen):Box => ({x:0,y:0,width:s.cols,height:s.rows});
 
@@ -162,8 +162,11 @@ export function stripPreset(project:Project,screen:Screen){
  if(!across || screen.cols<=across)return;
  const count=Math.ceil(screen.cols/across),height=screen.rows*resY;
  if(height*count>2160 || Math.ceil(screen.cols/count)*resX<=3840)return;
- const regions=balancedRegions(screen,count,'x');
- if(!regions.length || regions.some(box=>box.width>across))return;
+ const balanced=balancedRegions(screen,count,'x');
+ if(!balanced.length || balanced.some(box=>box.width>across))return;
+ const columns=preferTopBackups(screen,screen.signal??defaultSignalSettings,screen.rows,across,
+  balanced.map(box=>({start:box.x,size:box.width})));
+ const regions=columns.map(({start,size})=>({x:start,y:0,width:size,height:screen.rows}));
  const layout=outputLayout(project.screens,settings);
  const items=layout.filter(p=>p.screen.id===screen.id);
  const taken=new Set(layout.filter(p=>p.screen.id!==screen.id).map(p=>p.output));

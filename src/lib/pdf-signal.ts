@@ -31,7 +31,8 @@ export function appendSignalSheet(doc:jsPDF, screens:Screen[], outputs:ReturnTyp
    if(partName)notes.push(`${partName}${part.width} × ${part.height} px${address}`);
    for(const port of part.plan.ports){
     const start=physicalPanelNumber(screen,part,port.cells[0]);
-    entries.push(`${partName}P${port.number} / ${start} / ${format(port.cells.length)}${port.remaining<0?' · Viršytas limitas':''}`);
+    const backup=physicalPanelNumber(screen,part,port.cells.at(-1)!);
+    entries.push(`${partName}P${port.number} / ${start} / ${backup} / ${format(port.cells.length)}${port.remaining<0?' · Viršytas limitas':''}`);
    }
    const assigned=part.plan.ports.reduce((count,port)=>count+port.cells.length,0);
    if(!part.plan.ports.length)notes.push(partName+unavailable(part.plan));
@@ -46,5 +47,5 @@ export function appendSignalSheet(doc:jsPDF, screens:Screen[], outputs:ReturnTyp
  });
  appendRoutingSheet(doc,walls,'P','Signalo komutacija',
   `UTP linijos: ${main} pagr. + ${main} atsarg. = ${main*2}${incomplete?' · nepilna':''}`,
-  'UTP · pagr. + atsarg.', 'Portas / įėjimo panelė / panelių kiekis');
+  'UTP · pagr. + atsarg.', 'Portas / pagrindinė panelė / backup panelė / panelių kiekis');
 }

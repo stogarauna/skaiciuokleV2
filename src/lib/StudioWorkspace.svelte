@@ -4,7 +4,7 @@
  import ReportExportDialog from '$lib/ReportExportDialog.svelte';
  import type {ReportSelection} from '$lib/report-sections';
  import {defaultProjectRevision,exportMark,getProjectRevision,maxRevisionLength,projectCopyright,reportDateVersion} from '$lib/export-mark';
- import {mapColor,validRegions} from '$lib/map-layout';
+ import {mapColor,validRegions,type Box} from '$lib/map-layout';
  import {stripPreset,stackStrips,shareSavedSplits} from '$lib/screen-parts';
  import {stageboxPlan} from '$lib/stagebox';
  import PanelSpecs from '$lib/PanelSpecs.svelte';
@@ -83,10 +83,10 @@
  let cutting=false;
  let selectedPiece='';
  $: preset=screen&&(mode==='signal'||mode==='pixelMap')?stripPreset(project,screen):undefined;
- function stackOutput(){
+ function stackOutput(regions?:Box[]){
   if(!screen||!preset)return;
   selectedPiece=JSON.stringify([screen.id,0]);
-  changeProject(stackStrips(project,screen,preset));
+  changeProject(stackStrips(project,screen,regions?{...preset,regions}:preset));
  }
  $: if(mode!=='signal')signalMap=false;
  function editParts(manual:boolean,part?:number){
