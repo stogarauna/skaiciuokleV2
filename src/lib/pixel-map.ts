@@ -19,12 +19,13 @@ function tint(color:string,factor:number) {
 }
 
 // Keep identification labels on a continuous area of installed cabinets, including L-shaped walls.
-function labelArea(s:Screen):Box {
+function labelArea(s:Screen,crop?:Box):Box {
+ if(crop&&!s.removed.length)return crop;
  if(!s.removed.length)return {x:0,y:0,width:s.cols,height:s.rows};
  const removed=new Set(s.removed),heights=Array<number>(s.cols).fill(0);
  let best={x:0,y:0,width:0,height:0};
  for(let r=0;r<s.rows;r++){
-  for(let c=0;c<s.cols;c++)heights[c]=removed.has(c+','+r)?0:heights[c]+1;
+  for(let c=0;c<s.cols;c++)heights[c]=(crop&&(c+1<=crop.x||c>=crop.x+crop.width||r+1<=crop.y||r>=crop.y+crop.height))||removed.has(c+','+r)?0:heights[c]+1;
   const stack:number[]=[];
   for(let c=0;c<=s.cols;c++){
    const h=c===s.cols?0:heights[c];
@@ -34,6 +35,10 @@ function labelArea(s:Screen):Box {
    }
    stack.push(c);
   }
+ }
+ if(crop){
+  const x=Math.max(best.x,crop.x),y=Math.max(best.y,crop.y);
+  return {x,y,width:Math.min(best.x+best.width,crop.x+crop.width)-x,height:Math.min(best.y+best.height,crop.y+crop.height)-y};
  }
  return best;
 }
@@ -204,7 +209,7 @@ function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,sce
  ctx.globalAlpha=1;
  ctx.strokeStyle='rgba(255,255,255,.75)';ctx.strokeRect(line/2,line/2,w-line,h-line);
  if(detail&&!detail.labels){ctx.restore();return true;}
- const area=labelArea(s);
+ const area=labelArea(s,part?{x:part.sourceX/cw,y:part.sourceY/ch,width:item.width/cw,height:item.height/ch}:undefined);
  const aw=area.width*cw,ah=area.height*ch,ax=area.x*cw,ay=area.y*ch;
  const cx=ax+aw/2,cy=ay+ah/2;
  const px=pixelMapDimensions(s),res=`${px.width} × ${px.height} px`;
@@ -212,18 +217,21 @@ function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,sce
  const grid=s.mixed?`${s.cols} × ${s.rows} lang.`:`${s.cols} × ${s.rows} panelių`;
  const source=part||s.pixelMap?.split;
  const xy=`X ${item.x}   Y ${item.y}`;
- const title=s.name.trim()||'Ekranas';
+ const title=(s.name.trim()||'Ekranas')+(part?' · '+(part.index+1)+'/'+part.count:'');
+ const partRes=part?`Dalis: ${item.width} × ${item.height} px`:res;
+ const fullRes='Visas ekranas: '+res;
  if(scene){
   drawSceneLabel(ctx,{x:ax,y:ay,width:aw,height:ah},title,res,size,sceneFont);
  }else if(detail){
   const z=detail.scale;
-  const left=part?.sourceX??ax,top=part?.sourceY??ay;
-  const width=part?item.width:aw,height=part?item.height:ah;
+  const left=ax,top=ay;
+  const width=aw,height=ah;
   const tx=left+width/2,ty=top+height/2;
   const font=Math.min(width*.18,height*.21,Math.max(14/z,Math.min(32/z,Math.min(w,h)*.05)));
-  const lines=[part?title+' · '+(part.index+1):title];
-  if(z>=.15&&height>=font*3.1)lines.push(res);
-  if(z>=.5&&height>=font*4.6)lines.push(size);
+  const lines=[title];
+  if(part)lines.push(partRes,fullRes);
+  else if(z>=.15&&height>=font*3.1)lines.push(res);
+  if(z>=.5&&height>=font*(part?6:4.6))lines.push(size);
   const stack=lines.length*font*1.35;
   lines.forEach((value,i)=>badge(ctx,value,tx,ty-stack/2+i*font*1.35,font,width*.96,'center',i===0,i===0));
   if(z>=.5&&height>stack+80/z)
@@ -231,14 +239,15 @@ function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,sce
  }else if(test){
   const font=Math.min(aw*.12,ah*.105,Math.max(14,Math.min(w,h)*.05));
   badge(ctx,title,cx,cy-font*1.29,font,aw*.94,'center',true,true);
-  badge(ctx,res,cx,cy+font*.08,font*.65,aw*.94,'center');
+  badge(ctx,partRes,cx,cy+font*.08,font*.65,aw*.94,'center');
+  if(part)badge(ctx,fullRes,cx,cy+font*1.04,font*.56,aw*.94,'center');
   const corner=Math.min(font*.52,unit*.27),first=cabinets[0];
   if(!part)badge(ctx,xy,first.c*cw+line,first.r*ch+line,corner,Math.min(w-first.c*cw,aw)*.98,'left');
   const bottomLabel=ay+ah-corner*1.38-line;
   badge(ctx,`${size}  ·  ${grid}  ·  ${cabinets.length} vnt.`,cx,bottomLabel,corner,aw*.96,'center',true);
   // Attach the imprint to the bottom label inside a single installed cabinet.
   // Source coordinates keep it continuous if this screen is split over OUTs.
-  const col=area.x+Math.floor(area.width/2),row=area.y+area.height-1;
+  const col=Math.floor(area.x+area.width/2),row=Math.ceil(area.y+area.height)-1;
   const cabinet=cabinets.find(cell=>cell.r===row && cell.c<=col && cell.c+cell.span>col);
   if(cabinet){
    const inset=Math.max(line,1),markHeight=Math.min(ch*.23,bottomLabel-row*ch-2*inset);
@@ -257,7 +266,8 @@ function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,sce
   };
   write(source?'ŠALTINIS':'OUT '+item.output,.085,font*.32,mono,color);
   ctx.font=`bold ${font}px ${ui}`;ctx.fillStyle='#fff';ctx.fillText(title,tx,y+cardH*.25,tw);
-  write(res,.42,font*.62,ui,'#f3f7fa');
+  write(partRes,.42,font*.62,ui,'#f3f7fa');
+  if(part)write(fullRes,.63,font*.48,ui,'#f3f7fa');
   ctx.fillStyle='#38505c';ctx.fillRect(x+pad,y+cardH*.54,tw,Math.max(.5,font*.018));
   if(!part)write(xy,.63,font*.40,mono,color);
   write(`${size}  ·  ${grid}  ·  ${cabinets.length} vnt.`,.74,font*.36,ui,'#d9e3eb');
