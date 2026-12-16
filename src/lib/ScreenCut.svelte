@@ -7,7 +7,7 @@
  export let screen:Screen;
  export let picked:MapItem;
  export let oncut:(box:Box)=>void;
- export let ondropPart:(index:number,x:number,y:number)=>boolean;
+ export let ondropPart:(index:number,x:number,y:number,free:boolean)=>boolean;
 
  type Point={c:number;r:number};
  let grid:SVGSVGElement;
@@ -48,7 +48,7 @@
   const {start}=gesture;
   gesture=undefined;
   const index=regions.findIndex(p=>start.c>=p.x&&start.c<p.x+p.width&&start.r>=p.y&&start.r<p.y+p.height);
-  if(selected!==undefined && index>=0 && ondropPart(index,event.clientX,event.clientY))return;
+  if(selected!==undefined && index>=0 && ondropPart(index,event.clientX,event.clientY,event.altKey))return;
   oncut(between(screen,start,point(event)));
  }
  function cancel(){gesture=undefined;hover=undefined;}

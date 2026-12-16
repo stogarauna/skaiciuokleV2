@@ -1,6 +1,6 @@
 import type {Screen} from './project.ts';
 import type {Box, SplitAxis} from './map-layout.ts';
-import type {SignalSettings, SignalOutputSettings} from './signal.ts';
+import {defaultSignalSettings,type SignalSettings,type SignalOutputSettings} from './signal.ts';
 import {portWidths,returnsToTop,verticalEntry} from './signal-blocks.ts';
 
 function spans(length: number, count: number, capacity: number) {
@@ -109,12 +109,26 @@ function columnLimit(screen:Screen,settings:SignalSettings,rows:number){
  return Math.min(capacity,settings.maxTracksPerPort??capacity);
 }
 
-// For automatic strips, compare balanced cuts with full-width strips.
-// Only change the cuts if more backups finish at the top without extra ports.
-export function preferTopBackups(screen:Screen,settings:SignalSettings,rows:number,maxCols:number,columns:Span[],rowStart?:number){
- if(screen.mixed || screen.removed.length || columns.length<2 || columns.length!==Math.ceil(screen.cols/maxCols))return columns;
- const full=columns.map((_,i)=>({start:i*maxCols,size:Math.min(maxCols,screen.cols-i*maxCols)}));
- if(full.every((col,i)=>col.size===columns[i].size))return columns;
+// In a split wall prefer full down-and-back column pairs, even when the
+// pixel budget would allow one extra column on each port (e.g. at 50 Hz).
+export function stripColumnLimit(screen:Screen,settings:SignalSettings,rows:number){
+ const limit=columnLimit(screen,settings,rows);
+ if(limit<2||rows<2||screen.mixed?.anchors.length||screen.removed.length||
+  settings.routeMode==='manual'||verticalEntry(settings)!=='top')return;
+ return limit-limit%2;
+}
+
+// Divide pairs of columns, leaving the unpaired column in the last strip.
+// The same boundaries must be used for Pixel Map and the signal plan.
+function preferTopBackups(screen:Screen,settings:SignalSettings,rows:number,maxCols:number,columns:Span[],rowStart?:number){
+ if(screen.mixed?.anchors.length || screen.removed.length || columns.length<2)return columns;
+ const count=columns.length;
+ const pairs=Math.ceil(screen.cols/2);
+ if(pairs<count)return columns;
+ const paired=spans(pairs,count,pairs).map(({start,size},i)=>({
+  start:start*2,size:size*2-(i===count-1?screen.cols%2:0)
+ }));
+ if(paired.some(col=>col.size>maxCols)||paired.every((col,i)=>col.size===columns[i].size))return columns;
  // Saved coordinates and manual paths are keyed by the original rectangle.
  // Keep their partition even if the preferred cable direction later changes.
  if(rowStart!==undefined){
@@ -122,18 +136,28 @@ export function preferTopBackups(screen:Screen,settings:SignalSettings,rows:numb
    const key=[col.start,rowStart,col.size,rows].join(',');
    return settings.manualRoutes?.[key] || settings.output?.positions?.[key] || screen.pixelMap?.outByRegion?.[key];
   }).length;
-  const a=saved(columns),b=saved(full);
-  if(a!==b)return b>a?full:columns;
+  const a=saved(columns),b=saved(paired);
+  if(a!==b)return b>a?paired:columns;
  }else if(settings.routeMode==='manual'||settings.manualRoutes)return columns;
  const entry=verticalEntry(settings);
- const limit=columnLimit(screen,settings,rows);
- if(!entry || !limit || rows<=1)return columns;
+ const limit=stripColumnLimit(screen,settings,rows)??columnLimit(screen,settings,rows);
+ if(!entry || limit<2 || rows<=1)return columns;
  function score(spans:Span[],side:'top'|'bottom'){
   const widths=spans.flatMap(col=>portWidths(col.size,limit,side));
-  return {ports:widths.length,top:widths.filter(w=>returnsToTop(w,side)).length};
+  return {ports:widths.length,lower:widths.filter(w=>!returnsToTop(w,side)).length,
+   firstLower:widths.findIndex(w=>!returnsToTop(w,side))};
  }
- const current=score(columns,entry),next=score(full,entry);
- return next.ports<=current.ports && next.top>current.top?full:columns;
+ const current=score(columns,entry),next=score(paired,entry);
+ const better=next.lower<current.lower || (next.lower===current.lower && next.firstLower>current.firstLower);
+ return better && next.ports<=current.ports?paired:columns;
+}
+
+export function automaticRegions(screen:Screen,count:number,axis:SplitAxis,maxCols=Math.ceil(screen.cols/count)){
+ const boxes=balancedRegions(screen,count,axis);
+ if(axis!=='x'||!boxes.length)return boxes;
+ const columns=preferTopBackups(screen,screen.signal??defaultSignalSettings,screen.rows,maxCols,
+  boxes.map(box=>({start:box.x,size:box.width})));
+ return columns.map(({start,size})=>({x:start,y:0,width:size,height:screen.rows}));
 }
 
 // When the final strip fits the preceding port, move the boundary to
@@ -161,7 +185,7 @@ export function signalRegions(screen:Screen,settings:SignalSettings,output:Signa
  if (maxCols === 0 || maxRows === 0) {
   return {regions, issue: `Į pasirinktą raišką netelpa viena ${resX} × ${resY} px panelė.`, minAcross: 0};
  }
- const mixed=screen.mixed?mixedSections(screen,maxCols,maxRows,output.partsAcross):null;
+ const mixed=screen.mixed?.anchors.length?mixedSections(screen,maxCols,maxRows,output.partsAcross):null;
  const minAcross = mixed?.minAcross??Math.ceil(screen.cols / maxCols);
  if(mixed?.issue)return {regions,minAcross,issue:mixed.issue};
  const across = output.partsAcross ?? minAcross;
@@ -177,8 +201,9 @@ export function signalRegions(screen:Screen,settings:SignalSettings,output:Signa
  const rows = spans(screen.rows, Math.ceil(screen.rows / maxRows), maxRows);
  const bands = mixed?.bands ?? rows.map(row=>{
   const base = spans(screen.cols, across, maxCols);
-  const columns=output.partsAcross===undefined
-   ?preferTopBackups(screen,settings,row.size,maxCols,base,row.start):base;
+  // Keep the existing last-port packing for loose fits (e.g. five UHD strips).
+  const columns=across===minAcross && Math.ceil(screen.cols/across)<maxCols
+   ?base:preferTopBackups(screen,settings,row.size,Math.ceil(screen.cols/across),base,row.start);
   useLastPort(screen,settings,columns,row.size,maxCols);
   return {row,columns};
  });

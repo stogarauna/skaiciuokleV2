@@ -1,4 +1,4 @@
-import {balancedRegions,signalRegions,regionKey} from './panel-divisions.ts';
+import {automaticRegions,balancedRegions,signalRegions,regionKey,stripColumnLimit} from './panel-divisions.ts';
 import type {Screen} from './project.ts';
 import type {Box, MapPosition} from './map-layout.ts';
 import {cabinetPositions} from './mixed-panels.ts';
@@ -24,7 +24,7 @@ export function signalOutputs(screen: Screen, settings = screen.signal ?? defaul
  }
  const output = settings.output;
  if(split && !output && !settings.manualRoutes){
-  const regions=balancedRegions(screen,split.count,split.axis);
+  const regions=split.positions?balancedRegions(screen,split.count,split.axis):automaticRegions(screen,split.count,split.axis);
   if(regions.length)return {parts:planRegions(screen,settings,regions,split.positions),issue:null,minAcross:1};
  }
  if (!output) {
@@ -60,7 +60,9 @@ function planRegions(screen:Screen,settings:typeof defaultSignalSettings,regions
    x: screen.x + column * widthM, y: screen.y + row * heightM, signal: settings
   };
   if(screen.mixed)part.mixed={large:screen.mixed.large,anchors:wideInPart};
-  const plan = signalPlan(part, settings, signalPartKey({column, row, screen: part}));
+  const limit=width<screen.cols?stripColumnLimit(screen,settings,height):undefined;
+  const routing=limit && limit<width?{...settings,maxTracksPerPort:limit}:settings;
+  const plan = signalPlan(part, routing, signalPartKey({column, row, screen: part}));
   const ports = plan.ports.map(port => ({...port, number: port.number + portOffset}));
   portOffset += ports.length;
   parts.push({

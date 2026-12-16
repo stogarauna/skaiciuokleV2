@@ -41,6 +41,7 @@ test('auto column plans reach the most possible top ends at fixed port count and
    const {ports}=signalPlan({...base,cols,rows:4},{...defaultSignalSettings,corner,maxTracksPerPort:limit});
    assert.equal(ports.length,count);
    assert.equal(topBackupCount(ports),maximum(cols,limit,count,top));
+   if(topBackupCount(ports)===count-1)assert.equal(ports.at(-1)!.cells.at(-1)!.r,3);
    assert.ok(ports.every(p=>p.columns<=limit&&p.cells[0].r===(top?0:3)));
    assert.equal(new Set(ports.flatMap(p=>p.cells.map(c=>c.c+','+c.r))).size,cols*4);
   }

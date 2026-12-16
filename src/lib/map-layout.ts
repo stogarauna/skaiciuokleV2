@@ -1,4 +1,4 @@
-import {balancedRegions,signalRegions,regionKey} from './panel-divisions.ts';
+import {automaticRegions,balancedRegions,signalRegions,regionKey} from './panel-divisions.ts';
 import type {Screen} from './project.ts';
 
 export type MapStyle = 'test' | 'technical';
@@ -114,7 +114,7 @@ export function canSplitScreen(screen:Screen,count:1|SplitCount,axis:SplitAxis) 
 export function mapRegions(screen:Screen):Box[] {
  const split=screen.pixelMap?.split;
  if(split?.axis==='manual')return split.regions;
- if(split)return balancedRegions(screen,split.count,split.axis);
+ if(split)return split.positions?balancedRegions(screen,split.count,split.axis):automaticRegions(screen,split.count,split.axis);
  const signal=screen.signal;
  if(!signal?.output)return [];
  return signalRegions(screen,signal,signal.output).regions;
@@ -214,7 +214,10 @@ export function changeMapSplit(screens:Screen[],settings:MapSettings,screenId:st
   if(screen.signal?.output)frozen[index].signal={...screen.signal,output:undefined};
   return frozen;
  }
- const newScreen={...screen,pixelMap:{...map,split:{count,axis}}};
+ // Store the actual boundaries, so moving a part or changing the signal
+ // settings cannot reinterpret an automatic division as old equal strips.
+ const regions=automaticRegions(screen,count,axis);
+ const newScreen:Screen={...screen,pixelMap:{...map,split:{axis:'manual',regions,positions:[]}}};
  frozen[index]=newScreen;
  const others=current.filter(item=>item.screen.id!==screenId);
  const occupied=others.filter(item=>item.output===anchor.output);

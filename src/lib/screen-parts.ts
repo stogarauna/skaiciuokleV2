@@ -1,12 +1,12 @@
 import type {Project,Screen} from './project.ts';
-import {balancedRegions,preferTopBackups} from './panel-divisions.ts';
+import {automaticRegions,balancedRegions} from './panel-divisions.ts';
 import {cabinetPositions} from './mixed-panels.ts';
 import {
  defaultMap, mapRegions, maxMapOutputs, outputDimensions, outputLayout, packItems, screenOutputItems, validRegions, withMapPositions,
  type Box, type MapItem, type MapPosition, type MapSettings
 } from './map-layout.ts';
 import {signalOutputs} from './signal-output.ts';
-import {defaultSignalSettings,signalPartKey, type Cell} from './signal.ts';
+import {signalPartKey, type Cell} from './signal.ts';
 
 export const wholeGrid = (s:Screen):Box => ({x:0,y:0,width:s.cols,height:s.rows});
 
@@ -162,11 +162,8 @@ export function stripPreset(project:Project,screen:Screen){
  if(!across || screen.cols<=across)return;
  const count=Math.ceil(screen.cols/across),height=screen.rows*resY;
  if(height*count>2160 || Math.ceil(screen.cols/count)*resX<=3840)return;
- const balanced=balancedRegions(screen,count,'x');
- if(!balanced.length || balanced.some(box=>box.width>across))return;
- const columns=preferTopBackups(screen,screen.signal??defaultSignalSettings,screen.rows,across,
-  balanced.map(box=>({start:box.x,size:box.width})));
- const regions=columns.map(({start,size})=>({x:start,y:0,width:size,height:screen.rows}));
+ const regions=automaticRegions(screen,count,'x',across);
+ if(!regions.length || regions.some(box=>box.width>across))return;
  const layout=outputLayout(project.screens,settings);
  const items=layout.filter(p=>p.screen.id===screen.id);
  const taken=new Set(layout.filter(p=>p.screen.id!==screen.id).map(p=>p.output));
@@ -174,12 +171,18 @@ export function stripPreset(project:Project,screen:Screen){
   Array.from({length:maxMapOutputs},(_,i)=>i+1).find(n=>!taken.has(n)&&!settings.outputs?.some(o=>o.id===n));
  if(!output)return;
  const size=outputDimensions(settings,output);
- if(size.width>=4096 && size.height>=count*height && items.length===count &&
-  items.every((p,i)=>p.output===output&&p.x===0&&p.y===i*height&&p.width===regions[i].width*resX&&p.height===height))return;
- const width=Math.max(4096,size.width),outHeight=Math.max(2160,size.height);
+ const isStack=size.width>=4096 && size.height>=count*height && items.length===count &&
+  items.every((p,i)=>p.output===output&&p.x===0&&p.y===i*height&&p.height===height);
+ if(isStack&&items.every((p,i)=>p.width===regions[i].width*resX))return;
+ // Only reapply a previous automatic stack on explicit recalculation.
+ // Arbitrary cuts, moved parts and hand-drawn signal paths stay untouched.
+ const balanced=balancedRegions(screen,count,'x');
+ const replacesBalancedStack=isStack && !screen.signal?.routeMode && !screen.signal?.manualRoutes &&
+  items.every((p,i)=>p.part?.sourceX===balanced[i].x*resX && p.width===balanced[i].width*resX);
+ const width=Math.max(4096,size.width),outHeight=replacesBalancedStack?size.height:Math.max(2160,size.height);
  if(width*outHeight>67108864)return;
  const positions=regions.map((_,i)=>({output,x:0,y:i*height}));
- return {regions,positions,definition:{id:output,width,height:outHeight},
+ return {regions,positions,replacesBalancedStack,definition:{id:output,width,height:outHeight},
   label:`Sutalpinti į OUT ${output} · ${width} × ${outHeight} px`,
   description:regions.map(r=>r.width).join(' + ')+` stulp. · ${count} × ${height} px`};
 }

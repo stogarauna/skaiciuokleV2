@@ -41,7 +41,14 @@ export function portWidths(length:number,limit:number,entry?:'top'|'bottom'){
  if(!entry||count<2)return balanced;
  const alreadyTop=balanced.filter(width=>returnsToTop(width,entry)).length;
  // A fixed total has fixed parity, so an improvement needs at least two ends.
- if(count-alreadyTop<2)return balanced;
- const best=bestBlocks(length,(start,end)=>end-start>limit?undefined:returnsToTop(end-start,entry));
- return best && best.top>alreadyTop?best.widths:balanced;
+ const best=count-alreadyTop<2?undefined:
+  bestBlocks(length,(start,end)=>end-start>limit?undefined:returnsToTop(end-start,entry));
+ const widths=best && best.top>alreadyTop?best.widths:balanced;
+ // When a single lower endpoint is unavoidable, leave it on the last port.
+ const lower=widths.filter(w=>!returnsToTop(w,entry));
+ if(lower.length===1 && widths.at(-1)!==lower[0]){
+  widths.splice(widths.indexOf(lower[0]),1);
+  widths.push(lower[0]);
+ }
+ return widths;
 }

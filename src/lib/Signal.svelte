@@ -186,6 +186,7 @@
  function chooseRouting(byHand: boolean) {
   panelBlock = null;
   startPort();
+  if(!byHand && preset?.replacesBalancedStack){onstack();return;}
   update({routeMode: byHand ? 'manual' : undefined});
  }
 
