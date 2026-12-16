@@ -22,3 +22,13 @@ test('8K detail levels and unchanged full output geometry',()=>{
  }
  calls=[];paintMap(ctx,[item],size,'output','Test','Test');assert.equal(calls.filter(a=>a[0]==='fillRect'&&a[3]===124&&a[4]===124).length,1980);
 });
+
+for(const style of ['test','technical'])test('M360 '+style+' split OUT coordinates within each crop',()=>{
+ const screen={name:'M360',cols:61,rows:8,removed:[],panel:{resX:256,resY:64,widthM:1,heightM:.5}};
+ const items=[0,1,2,3].map(index=>({screen,x:index===3?128:0,y:index*512,width:index===3?3328:4096,height:512,color:'#00cfc4',output:1,part:{index,count:4,sourceX:index*4096,sourceY:0}}));
+ let x=0,y=0,stack=[],coords=[];
+ const ctx=new Proxy({measureText:t=>({width:t.length*14}),save(){stack.push([x,y])},restore(){[x,y]=stack.pop()},translate(a,b){x+=a;y+=b},fillText(t,a,b,w){if(t.startsWith('X '))coords.push([t,x+a,y+b,w])}},{get:(obj,k)=>obj[k]??(()=>{})});
+ paintMap(ctx,items,{width:4096,height:2160,style},'output','M360','VP');
+ assert.equal(coords.length,4);
+ items.forEach((p,i)=>{const [t,a,b,w]=coords[i];assert.equal(t,'X '+p.x+'   Y '+p.y);assert.ok(a-w/2>=p.x&&a+w/2<=p.x+p.width&&b>p.y&&b<p.y+p.height)});
+});
