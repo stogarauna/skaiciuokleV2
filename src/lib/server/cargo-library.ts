@@ -16,7 +16,6 @@ const defaults:Box[]=[
  {name:'P3 Infiled 0.5',l:125,w:63,h:81,kg:null},
  {name:'P3 Infiled 1.0',l:113,w:77,h:80,kg:null},
  {name:'TV65',l:148,w:45,h:106,kg:null},
- {name:'P3 Vidinis 1x0.5',l:114,w:84,h:75,kg:115},
  {name:'P3 Vidinis 1.0',l:115,w:86,h:74,kg:null},
  {name:'TV75',l:179,w:47,h:122,kg:null},
  {name:'Posteris',l:230,w:57,h:91,kg:null},
@@ -28,6 +27,8 @@ export function cargoLibrary(saved:Box[]=[]):Box[]{
  const result=defaults.map(b=>({...b}));
  for(const entry of saved){
   const box={...entry,name:cargoName(entry.name)};
+  // Ignore the retired preset in older shared catalogs without changing project lines.
+  if(box.name.toLowerCase()==='p3 vidinis 1x0.5')continue;
   const existing=result.find(b=>b.name.toLowerCase()===box.name.toLowerCase()
    &&b.l===box.l&&b.w===box.w&&b.h===box.h);
   if(!existing)result.push({...box});
