@@ -2,7 +2,7 @@ import {supportLoads,supportScopeNote} from './support-loads.ts';
 import {reportSections,type ReportSelection,type ReportSection} from './report-sections.ts';
 import {riggingColumns,riggingRows,type ReportTruss} from './rigging-summary.ts';
 import {rigInventory} from './rigging-inventory.ts';
-import {linkedTruss,supplyKeys} from './rigs.ts';
+import {linkedTruss} from './rigs.ts';
 import {configuredTruss,mountingInfo,mountingSummary,trussSourceLabels} from './mounting.ts';
 import { jsPDF } from 'jspdf';
 import autoTable,{type RowInput} from 'jspdf-autotable';
@@ -106,17 +106,18 @@ function drawEquipment(doc:jsPDF,project:Project,trusses:ReadonlyMap<string,Repo
  }
  const quantities=inventory.rows.map(item=>[item.name+', '+item.unit,
   item.rigging?f(item.rigging,3):'—',item.screens?f(item.screens,3):'—',
-  f(item.total,3),f(item.others,3),f(item.ours,3)]);
+  f(item.total,3)]);
  if(!quantities.length&&!connections.length&&!notes.length)return equipmentY;
  const showRig=quantities.length>0||!connections.length;
- const head=[...(showRig?['Kabinimo įranga','Riggingui','Ekranams','Iš viso','Tiekia kiti','Vežamės mes']:[]),
+ const rigHead=showRig?['Kabinimo įranga','Riggingui','Ekranams','Iš viso']:[];
+ const head=[...rigHead,
   ...(connections.length?['Reikalinga įranga ir jungtys','Kiekis']:[])];
  const body:RowInput[]=Array.from({length:Math.max(quantities.length,connections.length)},(_,i)=>[
-  ...(showRig?quantities[i]??['','','','','','']:[]),...(connections.length?connections[i]??['','']:[])
+  ...(quantities[i]??rigHead.map(()=>'')),...(connections.length?connections[i]??['','']:[])
  ]);
  for(const note of new Set(notes))body.push([{content:note,colSpan:head.length}]);
  const compact=showRig&&connections.length>0;
- const widths=compact?[67,18,19,17,18,23,76,35]:showRig?[102,33,34,32,34,38]:[231,42];
+ const widths=compact?[91,23,24,21,79,35]:showRig?[147,42,42,42]:[231,42];
  autoTable(doc,{
   startY:tableStart(doc,equipmentY),head:[head],body,
   margin:{top:12,left:12,right:12,bottom:14},
@@ -124,9 +125,9 @@ function drawEquipment(doc:jsPDF,project:Project,trusses:ReadonlyMap<string,Repo
   headStyles:{fillColor:[35,65,72]},
   columnStyles:Object.fromEntries(widths.map((cellWidth,i)=>[i,{cellWidth}])),
   didParseCell:({cell,column,section})=>{
-   if(column.index===0||column.index===6)return;
+   if(column.index===0||column.index===rigHead.length)return;
    cell.styles.halign='right';
-   if(column.index===5){
+   if(column.index===rigHead.length-1){
     cell.styles.fillColor=section==='head'?[18,104,89]:[222,244,237];
     if(section==='body')cell.styles.textColor=[11,71,63];
    }
@@ -150,7 +151,6 @@ function finishReport(doc:jsPDF,firstPage:boolean,dateVersion:string) {
 
 function drawRigAssignments(doc:jsPDF,project:Project,trusses:ReadonlyMap<string,ReportTruss>,startY:number,numbered:boolean,showLoads:boolean){
  const rigs=project.rigs??[];
- const labels={motors:'motorai',kit:'motorų tvirtinimai',truss:'santvara',screens:'ekranų kabinimo įranga'};
  let linked=false;
  const body:RowInput[]=rigs.map(rig=>{
   const screens=project.screens.flatMap((s,i)=>{
@@ -159,21 +159,20 @@ function drawRigAssignments(doc:jsPDF,project:Project,trusses:ReadonlyMap<string
    return [numbered?String(i+1):s.name];
   });
   if(screens.length)linked=true;
-  const others=supplyKeys.filter(k=>!rig.supply[k]);
-  const outside=others.length===supplyKeys.length?'Visa':others.map(key=>labels[key]).join(', ');
   const kit=[rig.slingsPerMotor&&`${rig.slingsPerMotor} × ${f(rig.slingLength,3)} m`,
    rig.shacklesPerMotor&&`${rig.shacklesPerMotor} šek.`].filter(Boolean).join(' + ');
   return [rig.name,rig.model||'Tikslinti',rig.length===null?'Tikslinti':f(rig.length,3)+' m',
    rig.motors===null?'Tikslinti':String(rig.motors),rig.motors===0?'—':kit||'—',
-   outside||'—',screens.join(', ')||'—'];
+   screens.join(', ')||'—'];
  });
- if(linked&&showLoads)body.push([{content:'Projekto santvarų taškų apkrovos neskaičiuojamos. Reikia įvertinti visų priskirtų ekranų vietas.',colSpan:7}]);
+ const columns=['Santvara','Tipas','Ilgis','Motorai','Vienam motorui',numbered?'Ekranų Nr.':'Ekranai'];
+ if(linked&&showLoads)body.push([{content:'Projekto santvarų taškų apkrovos neskaičiuojamos. Reikia įvertinti visų priskirtų ekranų vietas.',colSpan:columns.length}]);
  autoTable(doc,{
   startY:tableStart(doc,startY),margin:{top:12,left:12,right:12,bottom:14},rowPageBreak:'avoid',
-  head:[['Santvara','Tipas','Ilgis','Motorai','Vienam motorui','Kitų įranga',numbered?'Ekranų Nr.':'Ekranai']],body,
+  head:[columns],body,
   styles:{font:'OpenSans',fontStyle:'normal',fontSize:numbered?8.5:9,cellPadding:numbered?1:1.25,valign:'middle'},
   headStyles:{fillColor:[35,65,72]},
-  columnStyles:{0:{cellWidth:35},1:{cellWidth:42},2:{cellWidth:21},3:{cellWidth:19},4:{cellWidth:40},5:{cellWidth:56}}
+  columnStyles:{0:{cellWidth:43},1:{cellWidth:57},2:{cellWidth:25},3:{cellWidth:22},4:{cellWidth:47}}
  });
  return (doc as unknown as {lastAutoTable:{finalY:number}}).lastAutoTable.finalY+5;
 }

@@ -1,6 +1,6 @@
 export const reportSections = [
  {id:'overview',label:'Ekranų išdėstymas ir parametrai'},
- {id:'equipment',label:'Įranga, jos tiekimas ir jungtys'},
+ {id:'equipment',label:'Įranga ir jungtys'},
  {id:'mounting',label:'Riggingas, ekranų kabinimas ir taškų apkrovos'},
  {id:'powerDistribution',label:'Maitinimo paskirstymas'},
  {id:'signalDrawing',label:'Signalo komutacijos brėžinys'},

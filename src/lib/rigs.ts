@@ -1,11 +1,8 @@
 import type {Screen} from './project.ts';
 import type {TrussLength} from './mounting.ts';
 
-export const supplyKeys=['motors','kit','truss','screens'] as const;
-export type Supply=Record<typeof supplyKeys[number],boolean>;
 export type RigSettings={
  motors:number|null;
- supply:Supply;
  slingsPerMotor:number;
  slingLength:number;
  shacklesPerMotor:number;
@@ -21,7 +18,7 @@ export type Rig=RigValues & RigSettings & {
 };
 export const rigLimit=200;
 export function defaultRigSettings():RigSettings{
- return {motors:null,supply:{motors:true,kit:true,truss:true,screens:true},slingsPerMotor:2,slingLength:2,shacklesPerMotor:3};
+ return {motors:null,slingsPerMotor:2,slingLength:2,shacklesPerMotor:3};
 }
 export function newRig(rigs:Rig[],origin?:RigOrigin):Rig{
  const name=uniqueRigName(rigs,origin?.name);
@@ -41,7 +38,7 @@ const isLabel=(value:unknown,max=100):value is string=>typeof value==='string'&&
 const positive=(n:number)=>Number.isFinite(n)&&n>0&&n<=10000;
 const count=(n:number)=>Number.isSafeInteger(n)&&n>=0&&n<=10000;
 export const validRigSettings=(r:RigSettings)=>!!r&&(r.motors===null||count(r.motors))&&
- count(r.slingsPerMotor)&&count(r.shacklesPerMotor)&&positive(r.slingLength)&&supplyKeys.every(k=>typeof r.supply?.[k]==='boolean');
+ count(r.slingsPerMotor)&&count(r.shacklesPerMotor)&&positive(r.slingLength);
 const validValues=(r:RigValues)=>!!r&&isLabel(r.name)&&isLabel(r.model,200)
  &&(r.length===null||positive(r.length))&&(r.motors===null||count(r.motors));
 const validIds=(ids:string[])=>Array.isArray(ids)&&ids.length<=50000&&ids.every(id=>isLabel(id,1024)&&!!id)&&ids.length===new Set(ids).size;

@@ -58,9 +58,9 @@ test('screen rows count native hoists without importing separate rigs or turning
  const p={...proj,screens:[s]};
  const report=await projectTrusses(p,reader);
  const {rows,warnings}=rigInventory(p,report);
- assert.deepEqual(rows.find(r=>r.name==='Motorai'),{name:'Motorai',unit:'vnt.',rigging:2,screens:0,total:2,ours:2,others:0});
+ assert.deepEqual(rows.find(r=>r.name==='Motorai'),{name:'Motorai',unit:'vnt.',rigging:2,screens:0,total:2});
  assert.equal(rows.find(r=>r.name==='Stropai 2 m')?.total,4);
- assert.deepEqual(rows.find(r=>r.name==='Šekeliai'),{name:'Šekeliai',unit:'vnt.',rigging:6,screens:4,total:10,ours:10,others:0});
+ assert.deepEqual(rows.find(r=>r.name==='Šekeliai'),{name:'Šekeliai',unit:'vnt.',rigging:6,screens:4,total:10});
  assert.deepEqual(warnings,[]);
  const excluded={...model,settings:{...defaultVwxView(),excludedRigPoints:['video1']}};
  const edited={...p,drawings:{...drawings,vwxModels:[excluded]}};
@@ -69,19 +69,18 @@ test('screen rows count native hoists without importing separate rigs or turning
  assert.equal(rigInventory(p,noHoists).rows.some(r=>r.name==='Motorai'),false);
 });
 
-test('shared VWX hoists, segment supply and motor kits are counted once across automatic and explicitly linked rows',async()=>{
+test('shared VWX hoists, truss segments and motor kits count once even with conflicting legacy exclusions',async()=>{
  const reader=mountingDrawingReader(async()=>scene);
- const rigging=defaultRigSettings();
- rigging.supply.truss=rigging.supply.motors=rigging.supply.screens=false;
+ const rigging={...defaultRigSettings(),supply:{truss:false,motors:false,screens:false,kit:false}};
  const a={...screen,mounting:{...screen.mounting!,rigging}};
- const b={...a,id:'B'};
+ const b={...screen,id:'B'};
  const p={...proj,screens:[a,b]};
- const {rows}=rigInventory(p,await projectTrusses(p,reader));
- assert.equal(rows.find(r=>r.name==='Motorai')?.others,2);
- assert.equal(rows.find(r=>r.name.startsWith('Prolyte'))?.others,1);
- assert.equal(rows.find(r=>r.name==='Šekeliai')?.others,8);
- assert.equal(rows.find(r=>r.name==='Šekeliai')?.ours,6);
- const corrected={...b,mounting:{...b.mounting,rigging:{...rigging,motors:3}}};
+ const {rows,warnings}=rigInventory(p,await projectTrusses(p,reader));
+ assert.ok(!warnings.some(note=>note.includes('tiekimas')));
+ assert.equal(rows.find(r=>r.name==='Motorai')?.total,2);
+ assert.equal(rows.find(r=>r.name.startsWith('Prolyte'))?.total,1);
+ assert.deepEqual(rows.find(r=>r.name==='Šekeliai'),{name:'Šekeliai',unit:'vnt.',rigging:6,screens:8,total:14});
+ const corrected={...b,mounting:{...b.mounting!,rigging:{...rigging,motors:3}}};
  for(const screens of [[a,corrected],[corrected,a]]){
   const updated={...p,screens};
   const result=rigInventory(updated,await projectTrusses(updated,reader));
@@ -90,7 +89,7 @@ test('shared VWX hoists, segment supply and motor kits are counted once across a
  const r=newRig([],{hash:model.hash,segmentIds:['seg'],pointIds:['video0','video1'],layer:layerId,model:'Prolyte H30V',length:2,name:'T1',estimated:false,motors:2});
  const linked={...p,rigs:[r]};
  const result=rigInventory(linked,await projectTrusses(linked,reader));
- assert.equal(result.rows.find(row=>row.name==='Motorai')?.ours,2);
+ assert.equal(result.rows.find(row=>row.name==='Motorai')?.total,2);
  assert.equal(result.rows.find(row=>row.name==='Šekeliai')?.total,14);
  assert.equal(result.rows.find(row=>row.name.startsWith('Prolyte'))?.total,2);
  assert.deepEqual(result.warnings,[]);

@@ -79,6 +79,13 @@ export function parseProject(value:unknown,catalog:Panel[]=[]):Project {
  if(s.removed.some(k=>typeof k!=='string'||!/^\d+,\d+$/.test(k)||Number(k.split(',')[0])>=s.cols||Number(k.split(',')[1])>=s.rows)||new Set(s.removed).size!==s.removed.length)throw Error('Netinkamas panelių išdėstymas.');
  }
  const project=structuredClone(p);
+ // Old projects stored opt-outs on both shared trusses and individual screens.
+ // Drop them on the copy so re-saving cannot reintroduce supplier exclusions.
+ for(const rig of project.rigs??[])if('supply' in rig)delete rig.supply;
+ for(const screen of project.screens){
+  const settings=screen.mounting?.rigging;
+  if(settings&&'supply' in settings)delete settings.supply;
+ }
  if(project.transport)for(const truck of trucksOf(project.transport))truck.lines=truck.lines.map(line=>normalizeScreenLine({...line,name:cargoName(line.name)},!!truck.positions?.length));
  if(project.revision!==undefined)project.revision=getProjectRevision(project);
  project.screens=project.screens.map(screen=>({...screen,panel:resolvePanelDepth(screen.panel,catalog),

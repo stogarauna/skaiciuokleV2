@@ -8,7 +8,8 @@ import {mountingRows,projectHangingWeight,projectTrusses,riggingRows,trussStockR
 import {mountingDrawingReader} from '../src/lib/vwx-mounting.ts';
 import {supportLoads} from '../src/lib/support-loads.ts';
 
-const rig={...newRig([]),length:12,motors:4,installMotors:false,supply:{motors:false,kit:false,truss:true,screens:true}};
+const rig={...newRig([]),length:12,motors:4,installMotors:false};
+const excluded={motors:false,kit:false,truss:false,screens:false};
 function make(id:string):Screen{
  const screen=makeScreen({name:'P4',widthM:.5,heightM:.5,weightKg:4,power:150,resX:104,resY:104});
  return {...screen,id,name:id,rows:6,mounting:{...newMounting(),source:'manual',rigId:rig.id}};
@@ -19,15 +20,21 @@ const project:Project={name:'Projektas',screens:[left,right],version:1,rigs:[rig
 const read=mountingDrawingReader(async()=>{throw Error('offline');});
 const origin:RigOrigin={name:'VP',layer:'LED',model:'Global Truss F45',length:12,motors:2,hash:'vwx',segmentIds:['a','b'],pointIds:['1','2'],estimated:false};
 
-test('Two screens under one run count only one truss and one set of motors, split common slings by purpose and supplier',async()=>{
- const p=parseProject(JSON.parse(JSON.stringify(project)));
+test('one shared truss and motor kit count once and all legacy exclusions are ignored',async()=>{
+ const legacy={...project,rigs:[{...rig,supply:excluded}]};
+ const p=parseProject(legacy);
+ assert.ok(!('supply' in p.rigs![0]));
+ assert.deepEqual(legacy.rigs[0].supply,excluded);
  const trusses=await projectTrusses(p,read);
  const {rows,warnings}=rigInventory(p,trusses);
  assert.deepEqual(warnings,[]);
- assert.deepEqual(rows.map(r=>[r.name,r.rigging,r.screens,r.total,r.others,r.ours]),[
-  ['Motorai',4,0,4,4,0],['Stropai 2 m',8,8,16,8,8],['Šekeliai',12,16,28,12,16],
-  ['Global Truss F45',12,0,12,0,12],['Stropai 0,5 m',0,8,8,0,8],['Pakabinimo rėmai 1 m · P4',0,8,8,0,8]
+ assert.deepEqual(rows.map(r=>[r.name,r.rigging,r.screens,r.total]),[
+  ['Motorai',4,0,4],['Stropai 2 m',8,8,16],['Šekeliai',12,16,28],
+  ['Global Truss F45',12,0,12],['Stropai 0,5 m',0,8,8],['Pakabinimo rėmai 1 m · P4',0,8,8]
  ]);
+ assert.deepEqual(rigInventory(legacy,await projectTrusses(legacy,read)).rows,rows);
+ const restored=parseProject(JSON.parse(JSON.stringify(p)));
+ assert.deepEqual(rigInventory(restored,await projectTrusses(restored,read)),{rows,warnings});
  assert.deepEqual(trussStockRows(p,trusses),[['Global Truss F45','12 m']]);
  const weights=catalogWeights();
  assert.equal(projectHangingWeight(p,weights,trusses).groups.trusses,12*weights.trussF45!);
@@ -59,7 +66,7 @@ test('the unified screen table, inventory, weight and PDF agree when lengths or 
  assert.equal(row.info.sling,1.5);
  assert.deepEqual([row.plan.shackleCount,row.plan.fullFrames,row.plan.halfFrames],[6,3,1]);
  const {rows}=rigInventory(p,trusses);
- assert.deepEqual(rows.find(r=>r.name==='Šekeliai'),{name:'Šekeliai',unit:'vnt.',rigging:12,screens:14,total:26,ours:14,others:12});
+ assert.deepEqual(rows.find(r=>r.name==='Šekeliai'),{name:'Šekeliai',unit:'vnt.',rigging:12,screens:14,total:26});
  assert.equal(rows.find(r=>r.name.includes('rėmai 1 m'))?.total,7);
  assert.equal(rows.find(r=>r.name.includes('rėmai 0,5 m'))?.total,1);
  assert.ok(Math.abs(projectHangingWeight(p,catalogWeights(),trusses).groups.shackles-14*.6)<1e-8);
@@ -85,11 +92,11 @@ test('a missing sling length leaves automatic screen quantities visible on the r
  const trusses=await projectTrusses(p,read);
  assert.deepEqual(riggingRows(p,trusses)[0].slice(2,5),['4 × 1 m','8 vnt. (ilgį tikslinti)','8 vnt.']);
 });
-test('Rig-only projects round trip with separate supplier settings and no implicit motors',()=>{
- const one={...rig,slingsPerMotor:1,shacklesPerMotor:2,supply:{...rig.supply,kit:true,truss:false}};
+test('rig-only projects keep the entire custom motor kit and truss, without implicit motors',()=>{
+ const one={...rig,slingsPerMotor:1,shacklesPerMotor:2};
  const p=parseProject({...project,screens:[],rigs:[one]});
  const result=rigInventory(p,new Map());
- assert.deepEqual(result.rows.map(r=>[r.total,r.ours]),[[4,0],[4,4],[8,8],[12,0]]);
+ assert.deepEqual(result.rows.map(r=>[r.rigging,r.screens,r.total]),[[4,0,4],[4,0,4],[8,0,8],[12,0,12]]);
  const empty=rigInventory({...p,rigs:[newRig([])]},new Map());
  assert.equal(empty.rows.length,0);
  assert.ok(empty.warnings.length>=2);
@@ -112,7 +119,7 @@ test('VWX links require a matching source and the whole selected set, and two ru
  assert.equal(rigInventory({...project,screens:[],rigs:[r,other]},new Map()).rows.find(r=>r.name==='Motorai')?.total,4);
 });
 test('Malformed and dangling rig records fail import, historical files are unchanged',()=>{
- for(const bad of [{motors:-1},{motors:1.5},{length:0},{supply:{}},{slingsPerMotor:-1},{shacklesPerMotor:1.2},{slingLength:0},{id:''},{origin:null}]){
+ for(const bad of [{motors:-1},{motors:1.5},{length:0},{slingsPerMotor:-1},{shacklesPerMotor:1.2},{slingLength:0},{id:''},{origin:null}]){
   assert.throws(()=>parseProject({...project,rigs:[{...rig,...bad}]}));
  }
  assert.throws(()=>parseProject({...project,rigs:[]}));
@@ -121,24 +128,27 @@ test('Malformed and dangling rig records fail import, historical files are uncha
  assert.deepEqual(parseProject(old),old);
 });
 
-test('independent supplier and motor settings round-trip without creating a project truss',async()=>{
+test('independent screens keep motor settings but discard old supplier checkboxes',async()=>{
  const s=make('Rankinis');
  const rigging={...defaultRigSettings(),motors:3,slingsPerMotor:1,shacklesPerMotor:2,
-  supply:{motors:false,kit:false,truss:false,screens:true}};
+  supply:excluded};
  s.mounting={...newMounting(),source:'manual',manualTrussM:6,supportCount:5,rigging};
  const p=parseProject(JSON.parse(JSON.stringify({...project,screens:[s],rigs:undefined})));
  const report=await projectTrusses(p,read);
  const {rows,warnings}=rigInventory(p,report);
  assert.deepEqual(warnings,[]);
- assert.equal(rows.find(r=>r.name==='Motorai')?.others,3);
- assert.equal(rows.find(r=>r.name==='Stropai 2 m')?.others,3);
- assert.equal(rows.find(r=>r.name==='Global Truss F45')?.others,6);
- assert.deepEqual(rows.find(r=>r.name==='Šekeliai'),{name:'Šekeliai',unit:'vnt.',rigging:6,screens:8,total:14,ours:8,others:6});
+ assert.ok(!('supply' in p.screens[0].mounting!.rigging!));
+ assert.ok(!('supply' in defaultRigSettings()));
+ assert.equal(rows.find(r=>r.name==='Motorai')?.total,3);
+ assert.equal(rows.find(r=>r.name==='Stropai 2 m')?.total,3);
+ assert.equal(rows.find(r=>r.name==='Global Truss F45')?.total,6);
+ assert.equal(rows.find(r=>r.name.includes('rėmai'))?.total,4);
+ assert.deepEqual(rows.find(r=>r.name==='Šekeliai'),{name:'Šekeliai',unit:'vnt.',rigging:6,screens:8,total:14});
  p.screens[0].mounting!.rigging!.motors=0;
  assert.equal(rigInventory(p,report).rows.find(r=>r.name==='Šekeliai')?.total,8);
  p.screens[0].mounting!.mode='standing';
  assert.deepEqual(rigInventory(p,await projectTrusses(p,read)).rows,[]);
- for(const bad of [{motors:-1},{motors:1.5},{supply:{}},{slingsPerMotor:-1},{shacklesPerMotor:1.2},{slingLength:0}]){
+ for(const bad of [{motors:-1},{motors:1.5},{slingsPerMotor:-1},{shacklesPerMotor:1.2},{slingLength:0}]){
   assert.throws(()=>parseProject({...p,screens:[{...s,mounting:{...s.mounting,rigging:{...rigging,...bad}}}]}));
  }
 });

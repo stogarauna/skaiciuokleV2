@@ -154,7 +154,7 @@
  {#if !loading&&!failed}
   {#if info.mode==='hanging'}
    {#if sharedWith.length}
-    <p class="help">Santvara, motorai ir įrangos pasirinkimai bendri su kitais ekranais ({sharedWith.map(r=>r.screen.name).join(', ')}).</p>
+    <p class="help">Ši santvara ir jos motorai bendri su kitais ekranais ({sharedWith.map(r=>r.screen.name).join(', ')}).</p>
    {/if}
    {#key screen.id}
     <MotorSettings settings={rigSettings} detected={truss.shared?null:drawingMotorCount(truss)} onchange={editRig}/>

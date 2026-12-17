@@ -24,7 +24,7 @@
  export let ondrawings:()=>void;
  const readDrawing=mountingDrawingReader(readVwxScene);
  const f=(n:number)=>n.toLocaleString('lt-LT',{maximumFractionDigits:3});
- let focus='',error='',failure='',oursOnly=false;
+ let focus='',error='',failure='';
  let extra=false;
  let trusses=new Map<string,ReportTruss>();
  let request=0,resolving=false;
@@ -163,29 +163,24 @@
    <div class="top">
     <h3>Projekto komplektacija</h3>
     {#if screen}<button type="button" class="jump" on:click={()=>screen&&table?.pickScreen(screen.id)}>↑ Ekranai</button>{/if}
-     <label class="filter"><input type="checkbox" bind:checked={oursOnly}/> Tik mūsų įranga</label>
    </div>
    {#if failure}<p>Komplektacija nepasiekiama.</p>
    {:else if resolving&&!trusses.size&&entries.length}<p role="status">Skaičiuojama komplektacija…</p>
    {:else}
     <div class="scroll"><table aria-label="Projekto komplektacija">
      <thead><tr><th>Įranga</th>
-      {#if !oursOnly}<th class="purpose">Riggingui</th><th class="purpose">Ekranams</th><th>Iš viso</th><th>Tiekia kiti</th>{/if}
-      <th>Vežamės mes</th>
+      <th class="purpose">Riggingui</th><th class="purpose">Ekranams</th><th>Iš viso</th>
      </tr></thead>
      <tbody>
-     {#each inventory.rows.filter(item=>!oursOnly||item.ours>0) as item}
+     {#each inventory.rows as item}
       <tr><th scope="row">{item.name}<small>, {item.unit}</small>
-       {#if !oursOnly}
         <small class="mobile">{[item.rigging&&f(item.rigging)+' riggingui',item.screens&&f(item.screens)+' ekranams'].filter(Boolean).join(' · ')}</small>
-       {/if}
        </th>
-       {#if !oursOnly}<td class="purpose">{item.rigging?f(item.rigging):'—'}</td><td class="purpose">{item.screens?f(item.screens):'—'}</td>
-        <td>{f(item.total)}</td><td>{f(item.others)}</td>{/if}
-       <td>{f(item.ours)}</td>
+       <td class="purpose">{item.rigging?f(item.rigging):'—'}</td><td class="purpose">{item.screens?f(item.screens):'—'}</td>
+       <td>{f(item.total)}</td>
       </tr>
      {:else}
-      <tr><td colspan={oursOnly?2:6}>{oursOnly?'Mūsų įrangos sąrašas tuščias.':'Įrangos dar nėra.'}</td></tr>
+      <tr><td colspan="4">Įrangos dar nėra.</td></tr>
      {/each}
      </tbody>
     </table></div>
@@ -202,7 +197,7 @@
  .jump:hover{text-decoration:underline}
  .block,.top{scroll-margin-top:1rem}
  .planner{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;container-type:inline-size;font-size:.86rem;margin:14px 0 24px}
- .top,.tabs,.filter{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+ .top,.tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
  h2,h3{font-size:1rem;margin:0 auto 0 0;font-weight:650}
  h2{font-size:1.05rem}
  small,p{color:#aec0d2;font-size:.8rem;font-weight:400}
@@ -211,7 +206,6 @@
  .tabs [aria-pressed=true]{background:#1e403f;border-color:#5fafa4;color:#95f1df}
  .attach select{margin-top:5px;height:2.4rem;font-size:.88rem}
  .block{border:1px solid #334453;background:#18222c;padding:14px 16px;border-radius:9px}
- .filter{font-size:.82rem;cursor:pointer}
  .scroll{overflow-x:auto;margin-top:12px}
  table{width:100%;border-collapse:collapse;font-size:.83rem;font-variant-numeric:tabular-nums}
  td,th{padding:10px 8px;border-bottom:1px solid #334251;text-align:right;font-weight:450}

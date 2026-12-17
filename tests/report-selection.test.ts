@@ -94,19 +94,18 @@ test('equipment notes list all affected screen numbers once when a numbered over
  assert.match(text,/Nr\. 1, 2 · Nenustatytas VWX santvaros ilgis/);
  assert.equal(text.match(/Nenustatytas VWX santvaros ilgis/g)?.length,1);
 });
-test('a rig-only equipment sheet includes the rig and supplier without screen wiring or empty routing sheets',async()=>{
+test('a rig-only sheet counts previously excluded equipment without supplier columns or screen wiring',async()=>{
  const example=project(0);
- const rig={...newRig([]),length:12,motors:4,name:'Scenos tiltas',installMotors:false};
- rig.supply.motors=false;
- rig.supply.kit=false;
+ const rig={...newRig([]),length:12,motors:4,name:'Scenos tiltas',installMotors:false,
+  supply:{motors:false,kit:false,truss:false,screens:false}};
  example.rigs=[rig];
  const result=await pages(example,['equipment']);
  assert.equal(result.length,1);
  const text=result.flat().join(' ');
  assert.match(text,/Riggingo suvestinė/);
- assert.match(text,/Scenos tiltas Global Truss F45 12 m 4 2 × 2 m \+ 3 šek\. motorai, motorų tvirtinimai/);
- assert.doesNotMatch(text,/Motorus montuoja/);
- assert.match(text,/Šekeliai, vnt\. 12 — 12 12 0/);
+ assert.match(text,/Scenos tiltas Global Truss F45 12 m 4 2 × 2 m \+ 3 šek\. —/);
+ assert.doesNotMatch(text,/Motorus montuoja|Kitų įranga|Tiekia kiti|Vežamės mes/);
+ assert.match(text,/Motorai, vnt\. 4 — 4 Stropai 2 m, vnt\. 8 — 8 Šekeliai, vnt\. 12 — 12 Global Truss F45, m 12 — 12/);
  assert.doesNotMatch(text,/UTP linijos|Stagebox|Maitinimo grandinės|Ekranų išdėstymas/);
 });
 test('a rig with no motor count or length asks for both values without fabricating equipment',async()=>{
@@ -119,15 +118,14 @@ test('a rig with no motor count or length asks for both values without fabricati
 test('two screens sharing a rig have one shared inventory and no single-screen load diagram',async()=>{
  const example=project(2);
  const rig={...newRig([]),length:12,motors:4};
- rig.supply.motors=false;
- rig.supply.kit=false;
  example.rigs=[rig];
  for(const screen of example.screens)screen.mounting={...newMounting(),source:'manual',rigId:rig.id};
  for(const selection of [['mounting'],['equipment','mounting'],'firstPage'] as const){
   const text=(await pages(example,selection)).flat().join(' ');
   assert.equal(text.match(/Šekeliai, vnt\./g)?.length,1);
-  assert.match(text,/Šekeliai, vnt\. 12 16 28 12 16/);
-  assert.match(text,/Riggingui Ekranams Iš viso Tiekia kiti Vežamės mes/);
+  assert.match(text,/Šekeliai, vnt\. 12 16 28/);
+  assert.match(text,/Riggingui Ekranams Iš viso/);
+  assert.doesNotMatch(text,/Kitų įranga|Tiekia kiti|Vežamės mes/);
   assert.match(text,/taškų apkrovos neskaičiuojamos/);
   assert.doesNotMatch(text,/Modelis: tiesi vienodo standumo santvara/);
  }
