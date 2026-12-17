@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import {pack,totals,validPlan,fits} from '../src/lib/transport.ts';
+const line={name:'Transparent',qty:120,l:110,w:64,h:74,kg:85,stack:true};
+const plan={vehicle:10,lines:[line]};
+const {placed}=pack(plan);
+assert.equal(placed.length,120);
+assert.equal(totals(plan,placed).kg,10200);
+assert.equal(totals(plan,placed).volume,62.5152);
+assert.deepEqual(pack({...plan,positions:[...placed].reverse()}).placed,[...placed].reverse());
+for(const rotate of [true,false])for(const maxLevel of [1,2,3,4]){
+ const p={...plan,lines:[{...line,rotate,maxLevel}]};
+ const r=pack(p);
+ assert.equal(r.placed.length+(r.missed[0]??0),120);
+ for(const b of r.placed){
+  assert.ok(b.level<=maxLevel);
+  assert.ok(rotate||b.l===110);
+  assert.ok(fits(b,r.placed.filter(a=>a!==b),p));
+ }
+}
+const small={vehicle:0,limitWeight:true,lines:[{...line,kg:800,qty:3},{...line,qty:1,kg:null}]};
+const r=pack(small);
+assert.deepEqual(r.overweight,[2,0]);
+assert.equal(totals(small,r.placed).unknown,1);
+assert.equal(totals(small,r.placed).kg,800);
+assert.ok(validPlan(plan));
+assert.ok(!validPlan({...plan,lines:[{...line,maxLevel:-1}]}));
+assert.ok(!validPlan({...plan,order:'other'}));
+for(const order of ['list','weight','volume']){
+ const p={...plan,order,lines:[{...line,qty:1},{...line,qty:1,h:80,kg:120}]};
+ assert.equal(pack(p).placed[0].line,order==='list'?0:1);
+}
+
+const demo={vehicle:10,order:'compact',lines:[{...line,maxLevel:3}]};
+const boxes=pack(demo).placed;
+assert.equal(boxes.length,120);
+assert.equal(totals(demo,boxes).used,12.1);
+assert.equal(totals(demo,boxes).freeFloor,5.84);
+assert.equal(totals(demo,boxes).free,1.5);
+for(const b of boxes)assert.ok(fits(b,boxes.filter(a=>a!==b),demo));
+assert.deepEqual(pack({...demo,positions:boxes}).placed,boxes);
