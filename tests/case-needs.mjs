@@ -51,3 +51,14 @@ const loaded=addCases(plan,shared.needs);
 assert.equal(requirements([all[9],all[11]],boxes,seeded,[loaded]).missing,0);
 
 assert.ok(next.lines.slice(1).every(l=>l.stack&&l.maxLevel===3));
+
+const sample=[[9,8,5],[11,7,3],[2,5,5],[2,3,2],[4,5,4],[13,6,4]]
+ .map(([i,cols,rows])=>({panel:panels[i],cols,rows,removed:[]}));
+const summary=requirements(sample,boxes,seeded,[plan]);
+assert.deepEqual([summary.used,summary.full,summary.spare,summary.total],[136,151,15,20]);
+assert.deepEqual(summary.rows.map(r=>r.spare),[0,9,1,4,1]);
+assert.equal(counts.unknown,80);
+assert.equal(counts.full,null);
+assert.equal(counts.spare,null);
+assert.equal(shared.spare,0);
+assert.equal(requirements(sample,boxes,seeded,[loaded,plan]).spare,15);

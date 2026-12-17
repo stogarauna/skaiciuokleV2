@@ -67,7 +67,9 @@ export function requirements(screens:Screen[],boxes:Box[],rules:CaseRules,trucks
   const box=boxes.find(b=>caseKey(b)===id);
   const key=capacityKey(m.id,box?id:'',rules);
   const size=rules.sizes[key]??null;
-  return {...m,box,key,size,needed:size?Math.ceil(m.count/size):null};
+  const needed=size?Math.ceil(m.count/size):null;
+  const full=needed!==null&&size?needed*size:null;
+  return {...m,box,key,size,needed,full,spare:full===null?null:full-m.count};
  });
  const needs=boxes.flatMap(box=>{
   const id=caseKey(box);
@@ -75,7 +77,10 @@ export function requirements(screens:Screen[],boxes:Box[],rules:CaseRules,trucks
   const assigned=trucks.reduce((n,t)=>n+t.lines.reduce((a,l)=>a+(caseKey(l)===id?l.qty:0),0),0);
   return needed||assigned&&rules.sizes[id]&&rows.some(r=>r.box===box)?[{box,needed,assigned,missing:Math.max(0,needed-assigned)}]:[];
  });
- return {rows,needs,missing:needs.reduce((n,r)=>n+r.missing,0),total:rows.reduce((n,r)=>n+(r.needed??0),0)};
+ const used=rows.reduce((n,r)=>n+r.count,0);
+ const unknown=rows.filter(r=>r.full===null).reduce((n,r)=>n+r.count,0);
+ const full=unknown?null:rows.reduce((n,r)=>n+(r.full??0),0);
+ return {rows,needs,used,unknown,full,spare:full===null?null:full-used,missing:needs.reduce((n,r)=>n+r.missing,0),total:rows.reduce((n,r)=>n+(r.needed??0),0)};
 }
 export function addCases(plan:Plan,needs:ReturnType<typeof requirements>['needs']){
  const lines=plan.lines.slice();
