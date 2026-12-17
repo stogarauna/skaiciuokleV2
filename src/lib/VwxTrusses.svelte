@@ -32,11 +32,11 @@
 </script>
 <section aria-label="Santvara pagal VWX">
  <div class="caption">Santvara pagal VWX <span>{model.name}</span></div>
- {#if mounting.mode==='hanging'}
+ {#if (rig.truss.drawing?.mode??mounting.mode)==='hanging'}
   <dl class="rig-data">
-   <div><dt>Segmentai</dt><dd>{chosen.map(p=>p.m===undefined?'?':fmt.format(p.m)+' m').join(' + ')||'—'}</dd></div>
+   <div><dt>Segmentai</dt><dd>{#if chosen.length>1&&chosen.every(p=>p.m===chosen[0].m)&&chosen[0].m!==undefined}{chosen.length} × {chosen[0].estimated?'≈ ':''}{fmt.format(chosen[0].m)} m{:else}{chosen.map(p=>p.m===undefined?'?':fmt.format(p.m)+' m').join(' + ')||'—'}{/if}</dd></div>
    <div><dt>Kabinimo taškai</dt><dd>{detected.pointIds.length}</dd></div>
-   {#if detected.gaps.length}<div><dt>Tarpai tarp taškų plane</dt><dd>{detected.gaps.map(g=>fmt.format(g)+' m').join(' / ')}</dd></div>{/if}
+   {#if detected.gaps.length&&!screen.vwxSource?.folded}<div><dt>Tarpai tarp taškų plane</dt><dd>{detected.gaps.map(g=>fmt.format(g)+' m').join(' / ')}</dd></div>{/if}
   </dl>
   {#if detected.pointIds.length<2}<p class="warning">Šiam ekranui reikia bent 2 kabinimo taškų. Patikrinkite planą iš viršaus.</p>{/if}
  {/if}
@@ -49,10 +49,10 @@
    {#if manual}<button type="button" class="secondary" on:click={()=>select()}>Grįžti prie automatinio parinkimo</button>{/if}
    <div class="parts">{#each parts as {o,m,nominal,entered},i (o.id)}
     <label><input type="checkbox" checked={selected.includes(o.id)} on:change={()=>select(selected.includes(o.id)?selected.filter(x=>x!==o.id):[...selected,o.id])}/>
-     {i+1}. {vwxObjectLabel(o)} · {m===undefined?'Ilgis nenustatytas':fmt.format(m)+' m ('+(nominal?'pagal pavadinimą':entered!==undefined?'įvesta ranka':mounting.truss==='trussF45'?'pagal F45 katalogą':'pagal gabaritą')+')'} · {scene.layers.find(l=>l.id===o.layerId)?.name}
+     {i+1}. {vwxObjectLabel(o)}{o.trussModel&&o.trussModel!==o.name?' · '+o.trussModel:''} · {m===undefined?'Ilgis nenustatytas':fmt.format(m)+' m ('+(nominal?'pagal pavadinimą':entered!==undefined?'įvesta ranka':rig.isF45?'pagal F45 katalogą':'apytiksliai')+')'} · {scene.layers.find(l=>l.id===o.layerId)?.name}
      · X {fmt.format(o.position[0]/1000)} / Y {fmt.format(o.position[1]/1000)} m</label>
     {#if selected.includes(o.id)&&nominal===undefined}
-     {#if mounting.truss==='trussF45'}
+     {#if rig.isF45}
       <label class="measure">{i+1} segmento ilgis<select value={entered??''} on:change={e=>measure(o.id,e.currentTarget)}>
        <option value="">Automatiškai</option>
        {#each f45SegmentLengths as length}<option value={length}>{fmt.format(length)} m</option>{/each}

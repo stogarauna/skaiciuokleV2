@@ -1,17 +1,22 @@
 <script lang="ts">
  import {supportLoads,supportModelNote,supportScopeNote} from './support-loads';
  export let load:ReturnType<typeof supportLoads>;
+ export let fromDrawing=false;
  export let onchange:(count:number)=>void;
  export let onoffset:(offset:0.5|1)=>void;
  $: maximum=Math.max(...load.points.map(p=>p.share));
  const f=(n:number,d=2)=>new Intl.NumberFormat('lt-LT',{maximumFractionDigits:d}).format(n);
 </script>
 <section class="support-loads" aria-label="Santvaros kabinimo taškų apkrovos">
- <div class="heading"><div><div class="section-heading">SANTVAROS KABINIMO TAŠKAI</div><h2>Apkrova kiekviename taške</h2></div><label class="field">Kabinimo taškų skaičius<select value={load.count} on:change={e=>onchange(+e.currentTarget.value)}>{#each [2,3,4,5,6,7,8] as n}<option value={n}>{n} taškai</option>{/each}</select></label></div>
+ <div class="heading"><div><div class="section-heading">SANTVAROS KABINIMO TAŠKAI</div><h2>Apkrova kiekviename taške</h2></div>
+  {#if fromDrawing}<span>Brėžinyje · {load.count} tšk.</span>
+  {:else}<label class="field">Kabinimo taškų skaičius<select value={load.count} on:change={e=>onchange(+e.currentTarget.value)}>{#each [2,3,4,5,6,7,8] as n}<option value={n}>{n} taškai</option>{/each}</select></label>{/if}
+ </div>
  <label class="field edge-offset">Kraštinių taškų atstumas nuo galų<select value={load.offset} on:change={e=>onoffset(+e.currentTarget.value as 0.5|1)}><option value={0.5}>Po 0,5 m nuo abiejų galų</option><option value={1}>Po 1 m nuo abiejų galų</option></select></label>
  <p class="help">Tai viršutiniai santvaros taškai / varikliai. Ekrano stropų ir šekelių kiekiai dėl šio pasirinkimo nesikeičia.</p>
  <div class="load-metrics"><span>Bendra modelio apkrova<strong>{load.total===null?'Nenurodyta':f(load.total)+' kg'}</strong></span><span>Tarpas tarp taškų<strong>{load.spacing===null?'Nenurodyta':f(load.spacing)+' m'}</strong></span><span>Didžiausia taško apkrova<strong>{load.peak===null?'Nenurodyta':f(load.peak)+' kg'}</strong></span></div>
  {#each load.issues as issue}<p class="issue">{issue} Apkrovos kilogramais neskaičiuojamos.</p>{/each}
+ {#if load.points.length}
  <div class="beam-view"><svg viewBox="0 0 800 210" role="img" aria-label={`${load.count} vienodais tarpais išdėstyti santvaros kabinimo taškai`}>
   <rect x="55" y="137" width="690" height="12" rx="3" fill="#354f5d" />
   {#each load.points as point}{@const x=55+690*point.x/load.width}
@@ -26,6 +31,7 @@
   <text x="745" y="201" text-anchor="middle" fill="#9aabb8" font-size="11">{f(load.width)} m</text>
  </svg></div>
  <div class="point-cards">{#each load.points as point}<div class:peak={point.share===maximum}><span>{point.name} · {f(point.x)} m</span><strong>{point.kg===null?'Nenurodyta':f(point.kg)+' kg'}</strong><small>{load.ready?f(point.share*100)+' %':'Neskaičiuojama'}</small></div>{/each}</div>
+ {/if}
  <p class="help">{supportModelNote} Bendra komplektacijos masė šiame modelyje laikoma tolygiai paskirstyta.</p>
  <p class="help">{supportScopeNote} Realų kelių taškų pasiskirstymą patvirtina apkrovos davikliai.</p>
 </section>

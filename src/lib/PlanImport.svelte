@@ -27,6 +27,7 @@
  import {emptyDrawings,upgradeVwxDrawing,removedFromRegion,onRigAxis,visibleRigMarks,type RigAxis,type RigColors,type DrawingProject,type DrawingPoint as Point,type DrawingSource,type DrawingRow as Row,type DrawingField,type DrawingInputSource} from './drawing-project';
  import {decodeDrawingImage,imageHash,readDrawingImage,storeDrawingImages,prepareVwxScene,previousVwxDrawing,retireDrawingImages} from './drawing-files';
  import type {Screen,Panel} from './project';
+ import {withMountSource} from './drawing-mount';
  import {makeScreen,stats} from './project';
  import {cabinetCounts,compatiblePair,enableMixed} from './mixed-panels';
  import {withDrawingSupportCount} from './vwx-rig-assignments';
@@ -575,10 +576,14 @@
   const {source,blob}=await prepareVwxScene(scene);
   if(disposed)return;
   const previous=await previousVwxDrawing(models,source,scene,
-   ...(scene.panels.some(solidFaceOf)?[()=>parseVwx(file,{readSolidFaces:false})]:[]),
-   ()=>parseVwx(file,{readPositionTrusses:false,readSolidFaces:false}),
-   ()=>parseVwx(file,{readRoofRecords:false,readRigRecords:false,readPositionTrusses:false,readSolidFaces:false}),
-   ()=>parseVwx(file,{readRoofRecords:false,readRigRecords:false,readPanelRecords:false,readPositionTrusses:false,readSolidFaces:false}));
+   ...(scene.ledAccessories||scene.objects.some(o=>o.trussModel)?[async()=>{
+    const {ledAccessories,...old}=scene;
+    return {...old,objects:old.objects.map(({trussModel,...o})=>o)};
+   }]:[]),
+   ...(scene.panels.some(solidFaceOf)?[()=>parseVwx(file,{readMountingRecords:false,readSolidFaces:false})]:[]),
+   ()=>parseVwx(file,{readMountingRecords:false,readPositionTrusses:false,readSolidFaces:false}),
+   ()=>parseVwx(file,{readMountingRecords:false,readRoofRecords:false,readRigRecords:false,readPositionTrusses:false,readSolidFaces:false}),
+   ()=>parseVwx(file,{readMountingRecords:false,readRoofRecords:false,readRigRecords:false,readPanelRecords:false,readPositionTrusses:false,readSolidFaces:false}));
   const positionParts=previous?scene.objects.filter(o=>o.rigPositionId):[];
   return {source,previous,blob,positionParts};
  }
@@ -765,8 +770,8 @@
     }
     if(action==='mounting'){
      const count=number(r.id,visibleMarks);
-     s=withDrawingSupportCount(s,count);
-    }
+     s=withDrawingSupportCount(s,count,drawing.plan);
+    }else if(drawing.plan&&number(r.id,visibleMarks)>0)s=withMountSource(s,'drawing',drawing.plan);
     out.push(s);
    }
    if(screens.length+created.size>50)throw Error('Viršytos projekto ribos.');
@@ -1091,7 +1096,7 @@
    {/each}
   {:else}<small>{scale?'Pažymėkite du taškus plane.':'Nustatykite mastelį ir pažymėkite du taškus plane.'}</small>{/if}
  <div class="controls mounting-transfer">
- <small>Į „Kabinimą“ perkeliami pažymėtų ekranų taškų skaičiai. Atstumus tarp taškų skaičiuoklė modeliuoja vienodus.</small>
+ <small>Pažymėti ekranai „Kabinime“ naudos šio plano taškus. Stropų ilgį ir santvarą reikia patikslinti.</small>
  <button disabled={!rows.some(r=>r.include)} on:click={()=>commit('mounting')}>Patvirtinti ir perkelti į kabinimą</button>
  </div>
  </div></details>

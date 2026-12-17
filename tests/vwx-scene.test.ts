@@ -28,8 +28,8 @@ function placed(parent:number,x:number,y:number,z:number) {
  return r;
 }
 
-function equipment(parent:number,label:string,kind:string) {
- const fields=[label,'Modelis','','','','',kind,''].map(s=>Buffer.from(s,'utf16le'));
+function equipment(parent:number,label:string,kind:string,product='Modelis',tag='') {
+ const fields=[label,product,'','',tag,'',kind,''].map(s=>Buffer.from(s,'utf16le'));
  const r=record(48,158+fields.reduce((s,f)=>s+f.length,0),parent);
  r.writeUInt16LE(8,84);
  let pos=158;
@@ -61,6 +61,24 @@ test('authored cabinet inherits its wall transform, edit copies and sheets are e
  assert.equal(scene.panels[0].model,'Bandomoji panelė');
  assert.deepEqual(scene.panels[0].front[0],[3350,150,150]);
  assert.deepEqual(scene.panels[0].back[2],[4350,230,650]);
+});
+
+test('preserves the accessory on its owning wall and the truss product behind a position tag',async()=>{
+ const bytes=Buffer.concat([
+  record(33,16023),layer('Video',true),record(44,118,100),
+  placed(100,0,0,0),equipment(101,'','LED Wall'),
+  placed(101,0,0,0),equipment(102,'XV','LED Panel'),
+  placed(101,0,0,500),equipment(103,'Support','LED Accessory','Frame 1m Sling 40cm'),
+  placed(100,0,0,1000),equipment(104,'Truss','Straight Truss','Prolyte H30V-200','T1'),
+  placed(100,0,0,0),equipment(105,'Loose','LED Accessory','Sling 3m')
+ ]);
+ const scene=await sceneFromVwxBlocks('VP.vwx',split(bytes));
+ const {layerId,wallId}=scene.panels[0];
+ assert.deepEqual(scene.ledAccessories,[{layerId,wallId,name:'Frame 1m Sling 40cm'}]);
+ assert.equal(scene.objects.find(o=>o.name==='T1')?.trussModel,'Prolyte H30V-200');
+ const old=await sceneFromVwxBlocks('VP.vwx',split(bytes),{readMountingRecords:false});
+ assert.equal(old.ledAccessories,undefined);
+ assert.equal(old.objects.find(o=>o.name==='T1')?.trussModel,undefined);
 });
 
 test('partial or invalid object fails before a scene can be committed',async()=>{

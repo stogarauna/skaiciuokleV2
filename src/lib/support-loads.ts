@@ -31,10 +31,12 @@ export function continuousBeamShares(width:number,count:number,offset:number):nu
  return reactions;
 }
 export function supportLoads(screen:Screen,weights?:EquipmentWeights,truss=configuredTruss(screen)){
- const count=screen.mounting?.supportCount??2,offset=screen.mounting?.supportOffset??0.5;
- if(!supportShares[count])throw Error('Pasirinkite nuo 2 iki 8 kabinimo taškų.');
+ const detected=truss.drawing?.points;
+ const count=detected!==undefined?(supportShares[detected]?detected:0):screen.mounting?.supportCount??2,offset=screen.mounting?.supportOffset??0.5;
+ if(detected===undefined&&!supportShares[count])throw Error('Pasirinkite nuo 2 iki 8 kabinimo taškų.');
  const summary=mountingSummary(screen,weights,truss),screenWidth=hangingPlan(screen).width,width=truss.metres??0;
  const issues:string[]=[];
+ if(!count)issues.push('Vienodų tarpų modeliui reikia nuo 2 iki 8 brėžinyje priskirtų taškų.');
  if(truss.pointIssue)issues.push(truss.pointIssue);
  if(summary.mode!=='hanging')issues.push('Pasirinkite kabinamą ekraną.');
  if(screenWidth<=0)issues.push('Ekrane nėra aktyvių panelių.');
@@ -50,15 +52,16 @@ export function supportLoads(screen:Screen,weights?:EquipmentWeights,truss=confi
   if(Math.max(...columnMass)-Math.min(...columnMass)>1e-7)
    issues.push('Skirtingų dydžių panelių svoris per ekrano plotį pasiskirsto netolygiai.');
  }
- if(screen.vwxSource?.folded)issues.push('Ekrano sekcijos VWX modelyje išdėstytos keliomis kryptimis. Tiesios santvaros apkrovų modelis joms netaikomas.');
+ const folded=(screen.mounting?.source==='drawing'?screen.mounting.drawingWall??screen.vwxSource:screen.vwxSource)?.folded;
+ if(folded)issues.push('Ekrano sekcijos VWX modelyje išdėstytos keliomis kryptimis. Tiesios santvaros apkrovų modelis joms netaikomas.');
  if(screen.curvature?.angleDeg)issues.push('Šis tiesios santvaros modelis netaikomas lenktam ekranui.');
  const geometryValid=Number.isFinite(offset)&&offset>=0&&width>2*offset;
  if(truss.metres!==null&&!geometryValid)issues.push('Santvara per trumpa pasirinktam atstumui nuo kraštų. Sumažinkite atstumą arba padidinkite plotį.');
- const shares=geometryValid?continuousBeamShares(width,count,offset):[];
+ const shares=geometryValid&&count&&!folded&&!screen.curvature?.angleDeg?continuousBeamShares(width,count,offset):[];
  if(shares.some(v=>v<=1e-10))issues.push('Šiai schemai reikia neigiamos arba nulinės taško reakcijos: ne visi pakabinimo taškai liktų įtempti. Keiskite taškų skaičių arba atstumą nuo kraštų.');
  const ready=issues.length===0,total=ready?summary.total:null;
  const points=shares.map((share,i)=>({name:`T${i+1}`,x:offset+(width-2*offset)*i/(count-1),share,kg:total===null?null:total*share}));
- return {count,width,offset,total,ready,issues,points,peak:total===null?null:total*Math.max(...shares),spacing:geometryValid?(width-2*offset)/(count-1):null};
+ return {count:detected??count,width,offset,total,ready,issues,points,peak:total===null?null:total*Math.max(...shares),spacing:shares.length?(width-2*offset)/(count-1):null};
 }
 export const supportModelNote='Ištisinės sijos modelis (trijų momentų lygtis): tiesi vienodo standumo santvara, tolygi apkrova per visą ilgį ir abi iškyšas, vienodo aukščio taškai vienodais tarpais, vienodas kraštinių taškų atstumas nuo galų.';
 export const supportScopeNote='Apskaičiuotos statinės apkrovos pagal nurodytą komplektaciją. Variklių, grandinių, kabelių ir kitos neįrašytos įrangos svoris bei dinaminės apkrovos neįtraukti. Tai nėra leistinos apkrovos patikra.';

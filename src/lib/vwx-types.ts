@@ -28,6 +28,7 @@ export interface VwxObject {
  sourceClassId?: string;
  rigPositionId?: string;
  rigPositionName?: string;
+ trussModel?: string;
  kind: 'hoist' | 'truss' | 'context';
  name: string;
  position: VwxVec3;
@@ -51,6 +52,7 @@ export interface VwxScene {
  layers: VwxCategory[];
  classes?: VwxCategory[];
  panels: VwxPanel[];
+ ledAccessories?: {layerId:string;wallId:string;name:string;support?:'top'|'ground'}[];
  objects: VwxObject[];
 }
 
@@ -96,7 +98,11 @@ export function validVwxScene(value: unknown): value is VwxScene {
    return group.edges.every(edge=>Array.isArray(edge)&&edge.length===2&&edge.every(i=>Number.isInteger(i)&&i>=0&&i<count));
   }))return false;
  }
+ if(value.ledAccessories!==undefined&&(!Array.isArray(value.ledAccessories)||!value.ledAccessories.every(a=>
+  isRecord(a)&&named(a.layerId)&&layers.has(a.layerId)&&named(a.wallId)&&named(a.name)&&
+  (a.support===undefined||a.support==='top'||a.support==='ground'))))return false;
  return value.panels.every(p => placed(p) && named(p.wallId) && named(p.model) && (p.provenance === undefined || p.provenance==='screen-grid' || p.provenance==='riser-face' || p.provenance==='screen-face') && corners(p.front, 4) && corners(p.back, 4))
+  && value.objects.every(o=>isRecord(o)&&(o.trussModel===undefined||named(o.trussModel)))
   && value.objects.every(o => placed(o) && (o.rigPositionId===undefined || named(o.rigPositionId)) && (o.rigPositionName===undefined || named(o.rigPositionName)) && ['hoist', 'truss', 'context'].includes(String(o.kind)) && named(o.name)
    && point(o.position) && (o.corners === undefined || corners(o.corners, 8))
    && (o.vertices === undefined || (Array.isArray(o.vertices) && o.vertices.length >= 2 && o.vertices.length <= 64 && o.vertices.every(point))));

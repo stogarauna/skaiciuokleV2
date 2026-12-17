@@ -2,6 +2,7 @@
  import type {Screen} from './project';
  import {withDrawingSupportCount} from './vwx-rig-assignments';
 
+ export let modelHash:string;
  export let screens:Screen[]=[];
  export let counts:Map<string,number>=new Map();
  export let onmounting:(items:Screen[])=>void;
@@ -9,7 +10,7 @@
  let skipped:string[]=[],error='';
  $: assigned=screens.filter(screen=>counts.has(screen.id));
  $: selected=assigned.filter(screen=>!skipped.includes(screen.id));
- $: ready=selected.length>0 && selected.every(screen=>{const n=counts.get(screen.id)!;return n>=2&&n<=8;});
+ $: ready=selected.length>0 && selected.every(screen=>counts.get(screen.id)!>0);
 
  function toggle(id:string) {
   skipped=skipped.includes(id)?skipped.filter(s=>s!==id):[...skipped,id];
@@ -18,7 +19,7 @@
  function transfer() {
   if(!ready)return;
   try {
-   const updates=selected.map(screen=>withDrawingSupportCount(screen,counts.get(screen.id)!));
+   const updates=selected.map(screen=>withDrawingSupportCount(screen,counts.get(screen.id)!,modelHash));
    onmounting(updates);
    error='';
   }catch(e){error=e instanceof Error?e.message:'Nepavyko perkelti taškų skaičiaus.';}
@@ -32,10 +33,10 @@
    {@const count=counts.get(screen.id)??0}
    <label><input type="checkbox" checked={!skipped.includes(screen.id)} on:change={()=>toggle(screen.id)}/>
     <strong>{screen.name}</strong><span>{count} tšk.</span>
-    {#if count<2||count>8}<small>Kabinimui reikia 2–8 tšk.</small>{/if}
+    {#if count<2||count>8}<small>Vienodų tarpų modelis taikomas 2–8 taškams.</small>{/if}
    </label>
   {/each}</div>
-  <p class="model">Į „Kabinimą“ perkeliamas kiekvieno pasirinkto ekrano taškų skaičius. Apkrovų modelyje atstumai tarp taškų vienodi.</p>
+  <p class="model">Pažymėti ekranai „Kabinime“ naudos šio brėžinio duomenis. Apkrovų modelyje atstumai tarp taškų vienodi.</p>
   <button type="button" disabled={!ready} on:click={transfer}>Patvirtinti ir perkelti į kabinimą</button>
   {#if error}<p role="alert">{error}</p>{/if}
  </details>

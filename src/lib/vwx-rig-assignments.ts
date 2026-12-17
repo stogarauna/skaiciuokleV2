@@ -1,3 +1,4 @@
+import {withMountSource} from './drawing-mount.ts';
 import {defaultMounting} from './mounting.ts';
 import type {Screen} from './project.ts';
 import type {RigXY} from './vwx-rig-plan.ts';
@@ -41,8 +42,12 @@ export function rigCountsByScreen(settings:VwxViewSettings,nativeHoists:readonly
  return counts;
 }
 
-// Raster and VWX both transfer only a confirmed count to the existing mounting model.
-export function withDrawingSupportCount(screen:Screen,count:number):Screen {
+// A live link reads its points from the file and keeps any manual values intact.
+export function withDrawingSupportCount(screen:Screen,count:number,hash?:string):Screen {
+ if(hash){
+  if(!Number.isInteger(count)||count<1)throw Error(screen.name+' – plane nepriskirta kabinimo taškų.');
+  return withMountSource(screen,'drawing',hash);
+ }
  if(!Number.isInteger(count)||count<2||count>8)throw Error(screen.name+' – kabinimui reikia 2–8 patvirtintų taškų.');
  return {...screen,mounting:{...(screen.mounting??defaultMounting()),mode:'hanging',supportCount:count}};
 }

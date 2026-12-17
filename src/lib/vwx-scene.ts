@@ -7,13 +7,14 @@ import type { SolidFaceKind, VwxObject, VwxPanel, VwxScene, VwxVec3 } from './vw
 type Matrix = number[];
 type Bounds = [number, number, number, number, number, number];
 type Layer = VwxScene['layers'][number];
-type Equipment = { kind: string; name: string; tag: string };
+type Equipment = { kind: string; name: string; tag: string; product:string };
+type Accessory = {name:string;support?:'top'|'ground'};
 type TileGeometry = { id: string; bounds: Bounds; matrix: Matrix; classId?: string };
 type ScreenBuild = { count?: number; tileGroups: Map<number,TileGeometry[]> };
-type NativeNode = { id: string; parent: number; matrix: Matrix; bounds?: Bounds; equipment?: Equipment; rigRecord?: 'Hoist'|'Truss'; hoistName?:string; panelRecord?: string; classId?: string; screen?: ScreenBuild; rigPositionName?:string; trussRecordName?:string; trussItemName?:string };
+type NativeNode = { id: string; parent: number; matrix: Matrix; bounds?: Bounds; equipment?: Equipment; accessory?:Accessory; rigRecord?: 'Hoist'|'Truss'; hoistName?:string; panelRecord?: string; classId?: string; screen?: ScreenBuild; rigPositionName?:string; trussRecordName?:string; trussItemName?:string };
 type PositionBranch = {owner:NativeNode; group:number};
 type Pending = { parent: number; node?: NativeNode; layer?: boolean; group?: boolean; roofGroupClass?: string; screenOwner?: NativeNode; positionBranch?:PositionBranch };
-export type VwxReadOptions = {readSolidFaces?:boolean;readPanelRecords?: boolean; readRigRecords?:boolean;readRoofRecords?:boolean; readPositionTrusses?:boolean};
+export type VwxReadOptions = {readMountingRecords?:boolean;readSolidFaces?:boolean;readPanelRecords?: boolean; readRigRecords?:boolean;readRoofRecords?:boolean; readPositionTrusses?:boolean};
 
 const little = true;
 const utf16 = new TextDecoder('utf-16le');
@@ -86,8 +87,22 @@ function equipment(d: DataView): Equipment | undefined {
   return off<64 ? '' : stringAt(d,base+off,len);
  };
  const kind=field(6);
- if (!['LED Wall','LED Panel','LED Screen','Hoist','Truss','Straight Truss'].includes(kind)) return;
- return {kind:kind==='Straight Truss'?'Truss':kind, name:field(0)||field(1)||kind, tag:field(4)};
+ if (!['LED Wall','LED Panel','LED Screen','LED Accessory','Hoist','Truss','Straight Truss'].includes(kind)) return;
+ return {kind:kind==='Straight Truss'?'Truss':kind, name:field(0)||field(1)||kind, tag:field(4),product:field(1)||field(0)};
+}
+
+// Spotlight's choice field includes all menu alternatives after the selected
+// value. A search through the entire record would find both top and ground.
+function wallAccessory(d:DataView):Accessory|undefined{
+ if(d.byteLength<86)return;
+ const count=d.getUint16(84,little),base=86+count;
+ if(count<4||base+32>d.byteLength)return;
+ function field(i:number){
+  const len=d.getUint32(base+8*i,little),off=d.getUint32(base+8*i+4,little);
+  return off<32?'':stringAt(d,base+off,len).split('\0')[0].trim();
+ }
+ const name=field(1)||field(2),choice=field(3).toLowerCase();
+ if(name)return {name,support:choice==='top support'?'top':choice==='ground support'?'ground':undefined};
 }
 
 // BrxHoist has a two-byte prefix before its first string-field entry.
@@ -227,6 +242,7 @@ function positionedTrusses(layer:LayerData) {
     const box=n.bounds && corners(n.bounds,n.matrix,owner.matrix);
     if(!position.every(sane) || box?.some(p=>!p.every(sane)))continue;
     objects.push({id:n.id,layerId:layer.info.id,kind:'truss',name:model(n),position,
+     ...(n.equipment?.product?{trussModel:n.equipment.product}:{}),
      classId:owner.classId??n.classId,sourceClassId:owner.classId && owner.classId!==n.classId?n.classId:undefined,
      rigPositionId:owner.id,...(owner.rigPositionName?{rigPositionName:owner.rigPositionName}:{}),
      ...(box?{corners:box}:{})});
@@ -247,6 +263,7 @@ function finishLayer(layer: LayerData, scene: VwxScene) {
   const e=n.equipment, owner=layer.nodes.get(n.parent);
   const rigKind=n.rigRecord??e?.kind;
   const placedInWall=owner?.equipment?.kind==='LED Wall' && direct(owner);
+  if(placedInWall&&n.accessory)(scene.ledAccessories??=[]).push({layerId,wallId:owner.id,...n.accessory});
   const panelName=e?.kind==='LED Panel'?e.name:(!e && placedInWall?n.panelRecord:undefined);
   if(panelName && n.bounds && (direct(n) || placedInWall)) {
    // Freeform walls also carry an internal edit-group copy. Only take the
@@ -263,6 +280,7 @@ function finishLayer(layer: LayerData, scene: VwxScene) {
   } else if(direct(n) && (rigKind==='Hoist'||rigKind==='Truss')) {
    const pos=apply(n.matrix,[0,0,0]).map(round) as VwxVec3;
    scene.objects.push({id:n.id,layerId,classId:n.classId,kind:rigKind==='Hoist'?'hoist':'truss',name:e?.tag||n.hoistName||e?.name||(rigKind==='Hoist'?'Kabinimo taškas':'Santvara'),position:pos,
+    ...(rigKind==='Truss'&&e?.product?{trussModel:e.product}:{}),
     ...(n.bounds?{corners:corners(n.bounds,n.matrix)}:{})});
   } else if(direct(n) && !e && n.bounds) {
    addContext(layer,()=>contextObject(layer,n.id,'Objekto gabaritai',corners(n.bounds!,n.matrix),false,n.classId));
@@ -408,7 +426,16 @@ function sceneBuilder(fileName: string,options:VwxReadOptions) {
     if(readPositions && recordName==='Truss Record')n.trussRecordName=firstRecordString(d);
    }
    const e=equipment(d);
-   if(e && (!n.equipment || (!n.equipment.tag && e.tag)))n.equipment=e;
+   if(options.readMountingRecords!==false){
+    if(recordName==='Video LED Wall Accessory'){
+     const a=wallAccessory(d);
+     if(a)n.accessory={...a,name:n.accessory?.name||a.name};
+    }
+    if(e?.kind==='LED Accessory'&&e.product)n.accessory={...n.accessory,name:e.product};
+   }
+   if(e && e.kind!=='LED Accessory' && (!n.equipment || (!n.equipment.tag && e.tag))){
+    n.equipment=options.readMountingRecords===false?{...e,product:''}:e;
+   }
    if(options.readPanelRecords!==false && recordName==='Video LED Wall Panel'){
     n.panelRecord=panelRecordName(d)??n.panelRecord;
    }

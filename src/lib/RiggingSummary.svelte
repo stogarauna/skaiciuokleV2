@@ -6,15 +6,17 @@
  export let project:Project;
  let open=false;
  const readDrawing=mountingDrawingReader(readVwxScene);
- $: hanging=project.screens.some(s=>s.mounting?.mode!=='standing');
+ $: hanging=project.screens.some(s=>s.mounting?.source==='drawing'||s.mounting?.mode!=='standing');
  $: rows=open&&hanging?projectTrusses(project,readDrawing).then(trusses=>riggingRows(project,trusses)):undefined;
 </script>
 {#if hanging}
  <details bind:open>
   <summary>Kabinimo įranga pagal ekraną</summary>
   {#if rows}{#await rows}<p>Skaitoma komplektacija…</p>{:then entries}
+   {#if entries.length}
    <div class="table-wrap"><table><thead><tr>{#each riggingColumns as label}<th scope="col">{label}</th>{/each}</tr></thead>
     <tbody>{#each entries as row}<tr><th scope="row">{row[0]}</th>{#each row.slice(1) as value}<td>{value}</td>{/each}</tr>{/each}</tbody></table></div>
+   {:else}<p>Projekte nėra kabinamų ekranų.</p>{/if}
   {:catch}<p>Nepavyko nuskaityti kabinimo įrangos.</p>{/await}{/if}
  </details>
 {/if}

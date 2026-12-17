@@ -40,8 +40,9 @@ export function remapVwxMounting(screen:Screen,replacedModels:ReadonlyMap<string
   return next;
  }
  const vwxTrusses=rekey(mounting.vwxTrusses),vwxSegmentMetres=rekey(mounting.vwxSegmentMetres);
- return vwxTrusses===mounting.vwxTrusses && vwxSegmentMetres===mounting.vwxSegmentMetres
-  ? screen : {...screen,mounting:{...mounting,vwxTrusses,vwxSegmentMetres}};
+ const drawingHash=mounting.drawingHash&&replacedModels.get(mounting.drawingHash);
+ return !drawingHash && vwxTrusses===mounting.vwxTrusses && vwxSegmentMetres===mounting.vwxSegmentMetres
+  ? screen : {...screen,mounting:{...mounting,vwxTrusses,vwxSegmentMetres,...(drawingHash?{drawingHash}:{})}};
 }
 
 export type DrawingPoint={x:number;y:number};

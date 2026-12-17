@@ -1,6 +1,7 @@
 import type {DrawingProject,VwxDrawing} from './drawing-project.ts';
 import {configuredTruss,defaultMounting,type TrussLength} from './mounting.ts';
 import type {Screen} from './project.ts';
+import {inferMount,mountScreen,planMount} from './drawing-mount.ts';
 import {overhead} from './vwx-overhead.ts';
 import type {VwxScene,VwxObject} from './vwx-types.ts';
 
@@ -38,6 +39,24 @@ export function mountingDrawingReader(read:SceneReader){
  };
 }
 
+// Pinned sources must not fall through to a different drawing revision.
+export async function readMountView(screen:Screen,files:DrawingProject|undefined,read:ReturnType<typeof mountingDrawingReader>):
+ Promise<({name:string}&(ModelView&{plan?:undefined}|{plan:TrussLength;scene?:undefined;model?:undefined}))|undefined>{
+ const m=screen.mounting;
+ if(m?.source==='manual'||!files)return;
+ const hash=m?.drawingHash;
+ if(m?.source==='drawing'&&files.plan&&
+  (hash===files.plan||(!hash&&!screen.vwxSource&&!m.drawingWall&&files.rows.some(r=>r.target===screen.id)))){
+  return {plan:planMount(screen,files),name:files.files.find(f=>f.hash===files.plan)?.name??'Planas'};
+ }
+ const drawings=hash?{...files,vwxModels:files.vwxModels?.filter(file=>file.hash===hash)}:files;
+ const selection=Object.keys(m?.vwxTrusses??{});
+ const assigned=drawings.vwxModels?.filter(model=>Object.values(model.settings?.rigPlanScreenAssignments??{}).includes(screen.id));
+ const target=mountScreen(screen);
+ const view=await read(drawings,target.vwxSource,selection.length?selection:assigned?.map(m=>m.hash)??[]);
+ if(view)return {...view,name:view.model.name};
+}
+
 export const f45SegmentLengths=[0.5,1,2] as const;
 // Some VWX symbols include an extra 8 mm in their geometry. Match a single inventory piece.
 function f45Length(metres:number|undefined){
@@ -49,7 +68,7 @@ function nominalLength(name:string){
  // The nominal size in these straight-part codes is in centimetres. Native
  // VWX symbol bounds can include connectors (24 mm extra on some F45-B symbols).
  const symbol=name.trim().replace(/\s+Straight(?: \[[a-z]{2}\])?$/i,'');
- const globalTruss=/^(?:Global Truss )?(?:FD44|F31|F34|F44|F45)-(0?50|100|200)(?:-B)?$/i.exec(symbol);
+ const globalTruss=/^(?:(?:Global Truss|Prolyte) )?(?:FD44|F31|F34P?|F44P?|F45|H30V|HV30)-?(0?50|100|150|200|250|300|400)(?:-B)?$/i.exec(symbol);
  if(globalTruss)return Number(globalTruss[1])/100;
  if(/^(?:Prolyte )?B100RV-300$/i.test(symbol))return 3;
  const values=[...name.matchAll(/(?:^|[\s_-])(\d+(?:[.,]\d+)?)\s*(mm|cm|m)(?=$|[\s_/-])/gi)];
@@ -66,14 +85,25 @@ function boxLength(object:VwxObject){
 }
 export function trussParts(scene:VwxScene){
  return scene.objects.filter(o=>o.kind==='truss').map(o=>{
-  const nominal=nominalLength(o.name);
+  const nominal=nominalLength(o.trussModel??o.name)??nominalLength(o.name);
   const cornerBlock=/^(?:Global Truss )?F34Box(?: Corner)?$/i.test(o.name.trim());
-  return {o,nominal,m:nominal??(cornerBlock?undefined:boxLength(o))};
+  // An arc code describes a radius, angle and number of elements. Do not
+  // substitute the side of the bounding rectangle for the length of an arc.
+  const arc=/\bR(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)-(\d+)(?:-B)? Curved\b/i.exec(o.trussModel??o.name);
+  const approx=arc&&Number(arc[2])*Number(arc[3])===360?Number(arc[1])*2*Math.PI/Number(arc[3]):boxLength(o);
+  return {o,nominal,m:nominal??(cornerBlock?undefined:approx)};
  });
 }
 export function vwxMounting(screen:Screen,model:VwxDrawing,scene:VwxScene,catalog=trussParts(scene)){
+ screen=mountScreen(screen);
+ const manual=screen.mounting?.vwxTrusses?.[model.hash];
+ const detected=overhead(scene,screen,model.settings,manual);
+ const selected=manual??detected.ids;
+ const ids=new Set(selected);
+ const drawing=screen.mounting?.source==='drawing'?inferMount(screen,scene,catalog.filter(p=>ids.has(p.o.id)).map(p=>p.o),
+  detected.pointIds.length,detected.assigned,!!manual):undefined;
  const overrides=screen.mounting?.vwxSegmentMetres?.[model.hash];
- const isF45=(screen.mounting??defaultMounting()).truss==='trussF45';
+ const isF45=drawing?drawing.trussKey==='trussF45':(screen.mounting??defaultMounting()).truss==='trussF45';
  const parts=catalog.map(p=>{
   const nominal=isF45?f45Length(p.nominal):p.nominal;
   const saved=nominal===undefined?overrides?.[p.o.id]:undefined;
@@ -82,10 +112,6 @@ export function vwxMounting(screen:Screen,model:VwxDrawing,scene:VwxScene,catalo
   const estimated=m!==undefined&&!isF45&&nominal===undefined&&entered===undefined;
   return {o:p.o,nominal,entered,m,estimated};
  });
- const manual=screen.mounting?.vwxTrusses?.[model.hash];
- const detected=overhead(scene,screen,model.settings,manual);
- const selected=manual??detected.ids;
- const ids=new Set(selected);
  const chosen=parts.filter(p=>ids.has(p.o.id));
  const walls=new Set(screen.vwxSource?.wallIds);
  for(const panel of scene.panels)if(panel.layerId===screen.vwxSource?.layerId)walls.delete(panel.wallId);
@@ -97,17 +123,19 @@ export function vwxMounting(screen:Screen,model:VwxDrawing,scene:VwxScene,catalo
  else truss={source:chosen.some(p=>p.estimated)?'bounds':chosen.some(p=>p.entered!==undefined)?'confirmed':'vwx',metres:chosen.reduce((sum,p)=>sum+p.m!,0)};
  if(chosen.length&&detected.uncovered.length)truss.pointIssue='Patikrinkite taškų padėtį ant pasirinktų segmentų: '+detected.uncovered.join(', ')+'.';
  else if(chosen.length&&detected.pointIds.length<2)truss.pointIssue='VWX plane reikia bent dviejų šiam ekranui priskirtų kabinimo taškų.';
- return {manual,detected,selected,chosen,parts,truss};
+ if(drawing)truss.drawing=drawing;
+ return {manual,detected,selected,chosen,parts,truss,isF45};
 }
 export type VwxMounting=ReturnType<typeof vwxMounting>;
 
 export async function mountingOverviewObjects(screens:Screen[],drawings:DrawingProject|undefined,model:VwxDrawing,readDrawing:ReturnType<typeof mountingDrawingReader>){
  const ids=new Set<string>();
  for(const screen of screens){
-  if(screen.mounting?.mode==='standing')continue;
-  const view=await readDrawing(drawings,screen.vwxSource,Object.keys(screen.mounting?.vwxTrusses??{}));
-  if(!view?.scene||view.model.hash!==model.hash)continue;
+  if(screen.mounting?.source!=='drawing'&&screen.mounting?.mode==='standing')continue;
+  const view=await readMountView(screen,drawings,readDrawing);
+  if(!view?.scene||!view.model||view.model.hash!==model.hash)continue;
   const rig=vwxMounting(screen,view.model,view.scene);
+  if(rig.truss.drawing&&rig.truss.drawing.mode!=='hanging')continue;
   for(const part of rig.chosen)ids.add(part.o.id);
   for(const id of rig.detected.pointIds)ids.add(id);
  }

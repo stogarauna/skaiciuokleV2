@@ -301,7 +301,7 @@
  </div>
  {/if}
  {#if planOpen}
-  <VwxRigAssignments {screens} counts={countsByScreen} {onmounting}/>
+  <VwxRigAssignments {modelHash} {screens} counts={countsByScreen} {onmounting}/>
  {:else}
  <div class="stage" bind:clientWidth={width} bind:clientHeight={height}>
   <canvas bind:this={canvas} tabindex="0" aria-label={mode==='orbit'?'3D modelis. Rodyklėmis pasukite vaizdą.':'Vaizdas iš priekio. Rodyklėmis pastumkite vaizdą.'}

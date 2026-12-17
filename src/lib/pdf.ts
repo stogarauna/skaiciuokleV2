@@ -1,7 +1,7 @@
 import {supportLoads,supportScopeNote} from './support-loads.ts';
 import {reportSections,type ReportSelection,type ReportSection} from './report-sections.ts';
 import {riggingColumns,riggingRows,trussStockRows,type ReportTruss} from './rigging-summary.ts';
-import {configuredTruss,mountingSummary,trussSourceLabels} from './mounting.ts';
+import {configuredTruss,mountingInfo,mountingSummary,trussSourceLabels} from './mounting.ts';
 import { jsPDF } from 'jspdf';
 import autoTable,{type RowInput} from 'jspdf-autotable';
 import { stats, type Project } from './project.ts';
@@ -167,12 +167,13 @@ export function createProjectPDF(project:Project,fontBase64:string,date=new Date
   summaryY=drawOverviewSection(doc,screens,outputPlans,summaryY);
   if(firstPage && doc.getNumberOfPages()>1)return finishReport(doc,true,dateVersion);
  }
- const hangingScreens=screens.filter(screen=>screen.mounting?.mode!=='standing');
- if(sections.has('mounting') && hangingScreens.length){
+ const hangingScreens=screens.filter(screen=>mountingInfo(screen,trusses.get(screen.id)??configuredTruss(screen)).mode==='hanging');
+ const mountingRows=sections.has('mounting')?riggingRows(project,trusses,sections.has('overview')):[];
+ if(mountingRows.length){
   const numbered=sections.has('overview');
   const columns=numbered?['Ekranų Nr. (kiekiai vienam ekranui)',...riggingColumns.slice(2)]:riggingColumns;
   autoTable(doc,{
-   startY:summaryY,head:[columns],body:riggingRows(project,trusses,numbered),
+   startY:summaryY,head:[columns],body:mountingRows,
    margin:{top:12,left:12,right:12,bottom:14},rowPageBreak:'avoid',
    styles:{font:'OpenSans',fontStyle:'normal',fontSize:8,cellPadding:1.5},
    headStyles:{fillColor:[35,65,72]},columnStyles:{[numbered?4:5]:{cellWidth:52}}

@@ -54,7 +54,7 @@ function lanes(plan:Plan, count:number){
   if(!a&&!c)continue;
   const capacity=(x:number)=>a*Math.floor((x+1e-8)/b.l)+c*Math.floor((x+1e-8)/b.w);
   if(capacity(length)<stacks)continue;
-  let lo=0,hi=length;
+  let lo=0,hi:number=length;
   for(let j=0;j<32;j++){
    const mid=(lo+hi)/2;
    if(capacity(mid)>=stacks)hi=mid;else lo=mid;

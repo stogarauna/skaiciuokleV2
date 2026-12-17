@@ -21,7 +21,10 @@ function matchColumn(panel:VwxPanel,segments:{o:VwxObject;b:NonNullable<ReturnTy
  const top=Math.max(...panel.front.map(v=>v[2]));
  const matches:ColumnMatch[]=[];
  for(const {b,o} of segments){
-  if(Math.abs(x*b.dx+y*b.dy)<.98*width*b.len)continue;
+  // The straight edge of a curved segment's box is only a chord. Near
+  // a joint the local LED tangent can differ by half the arc angle.
+  const aligned=/\bCurved\b/i.test(o.trussModel??o.name) ? .955 : .98;
+  if(Math.abs(x*b.dx+y*b.dy)<aligned*width*b.len)continue;
   const rise=b.mid[2]-top;
   const mx=b.mid[0]-a[0],my=b.mid[1]-a[1];
   const lateral=Math.abs(mx*y-my*x)/width,along=(mx*x+my*y)/width;
@@ -67,7 +70,15 @@ export function overhead(scene:VwxScene,screen:Screen,settings?:VwxViewSettings,
   return [{o,b,ends}];
  });
  const included=new Set<string>();
- for(const panel of tops)matchColumn(panel,segments,included);
+ // Two revisions of a ring can occupy the same XY footprint. Prefer the
+ // run on the wall's own design layer, per column (not globally).
+ const local=segments.filter(s=>s.o.layerId===source?.layerId);
+ for(const panel of tops){
+  const found=new Set<string>();
+  matchColumn(panel,local,found);
+  if(!found.size)matchColumn(panel,segments,found);
+  for(const id of found)included.add(id);
+ }
  const pending=segments.filter(s=>included.has(s.o.id));
  const ids=pending.map(s=>s.o.id);
  // Follow only the same placed truss run beyond the screen's footprint.
@@ -113,6 +124,15 @@ export function overhead(scene:VwxScene,screen:Screen,settings?:VwxViewSettings,
   }
  }
  hoists.forEach((o,i)=>inspect(o.id,'T'+(i+1),...o.position));
+ // Explicit assignments always win. Do not mix the hoists of duplicated
+ // systems where an entire run and its supports belong to the wall layer.
+ if(!assigned&&selectedSegments.length&&selectedSegments.every(s=>s.o.layerId===source?.layerId)){
+  const sameLayer=hoists.filter(h=>nearby.has(h.id)&&h.layerId===source?.layerId);
+  if(sameLayer.length>=2&&sameLayer.length<nearby.size){
+   for(const h of hoists)if(h.layerId!==source?.layerId&&sameLayer.some(p=>
+    Math.hypot(p.position[0]-h.position[0],p.position[1]-h.position[1])<30))nearby.delete(h.id);
+  }
+ }
  manual.forEach((p,i)=>inspect(p.id,'R'+(i+1),p.x,p.y));
  const points=[...scene.objects.filter(o=>o.kind==='hoist').map(o=>({id:o.id,x:o.position[0],y:o.position[1]})),...(settings?.rigPlanManualPoints??[])]
   .filter(p=>(owners[p.id]===screen.id||nearby.has(p.id))&&!excluded.has(p.id)).sort((a,b)=>along(a.x-b.x,a.y-b.y));

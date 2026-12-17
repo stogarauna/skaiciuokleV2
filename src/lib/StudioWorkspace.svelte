@@ -31,6 +31,7 @@
  import {drawingLayoutReference,drawingSources,remapVwxMounting,type DrawingProject} from '$lib/drawing-project';
  import {decodeDrawingImage,readDrawingImage,readVwxScene,openProjectFile,projectPackage,retireDrawingImages,startDrawingCacheSession} from '$lib/drawing-files';
  import {mountingDrawingReader} from '$lib/vwx-mounting';
+ import {restoreMountSources,withMountSource} from '$lib/drawing-mount';
  import {frontDrawingHeight,layoutFromDrawing} from '$lib/drawing-layout';
  import Geometry from '$lib/Geometry.svelte';
  import ZoomControls from '$lib/ZoomControls.svelte';
@@ -141,7 +142,7 @@
   if(!betaTitle&&location.hash==='#transport')mode='transport';
   try{
    const saved=localStorage.getItem('led-studija-project-v1');
-   if(saved){project=shareSavedSplits(parseProject(JSON.parse(saved),depthCatalog));selected=project.screens[0]?.id??'';}
+   if(saved){project=restoreMountSources(shareSavedSplits(parseProject(JSON.parse(saved),depthCatalog)));selected=project.screens[0]?.id??'';}
   }catch{failedRestore=project;saveState='Nepavyko atkurti projekto';message='Nepavyko atkurti išsaugoto projekto. Galite atidaryti projekto JSON.';}
   ready=true;
   if(!failedRestore)return startDrawingCacheSession(()=>drawingSources(project.drawings));
@@ -167,7 +168,7 @@
  function saveDrawings(drawings:DrawingProject,replacedModels?:ReadonlyMap<string,string>){
   checkpoint();
   const screens=replacedModels?.size?project.screens.map(s=>remapVwxMounting(s,replacedModels)):project.screens;
-  project={...project,drawings,screens};
+  project=restoreMountSources({...project,drawings,screens});
  }
  type LayoutReference=NonNullable<ReturnType<typeof drawingLayoutReference>>;
  function arrangedScreens(screens:Screen[],ref:LayoutReference,image:HTMLImageElement,drawings:DrawingProject){
@@ -214,7 +215,7 @@
   }
   if(screens.some(s=>Math.abs(s.x)>1000||Math.abs(s.y)>1000))throw Error('Viršytos projekto ribos.');
   checkpoint();
-  project={...project,drawings,screens};
+  project=restoreMountSources({...project,drawings,screens});
   selected=items[0].id;
   if(action==='mounting'){mode='mounting';message='Kabinimo taškai perkelti.';}
   else message='Projekte sukurta ekranų: '+additions.length+'.';
@@ -318,7 +319,7 @@
    pending={id,c,r};
   }catch(error){message=error instanceof Error?error.message:'Nepavyko pakeisti panelių pločio.';pending=null;}
  }
- function add(panel:Panel){if(project.screens.length>=50){message='Projekte leidžiama iki 50 ekranų.';return;}checkpoint();const s=makeScreen(panel,project.screens.length);if(project.screens.length)s.x=Math.max(0,...project.screens.map(p=>p.x+p.cols*p.panel.widthM))+1;project={...project,screens:[...project.screens,s]};selected=s.id;showCatalog=false;}
+ function add(panel:Panel){if(project.screens.length>=50){message='Projekte leidžiama iki 50 ekranų.';return;}checkpoint();const s=withMountSource(makeScreen(panel,project.screens.length),'manual');if(project.screens.length)s.x=Math.max(0,...project.screens.map(p=>p.x+p.cols*p.panel.widthM))+1;project={...project,screens:[...project.screens,s]};selected=s.id;showCatalog=false;}
  function remove(){if(project.screens.length===1)return;checkpoint();project={...project,screens:project.screens.filter(s=>s.id!==selected)};selected=project.screens[0]?.id??'';}
  function clearProjectContent(includeScreens:boolean){
   if(!ready||drawingBusy||fileBusy||opening)return;
@@ -400,7 +401,7 @@
   input.value='';
   const request=++openRequest;opening=true;
   try{
-   const next=shareSavedSplits(await openProjectFile(file,depthCatalog));
+   const next=restoreMountSources(shareSavedSplits(await openProjectFile(file,depthCatalog)));
    if(request!==openRequest)return;
    checkpoint();sectionViews={};replaceProject(next,next.screens[0]?.id??'');message='Projektas sėkmingai atidarytas.';
   }catch(e){if(request===openRequest)message=e instanceof Error?e.message:'Nepavyko atidaryti projekto.';}
@@ -648,7 +649,8 @@
    {:else if mode==='geometry'}
     {#key screen.id}<Geometry {screen} screens={project.screens} projectName={project.name} revision={project.revision} overview={sectionOverview('geometry',sectionViews,baseView)} ontoggle={()=>toggleSection('geometry')} {catalog} onchange={angle=>update({curvature:{angleDeg:angle}})} />{/key}
    {:else if mode==='mounting'}
-    <Mounting {screen} overview={sectionOverview('mounting',sectionViews,baseView)} ontoggle={()=>toggleSection('mounting')} screens={project.screens} drawings={project.drawings} weights={equipmentWeights} onchange={mounting=>update({mounting})} />
+    <Mounting {screen} overview={sectionOverview('mounting',sectionViews,baseView)} ontoggle={()=>toggleSection('mounting')} screens={project.screens} drawings={project.drawings} weights={equipmentWeights} onchange={mounting=>update({mounting})}
+     onselect={id=>selected=id} ondrawings={()=>mode='importPlan'} />
    {:else}
    <div class="canvas-frame">
     <div class="canvas-toolbar"><div class="tool-group"><button title="Pasirinkti ir perkelti ekraną" aria-label="Pasirinkti" class:tool-active={tool==='select'} on:click={()=>tool='select'}>↖</button><button title="Įjungti arba išjungti paneles" aria-label="Redaguoti paneles" class:tool-active={tool==='edit'} on:click={()=>tool='edit'}>▧</button>
