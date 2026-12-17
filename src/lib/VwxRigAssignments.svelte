@@ -40,7 +40,6 @@
    {@const count=counts.get(screen.id)??0}
    <label><input type="checkbox" checked={!skipped.includes(screen.id)} on:change={()=>toggle(screen.id)}/>
     <strong>{screen.name}</strong><span>{count} tšk.</span>
-    {#if count<2||count>8}<small>Vienodų tarpų modelis taikomas 2–8 taškams.</small>{/if}
    </label>
   {/each}</div>
   <p class="model">Patvirtinus pažymėtiems ekranams bus skaičiuojami tik plane priskirti taškai. Anksčiau įvestas kiekis bus pakeistas.</p>
@@ -54,7 +53,7 @@
  summary{cursor:pointer;font-weight:600}
  .counts{display:flex;flex-wrap:wrap;gap:.4rem .9rem;margin:.55rem 0}
  label{display:inline-flex;align-items:center;gap:.35rem;font-size:.85rem}input{width:auto;margin:0;accent-color:#64dbca}
- label span{color:#bcd0da}label small,p[role=alert]{color:#ffd287}.model{font-size:.8rem;color:#bcd0da;margin:.3rem 0 .55rem}
+ label span{color:#bcd0da}p[role=alert]{color:#ffd287}.model{font-size:.8rem;color:#bcd0da;margin:.3rem 0 .55rem}
  button{padding:.45rem .7rem;border:1px solid #47897f;border-radius:6px;background:#24303c;color:#e4edf2;font:inherit;font-size:.82rem;cursor:pointer}
  button:disabled{opacity:.55;cursor:default}
 </style>

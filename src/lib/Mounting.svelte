@@ -4,10 +4,8 @@
  import MountSource from './MountSource.svelte';
  import {mountScreen} from './drawing-mount';
  import {onDestroy,tick} from 'svelte';
- import {supportLoads} from './support-loads';
  import ScreenElevation from './ScreenElevation.svelte';
  import ModelViewBar from './ModelViewBar.svelte';
- import SupportLoads from './SupportLoads.svelte';
  import type {Screen} from './project';
  import {configuredTruss,defaultMounting,catalogWeights,hangingPlan,mountingInfo,mountingSummary,trussSourceLabels,type Mounting,type EquipmentWeights} from './mounting';
  import {mountingPanelOwners,type mountingDrawingReader,readMountView,mountingOverviewObjects,trussParts,vwxMounting} from './vwx-mounting';
@@ -105,7 +103,6 @@
  $: plan=hangingPlan(screen);
  $: summary=mountingSummary(screen,weights,truss);
  $: estimatedScreen=info.mode==='hanging'&&(truss.source==='bounds'||truss.source==='width');
- $: load=supportLoads(screen,weights,truss);
  const weightGroups=[['panels','LED panelės'],['trusses','Santvaros'],['frames','Pakabinimo rėmai'],['slings','Stropai'],['shackles','Šekeliai']] as const;
  let showProjectWeight=false;
  const f=(n:number)=>new Intl.NumberFormat('lt-LT',{maximumFractionDigits:3}).format(n);
@@ -159,8 +156,8 @@
    {#key screen.id}
     <MotorSettings settings={rigSettings} detected={truss.shared?null:drawingMotorCount(truss)} onchange={editRig}/>
    {/key}
-   {#if !truss.shared&&(info.points<2||info.points>8)}
-    <p class="warning">{info.points?'Kiekis įtrauktas į suvestinę.':'Įveskite taškų kiekį arba pažymėkite taškus plane.'} Vienodų tarpų apkrovų modelis taikomas tik 2–8 taškams.</p>
+   {#if !truss.shared&&!info.points}
+    <p class="warning">Įveskite taškų kiekį arba pažymėkite taškus plane.</p>
    {/if}
    {#if m.shackleCount!==undefined&&m.shackleCount!==plan.shackleCount}
     <p class="warning">Anksčiau įvestas šekelių kiekis ({m.shackleCount} vnt.) nebetaikomas. Kiekį lemia ekrano stropai.</p>
@@ -188,11 +185,6 @@
   <dl class="spec-list">{#each summary.lines as line}<div><dt>{line.name} · {f(line.quantity)} {line.unit}</dt><dd>{line.kg===null?'Svoris nenurodytas':f(line.quantity*line.kg)+' kg'}</dd></div>{/each}</dl>
   <p class="help">{info.mode==='hanging'?'Varikliai, grandinės ir kabeliai skaičiuojami atskirai.':info.mode==='standing'?'Statymo atramos ir pagrindo rėmai skaičiuojami atskirai.':'Kol montavimo būdas neaiškus, rodomas tik panelių svoris.'}</p>
  </details>
- {#if info.mode==='hanging'&&!truss.shared}
-  <details><summary>Taškų apkrovos · vienodų tarpų modelis <small>{load.peak===null?'Apkrovos neskaičiuojamos':'Didžiausia '+f(load.peak)+' kg'}</small></summary>
-   <SupportLoads {load} onoffset={supportOffset=>onchange(screen.id,{...m,supportOffset})}/>
-  </details>
- {/if}
  {/key}
  {#if !failed}
   {#if result.unknown}<p class="warning">Į kabinamą svorį neįtraukti ekranai, kurių montavimo būdą reikia patikslinti ({result.unknown}).</p>{/if}

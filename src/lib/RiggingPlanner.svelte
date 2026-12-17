@@ -168,19 +168,14 @@
    {:else if resolving&&!trusses.size&&entries.length}<p role="status">Skaičiuojama komplektacija…</p>
    {:else}
     <div class="scroll"><table aria-label="Projekto komplektacija">
-     <thead><tr><th>Įranga</th>
-      <th class="purpose">Riggingui</th><th class="purpose">Ekranams</th><th>Iš viso</th>
-     </tr></thead>
+     <thead><tr><th scope="col">Įranga</th><th scope="col">Riggingui</th><th scope="col">Ekranams</th></tr></thead>
      <tbody>
      {#each inventory.rows as item}
-      <tr><th scope="row">{item.name}<small>, {item.unit}</small>
-        <small class="mobile">{[item.rigging&&f(item.rigging)+' riggingui',item.screens&&f(item.screens)+' ekranams'].filter(Boolean).join(' · ')}</small>
-       </th>
-       <td class="purpose">{item.rigging?f(item.rigging):'—'}</td><td class="purpose">{item.screens?f(item.screens):'—'}</td>
-       <td>{f(item.total)}</td>
+      <tr><th scope="row">{item.name}<small>, {item.unit}</small></th>
+       <td>{item.rigging?f(item.rigging):'—'}</td><td>{item.screens?f(item.screens):'—'}</td>
       </tr>
      {:else}
-      <tr><td colspan="4">Įrangos dar nėra.</td></tr>
+      <tr><td colspan="3">Įrangos dar nėra.</td></tr>
      {/each}
      </tbody>
     </table></div>
@@ -210,11 +205,11 @@
  table{width:100%;border-collapse:collapse;font-size:.83rem;font-variant-numeric:tabular-nums}
  td,th{padding:10px 8px;border-bottom:1px solid #334251;text-align:right;font-weight:450}
  thead{background:#202f3b;color:#b8cbd9}th:first-child{text-align:left}
- tr>:last-child{color:#91ecdb;background:#1a3b3e;font-weight:650}
- .mobile{display:none}
+ thead th:not(:first-child){width:21%}
+ tbody td{font-weight:600}
  @container (max-width:590px){
   .block{padding-inline:10px}td,th{padding:8px 4px}
-  .mobile{display:block;font-size:.73rem;margin-top:3px}.purpose{display:none}
-  tbody th{overflow-wrap:anywhere}table{font-size:.79rem}
+  thead th:not(:first-child){width:25%}
+  tbody th{overflow-wrap:anywhere}table,small{font-size:.77rem}
  }
 </style>

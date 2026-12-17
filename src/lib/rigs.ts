@@ -13,7 +13,6 @@ export type RigOrigin=RigValues & {
 };
 export type Rig=RigValues & RigSettings & {
  id:string;
- installMotors:boolean;
  origin?:RigOrigin;
 };
 export const rigLimit=200;
@@ -23,7 +22,7 @@ export function defaultRigSettings():RigSettings{
 export function newRig(rigs:Rig[],origin?:RigOrigin):Rig{
  const name=uniqueRigName(rigs,origin?.name);
  return {...defaultRigSettings(),id:crypto.randomUUID(),name,model:origin?.model??'Global Truss F45',
-  length:origin?.length??null,motors:origin?.motors??null,origin,installMotors:true};
+  length:origin?.length??null,motors:origin?.motors??null,origin};
 }
 export function uniqueRigName(rigs:Rig[],base?:string){
  const names=new Set(rigs.map(r=>r.name));
@@ -46,8 +45,7 @@ export function validRigs(rigs:Rig[]){
  if(!Array.isArray(rigs)||rigs.length>rigLimit)return false;
  const seen=new Set<string>(),segments=new Set<string>();
  for(const r of rigs){
-  if(!validValues(r)||!r.name.trim()||!isLabel(r.id,150)||!r.id||seen.has(r.id)||!validRigSettings(r)
-   ||typeof r.installMotors!=='boolean')return false;
+  if(!validValues(r)||!r.name.trim()||!isLabel(r.id,150)||!r.id||seen.has(r.id)||!validRigSettings(r))return false;
   seen.add(r.id);
   if(r.origin===undefined)continue;
   const o=r.origin;

@@ -1,4 +1,3 @@
-import {supportLoads,supportScopeNote} from './support-loads.ts';
 import {reportSections,type ReportSelection,type ReportSection} from './report-sections.ts';
 import {riggingColumns,riggingRows,type ReportTruss} from './rigging-summary.ts';
 import {rigInventory} from './rigging-inventory.ts';
@@ -149,16 +148,14 @@ function finishReport(doc:jsPDF,firstPage:boolean,dateVersion:string) {
  return doc;
 }
 
-function drawRigAssignments(doc:jsPDF,project:Project,trusses:ReadonlyMap<string,ReportTruss>,startY:number,numbered:boolean,showLoads:boolean){
+function drawRigAssignments(doc:jsPDF,project:Project,trusses:ReadonlyMap<string,ReportTruss>,startY:number,numbered:boolean){
  const rigs=project.rigs??[];
- let linked=false;
  const body:RowInput[]=rigs.map(rig=>{
   const screens=project.screens.flatMap((s,i)=>{
    const t=trusses.get(s.id);
    if((t?.shared?.id??s.mounting?.rigId)!==rig.id||mountingInfo(s,t??configuredTruss(s)).mode!=='hanging')return [];
    return [numbered?String(i+1):s.name];
   });
-  if(screens.length)linked=true;
   const kit=[rig.slingsPerMotor&&`${rig.slingsPerMotor} × ${f(rig.slingLength,3)} m`,
    rig.shacklesPerMotor&&`${rig.shacklesPerMotor} šek.`].filter(Boolean).join(' + ');
   return [rig.name,rig.model||'Tikslinti',rig.length===null?'Tikslinti':f(rig.length,3)+' m',
@@ -166,7 +163,6 @@ function drawRigAssignments(doc:jsPDF,project:Project,trusses:ReadonlyMap<string
    screens.join(', ')||'—'];
  });
  const columns=['Santvara','Tipas','Ilgis','Motorai','Vienam motorui',numbered?'Ekranų Nr.':'Ekranai'];
- if(linked&&showLoads)body.push([{content:'Projekto santvarų taškų apkrovos neskaičiuojamos. Reikia įvertinti visų priskirtų ekranų vietas.',colSpan:columns.length}]);
  autoTable(doc,{
   startY:tableStart(doc,startY),margin:{top:12,left:12,right:12,bottom:14},rowPageBreak:'avoid',
   head:[columns],body,
@@ -233,11 +229,10 @@ export function createProjectPDF(project:Project,fontBase64:string,date=new Date
   summaryY=drawEquipment(doc,project,trusses,outputPlans,distribution,summaryY,sections);
   if(firstPage && doc.getNumberOfPages()>1)return finishReport(doc,true,dateVersion);
   if(project.rigs?.length){
-   summaryY=drawRigAssignments(doc,project,trusses,summaryY,sections.has('overview'),sections.has('mounting'));
+   summaryY=drawRigAssignments(doc,project,trusses,summaryY,sections.has('overview'));
    if(firstPage && doc.getNumberOfPages()>1)return finishReport(doc,true,dateVersion);
   }
  }
- const hangingScreens=screens.filter(screen=>mountingInfo(screen,trusses.get(screen.id)??configuredTruss(screen)).mode==='hanging');
  const mountingRows=sections.has('mounting')?riggingRows(project,trusses,sections.has('overview')):[];
  if(mountingRows.length){
   const numbered=sections.has('overview');
@@ -256,44 +251,32 @@ export function createProjectPDF(project:Project,fontBase64:string,date=new Date
  }else if(custom && sections.has('mounting')&&!project.rigs?.length){
   summaryY=emptySection(doc,'Kabinimo suvestinė · projekte nėra kabinamų ekranų.',summaryY);
  }
- let rigY=summaryY;
- for(const screen of (sections.has('mounting')?hangingScreens:[])){
-  // The single-screen beam model cannot describe loads on a shared run.
-  if(trusses.get(screen.id)?.shared||screen.mounting?.rigId)continue;
-  const truss=trusses.get(screen.id)??configuredTruss(screen,!!project.drawings?.vwxModels?.length);
-  const summary=mountingSummary(screen,project.equipmentWeights,truss);
-  const load=supportLoads(screen,project.equipmentWeights,truss);
-  doc.setFont('OpenSans');doc.setFontSize(7);
-  const notes=doc.splitTextToSize([...load.issues,'Modelis: tiesi vienodo standumo santvara, tolygi apkrova, vienodo aukščio taškai vienodais tarpais.',supportScopeNote].join(' '),273) as string[];
-  const title=doc.splitTextToSize(`${screen.name} · Kabinimo suvestinė · ${load.count?load.count+' tšk.':'Taškus tikslinti'}`,273).slice(0,2) as string[];
-  const topOffset=title.length*5;
-  const noteOffset=load.ready?28:6;
-  const blockHeight=topOffset+noteOffset+notes.length*3.5;
-  if(rigY+blockHeight>194){
-   if(firstPage)return finishReport(doc,true,dateVersion);
-   doc.addPage();rigY=14;
+ // Show the existing weights once per independent screen, without assigning
+ // a shared truss's whole weight to each of its screens.
+ if(sections.has('mounting')&&mountingRows.length){
+  const weights=screens.flatMap(screen=>{
+   const truss=trusses.get(screen.id)??configuredTruss(screen,!!project.drawings?.vwxModels?.length);
+   if(truss.shared||screen.mounting?.rigId||mountingInfo(screen,truss).mode!=='hanging')return [];
+   const summary=mountingSummary(screen,project.equipmentWeights,truss);
+   const beam=summary.lines.find(line=>line.group==='trusses');
+   const approx=truss.source==='bounds'||truss.source==='width'?'≈ ':'';
+   return [[screen.name,trussSourceLabels[truss.source],
+    beam&&beam.kg!==null?approx+f(beam.quantity*beam.kg)+' kg':'—',
+    approx+f(summary.total)+' kg'+(summary.incomplete?' (nepilna suma)':'')]];
+  });
+  if(weights.length){
+   autoTable(doc,{
+    startY:tableStart(doc,summaryY),margin:{top:12,left:12,right:12,bottom:14},rowPageBreak:'avoid',
+    head:[['Kabinimo suvestinė','Santvaros ilgio šaltinis','Santvaros svoris','Svoris su santvara']],body:weights,
+    styles:{font:'OpenSans',fontStyle:'normal',fontSize:8,cellPadding:1.3},
+    headStyles:{fillColor:[35,65,72]},columnStyles:{2:{halign:'right'},3:{halign:'right'}}
+   });
+   summaryY=(doc as unknown as {lastAutoTable:{finalY:number}}).lastAutoTable.finalY+6;
+   if(firstPage&&doc.getNumberOfPages()>1)return finishReport(doc,true,dateVersion);
   }
-  doc.setTextColor(36,67,79);doc.setFontSize(11);doc.text(title,12,rigY);
-  const diagramY=rigY+topOffset;
-  doc.setFontSize(8);
-  const beam=summary.lines.find(line=>line.unit==='m');
-  const beamKg=beam&&beam.kg!==null?' · '+f(beam.quantity*beam.kg)+' kg':'';
-  doc.text(`${beam?.name??'Santvara'}: ${truss.metres===null?'nenustatyta':f(truss.metres,3)+' m'}${beamKg} · ${trussSourceLabels[truss.source]} · Bendras svoris: ${truss.source==='bounds'?'≈ ':''}${f(summary.total)} kg${summary.incomplete?' (nepilna suma)':''}`,12,diagramY);
-  if(load.ready){
-   doc.setDrawColor(80,130,140);doc.setLineWidth(1);doc.line(30,diagramY+17,267,diagramY+17);
-   for(const [index,point] of load.points.entries()){
-    const x=load.width>0?30+237*point.x/load.width:30+237*index/(load.count-1);
-    doc.setLineWidth(.4);doc.line(x,diagramY+14,x,diagramY+17);
-    doc.text(point.name,x,diagramY+8,{align:'center'});
-    doc.text(point.kg===null?'—':f(point.kg)+' kg',x,diagramY+13,{align:'center'});
-    doc.text(f(point.x)+' m',x,diagramY+22,{align:'center'});
-   }
-  }
-  doc.setFontSize(7);doc.setTextColor(80,95,105);doc.text(notes,12,diagramY+noteOffset);
-  rigY+=blockHeight+7;
  }
  if(sections.has('powerDistribution') && distribution && (distribution.feeds.length||distribution.incomplete)){
-  let headingY=rigY;
+  let headingY=summaryY;
   const hasEarlierContent=sections.has('overview')||sections.has('mounting')||sections.has('equipment');
   if(hasEarlierContent && headingY+28+13*distribution.feeds.length>194){
    if(firstPage)return finishReport(doc,true,dateVersion);
@@ -321,7 +304,7 @@ export function createProjectPDF(project:Project,fontBase64:string,date=new Date
    headStyles:{fillColor:[35,65,72]},rowPageBreak:'avoid'
   });
  }else if(custom && sections.has('powerDistribution')){
-  emptySection(doc,'Maitinimo paskirstymas · projekte nėra maitinimo grandinių.',rigY);
+  emptySection(doc,'Maitinimo paskirstymas · projekte nėra maitinimo grandinių.',summaryY);
  }
  if(!firstPage){
   if(sections.has('signalDrawing'))appendSignalSheet(doc,screens,outputPlans);

@@ -6,7 +6,7 @@ import {createProjectPDF,pdfFilename} from '../src/lib/pdf.ts';
 import {makeScreen,type Project} from '../src/lib/project.ts';
 import {newMounting} from '../src/lib/mounting.ts';
 import {newRig} from '../src/lib/rigs.ts';
-import type {ReportSection,ReportSelection} from '../src/lib/report-sections.ts';
+import {reportSections,type ReportSection,type ReportSelection} from '../src/lib/report-sections.ts';
 
 const font=readFileSync(new URL('../static/fonts/OpenSans-Latin.base64',import.meta.url),'utf8');
 const panel={name:'P4',resX:104,resY:104,widthM:.5,heightM:.5,power:160,weightKg:8};
@@ -126,9 +126,26 @@ test('two screens sharing a rig have one shared inventory and no single-screen l
   assert.match(text,/Šekeliai, vnt\. 12 16 28/);
   assert.match(text,/Riggingui Ekranams Iš viso/);
   assert.doesNotMatch(text,/Kitų įranga|Tiekia kiti|Vežamės mes/);
-  assert.match(text,/taškų apkrovos neskaičiuojamos/);
-  assert.doesNotMatch(text,/Modelis: tiesi vienodo standumo santvara/);
+  assert.doesNotMatch(text,/taškų apkrov|vienodo standumo santvara|vienodais tarpais/i);
  }
+});
+test('mounting sheets keep point counts and weights without the equal-spacing model',async()=>{
+ const example=project(1);
+ const screen=example.screens[0];
+ screen.panel.frame1Kg=2;
+ screen.mounting={...newMounting(),source:'manual',manualTrussM:4,customSlingM:1,supportCount:3};
+ assert.doesNotMatch(reportSections.map(s=>s.label).join(' '),/tiekimas|taškų apkrov/i);
+ for(const choice of [['mounting'],'firstPage','all'] as const){
+  const text=(await pages(example,choice)).flat().join(' ');
+  assert.match(text,/Pakabinimo taškai/);
+  assert.match(text,/Svoris su santvara/);
+  assert.match(text,/56,88 kg 398,48 kg/);
+  assert.doesNotMatch(text,/taškų apkrov|vienodo standumo|vienodais tarpais|statinės apkrovos|Tiekia kiti|Vežamės mes/i);
+ }
+});
+test('a project with no power circuits can still export the power distribution section',async()=>{
+ const text=(await pages(project(0),['powerDistribution'])).flat().join(' ');
+ assert.match(text,/projekte nėra maitinimo grandinių/);
 });
 test('custom reports contain the chosen sections and have consecutive page numbers',async()=>{
  const example=project(1);

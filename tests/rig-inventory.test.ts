@@ -8,7 +8,7 @@ import {mountingRows,projectHangingWeight,projectTrusses,riggingRows,trussStockR
 import {mountingDrawingReader} from '../src/lib/vwx-mounting.ts';
 import {supportLoads} from '../src/lib/support-loads.ts';
 
-const rig={...newRig([]),length:12,motors:4,installMotors:false};
+const rig={...newRig([]),length:12,motors:4};
 const excluded={motors:false,kit:false,truss:false,screens:false};
 function make(id:string):Screen{
  const screen=makeScreen({name:'P4',widthM:.5,heightM:.5,weightKg:4,power:150,resX:104,resY:104});
@@ -21,9 +21,12 @@ const read=mountingDrawingReader(async()=>{throw Error('offline');});
 const origin:RigOrigin={name:'VP',layer:'LED',model:'Global Truss F45',length:12,motors:2,hash:'vwx',segmentIds:['a','b'],pointIds:['1','2'],estimated:false};
 
 test('one shared truss and motor kit count once and all legacy exclusions are ignored',async()=>{
- const legacy={...project,rigs:[{...rig,supply:excluded}]};
+ const legacy={...project,rigs:[{...rig,supply:excluded,installMotors:false}]};
  const p=parseProject(legacy);
  assert.ok(!('supply' in p.rigs![0]));
+ assert.ok(!('installMotors' in p.rigs![0]));
+ assert.ok(!('installMotors' in newRig([])));
+ assert.equal(legacy.rigs[0].installMotors,false);
  assert.deepEqual(legacy.rigs[0].supply,excluded);
  const trusses=await projectTrusses(p,read);
  const {rows,warnings}=rigInventory(p,trusses);
@@ -39,7 +42,7 @@ test('one shared truss and motor kit count once and all legacy exclusions are ig
  const weights=catalogWeights();
  assert.equal(projectHangingWeight(p,weights,trusses).groups.trusses,12*weights.trussF45!);
  assert.equal(supportLoads(left,weights,trusses.get(left.id)).peak,null);
- assert.deepEqual(rigInventory({...p,rigs:[{...rig,installMotors:true}]},trusses).rows,rows);
+ assert.deepEqual(rigInventory({...p,rigs:[rig]},trusses).rows,rows);
 });
 test('Standing screens do not consume hanging hardware. Zero and custom counts are separate from frame quantities',async()=>{
  const p=structuredClone(project);
@@ -131,13 +134,14 @@ test('Malformed and dangling rig records fail import, historical files are uncha
 test('independent screens keep motor settings but discard old supplier checkboxes',async()=>{
  const s=make('Rankinis');
  const rigging={...defaultRigSettings(),motors:3,slingsPerMotor:1,shacklesPerMotor:2,
-  supply:excluded};
+  supply:excluded,installMotors:false};
  s.mounting={...newMounting(),source:'manual',manualTrussM:6,supportCount:5,rigging};
  const p=parseProject(JSON.parse(JSON.stringify({...project,screens:[s],rigs:undefined})));
  const report=await projectTrusses(p,read);
  const {rows,warnings}=rigInventory(p,report);
  assert.deepEqual(warnings,[]);
  assert.ok(!('supply' in p.screens[0].mounting!.rigging!));
+ assert.ok(!('installMotors' in p.screens[0].mounting!.rigging!));
  assert.ok(!('supply' in defaultRigSettings()));
  assert.equal(rows.find(r=>r.name==='Motorai')?.total,3);
  assert.equal(rows.find(r=>r.name==='Stropai 2 m')?.total,3);
