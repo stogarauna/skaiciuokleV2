@@ -11,8 +11,9 @@
  import type {Screen} from './project';
  import {configuredTruss,defaultMounting,catalogWeights,hangingPlan,mountingInfo,mountingSummary,trussSourceLabels,type Mounting,type EquipmentWeights} from './mounting';
  import {mountingPanelOwners,type mountingDrawingReader,readMountView,mountingOverviewObjects,trussParts,vwxMounting} from './vwx-mounting';
- import {type mountingRows,projectHangingWeight,type ReportTruss} from './rigging-summary';
- import type {Rig} from './rigs';
+ import {drawingMotorCount,type mountingRows,projectHangingWeight,type ReportTruss} from './rigging-summary';
+ import {defaultRigSettings,type Rig,type RigSettings} from './rigs';
+ import MotorSettings from './MotorSettings.svelte';
  import MountingFront from './MountingFront.svelte';
  import VwxTrusses from './VwxTrusses.svelte';
  import type {DrawingProject} from './drawing-project';
@@ -32,11 +33,13 @@
  export let failed:boolean;
  export let rows:ReturnType<typeof mountingRows>;
  export let oncreate:(s:Screen)=>void;
- export let onrig:(id:string)=>void;
+ export let onrig:(rig:Rig)=>void;
+ export let onremove:(rig:Rig)=>void;
  $: result=projectHangingWeight({screens,drawings,rigs},weights,report);
  $: pointTotal=rows.reduce((n,r)=>n+(r.info.mode==='hanging'?r.info.points:0),0);
  let scroller:HTMLDivElement;
  let expanded='';
+ $: if(expanded&&expanded!==screen.id)expanded='';
  async function showSelection(container:HTMLDivElement,id:string,fromModel=false){
   await tick();
   if(!container||id!==screen.id)return;
@@ -89,7 +92,14 @@
  $: void restore(drawings,screen,overview);
  $: parts=view?.scene?trussParts(view.scene):[];
  $: rig=view?.scene&&view.model?vwxMounting(screen,view.model,view.scene,parts):undefined;
+ let truss:ReportTruss;
  $: truss=report.get(screen.id)??configuredTruss(screen);
+ $: rigSettings=truss.shared??m.rigging??defaultRigSettings();
+ $: sharedWith=truss.shared?rows.filter(r=>r.truss.shared?.id===truss.shared?.id&&r.screen.id!==screen.id&&r.info.mode==='hanging'):[];
+ function editRig(patch:Partial<RigSettings>){
+  if(truss.shared)onrig({...truss.shared,...patch});
+  else onchange(screen.id,{...screen.mounting??defaultMounting(),rigging:{...rigSettings,...patch}});
+ }
  $: owners=view?.scene?mountingPanelOwners(view.scene.panels,screens,view.model.hash,report):new Map<string,string>();
  $: info=mountingInfo(screen,truss);
  $: plan=hangingPlan(screen);
@@ -123,7 +133,7 @@
     {#each rows as row (row.screen.id)}
      <MountSource {...row} {drawings} {rigs} active={screen.id===row.screen.id} open={expanded===row.screen.id}
       view={screen.id===row.screen.id?view:undefined} {loading}
-      {onselect} {oncreate} {onrig} ontoggle={()=>toggleRow(row.screen.id)}
+      {onselect} {oncreate} {onrig} {onremove} ontoggle={()=>toggleRow(row.screen.id)}
       onchange={next=>onchange(row.screen.id,next)} {onbeam} {ondrawings}/>
     {/each}
    </tbody>
@@ -143,9 +153,13 @@
  </div>
  {#if !loading&&!failed}
   {#if info.mode==='hanging'}
-   {#if truss.shared}
-    <p class="help">Ekrano taškai ir santvaros motorai skaičiuojami atskirai.</p>
-   {:else if info.points<2||info.points>8}
+   {#if sharedWith.length}
+    <p class="help">Santvara, motorai ir įrangos pasirinkimai bendri su kitais ekranais ({sharedWith.map(r=>r.screen.name).join(', ')}).</p>
+   {/if}
+   {#key screen.id}
+    <MotorSettings settings={rigSettings} detected={truss.shared?null:drawingMotorCount(truss)} onchange={editRig}/>
+   {/key}
+   {#if !truss.shared&&(info.points<2||info.points>8)}
     <p class="warning">{info.points?'Kiekis įtrauktas į suvestinę.':'Įveskite taškų kiekį arba pažymėkite taškus plane.'} Vienodų tarpų apkrovų modelis taikomas tik 2–8 taškams.</p>
    {/if}
    {#if m.shackleCount!==undefined&&m.shackleCount!==plan.shackleCount}

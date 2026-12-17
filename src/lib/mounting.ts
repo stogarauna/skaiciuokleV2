@@ -1,7 +1,7 @@
 import {frameWeights} from './legacy-equipment.ts';
 import {stats,type Screen} from './project.ts';
 import {cabinetCounts} from './mixed-panels.ts';
-import type {Rig} from './rigs.ts';
+import {validRigSettings,type Rig,type RigSettings} from './rigs.ts';
 export const equipmentKeys=['truss30','trussF45','shackle','sling1','sling2','sling3'] as const;
 export const equipmentFields={
  truss30:{name:'Prolyte H30V',unit:'kg/m'},
@@ -24,6 +24,8 @@ export const emptyWeights=():EquipmentWeights=>({truss30:null,trussF45:null,shac
 export interface Mounting {
  source?:'manual'|'drawing';
  rigId?:string;
+ // Independent screen settings. A shared project truss takes precedence.
+ rigging?:RigSettings;
  slingCount?:number;
  // Legacy override retained for reading and round-tripping old project files.
  shackleCount?:number;
@@ -158,6 +160,7 @@ export function validateMounting(m:Mounting){
  const validLength=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&v>0&&v<=1000;
  if(!m || (m.source!==undefined&&m.source!=='manual'&&m.source!=='drawing')||
   (m.rigId!==undefined&&(typeof m.rigId!=='string'||!m.rigId.trim()))||
+  (m.rigging!==undefined&&!validRigSettings(m.rigging))||
   (m.drawingSlingWeight!==undefined&&(!validLength(m.drawingSlingWeight?.metres)||!validLength(m.drawingSlingWeight?.kg)))||
   [m.slingCount,m.shackleCount].some(n=>n!==undefined&&(!Number.isInteger(n)||n<0||n>10000))||
   (m.drawingHash!==undefined&&(typeof m.drawingHash!=='string'||!m.drawingHash))||

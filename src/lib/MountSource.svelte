@@ -2,7 +2,7 @@
  import type {Screen} from './project';
  import type {DrawingProject} from './drawing-project';
  import type {ReportTruss} from './rigging-summary';
- import {rigLimit,type Rig} from './rigs';
+ import {rigEdited,rigLimit,type Rig} from './rigs';
  import {defaultMounting,enteredSlingWeight,equipmentFields,withSupportCount,type DrawingMount,type Mounting,type hangingPlan} from './mounting';
  import {mountScreen,withMountSource} from './drawing-mount';
  import type {readMountView} from './vwx-mounting';
@@ -24,7 +24,8 @@
  export let ontoggle:()=>void;
  export let ondrawings:()=>void;
  export let oncreate:(s:Screen)=>void;
- export let onrig:(id:string)=>void;
+ export let onrig:(rig:Rig)=>void;
+ export let onremove:(rig:Rig)=>void;
  const f=(n:number)=>n.toLocaleString('lt-LT',{maximumFractionDigits:3});
  $: m=screen.mounting??defaultMounting();
  $: fromDrawing=m.source==='drawing';
@@ -42,7 +43,23 @@
  $: suffix=' · '+screen.name;
  $: modeLabel=info.mode==='standing'?'Statomas':info.mode==='hanging'?'Kabinamas':'Tikslinti';
  function select(){if(!active)onselect(screen.id);}
+ function selectField(event:FocusEvent){
+  // Buttons select on click. Closing the previous row on pointer focus would
+  // move the new button out from under the pointer before that click fires.
+  if(event.target instanceof HTMLInputElement||event.target instanceof HTMLSelectElement)select();
+ }
  function details(){select();ontoggle();}
+ function rename(input:HTMLInputElement){
+  if(!shared)return;
+  const name=input.value.trim();
+  if(name&&name!==shared.name)onrig({...shared,name});
+  input.value=shared.name;
+ }
+ function resetTruss(){
+  if(!shared?.origin)return;
+  const {model,length,motors}=shared.origin;
+  onrig({...shared,model,length,motors});
+ }
  function changeSource(value:string,file?:string){
   if(value==='drawing'){
    onchange(withMountSource(screen,'drawing',file).mounting!);
@@ -104,7 +121,7 @@
  }
 </script>
 
-<tr class:active aria-current={active?'true':undefined} on:focusin={select}>
+<tr class:active aria-current={active?'true':undefined} on:focusin={selectField}>
  <th scope="row">
   <button type="button" class="name" aria-pressed={active} on:click={select} title={screen.name}>{screen.name}</button>
   <button type="button" class="more" aria-label={'Papildomi nustatymai'+suffix} aria-expanded={open&&active}
@@ -124,7 +141,7 @@
     value={info.trussName} title={shared?'Keičiama visiems santvaros „'+shared.name+'“ ekranams':info.trussName}
     on:keydown={commitOnEnter} on:change={e=>setTruss(e.currentTarget.value)}/>
    {#if shared}
-    <button class="more" type="button" on:click={()=>shared&&onrig(shared.id)} title="Rodyti santvarą ir jos motorus">{shared.name} ↓</button>
+    <button class="more" type="button" on:click={details} aria-expanded={open&&active} title="Santvaros nustatymai">{open&&active?'▾':'▸'} {shared.name}</button>
    {:else if fromDrawing&&m.drawingTrussName}
     <button class="more" type="button" aria-label={'Grąžinti santvaros tipą iš brėžinio'+suffix} on:click={()=>setTruss('')}>↶ Iš brėžinio</button>
    {/if}
@@ -195,13 +212,17 @@
    {/if}
    {#if info.mode!=='standing'}
     {#if rigs?.length}
-     <label>Projekto santvara<select value={m.rigId??''} on:change={e=>onchange({...m,rigId:e.currentTarget.value||undefined})}>
+     <label>Projekto santvara<select aria-label="Projekto santvara" value={m.rigId??''} on:change={e=>onchange({...m,rigId:e.currentTarget.value||undefined})}>
       <option value="">{fromDrawing?'Pagal brėžinį':'Atskira santvara'}</option>
       {#each rigs as r}<option value={r.id}>{r.name} · {r.model}</option>{/each}
      </select></label>
     {/if}
-    {#if info.mode==='hanging'&&!shared&&(rigs?.length??0)<rigLimit}
-     <button type="button" class="secondary" on:click={()=>oncreate(screen)}>Kurti santvarą iš ekrano</button>
+    {#if shared}
+     <label>Santvaros pavadinimas<input maxlength="100" value={shared.name} on:keydown={commitOnEnter} on:change={e=>rename(e.currentTarget)}/></label>
+     {#if rigEdited(shared)}<button type="button" class="more" on:click={resetTruss}>Grąžinti VWX reikšmes</button>{/if}
+     <button type="button" class="more remove" on:click={()=>shared&&onremove(shared)}>Pašalinti santvarą</button>
+    {:else if info.mode==='hanging'&&(rigs?.length??0)<rigLimit}
+     <button type="button" class="secondary" on:click={()=>oncreate(screen)} title="Prie šios santvaros galėsite priskirti kitus ekranus">Kurti bendrą santvarą</button>
     {/if}
     {#if !fromDrawing&&!shared&&m.customTruss!==undefined}
      <label>Santvaros svoris, kg/m<input type="number" min="0.001" max="1000" step="any" value={m.customTrussKg??''} on:keydown={commitOnEnter} on:change={e=>setLength(e.currentTarget,'customTrussKg')}/></label>
@@ -212,7 +233,7 @@
    {/if}
   </div>
   {#if info.mode==='standing'&&!fromDrawing}<p>Norėdami susieti su brėžiniu, stulpelyje „Montavimas“ pasirinkite „Iš brėžinio“.</p>{/if}
-  {#if shared}<p>Santvaros „{shared.name}“ tipas ir ilgis bendri visiems prie jos priskirtiems ekranams.</p>{/if}
+  {#if shared}<p>Santvarą „{shared.name}“ galima pasirinkti ir kitų ekranų eilutėse.</p>{/if}
   {#if fromDrawing}
    <p>{info.reason} {info.run}</p>
    {#if scene&&!scene.ledAccessories&&!scene.objects.some(o=>o.trussModel)&&info.mode!=='standing'}
@@ -251,6 +272,7 @@
  label select,label input{margin-top:.3rem}
  p{margin:.5rem 0 0}
  .controls button{height:2rem}
+ .controls .remove{color:#f2ada9}
  @container (max-width:840px){
   input,select{font-size:.78rem;padding-inline:.3rem}
   th,td{padding-inline:.25rem}

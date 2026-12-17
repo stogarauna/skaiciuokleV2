@@ -83,7 +83,7 @@
  async function openRigging(){
   mode='mounting';
   await tick();
-  mountingPlanner?.showRigs(true);
+  mountingPlanner?.showRigs();
  }
  function openScreenMount(id:string){
   selected=id;

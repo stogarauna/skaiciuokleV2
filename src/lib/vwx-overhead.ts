@@ -124,11 +124,12 @@ export function overhead(scene:VwxScene,screen:Screen,settings?:VwxViewSettings,
   }
  }
  hoists.forEach((o,i)=>inspect(o.id,'T'+(i+1),...o.position));
- // Explicit assignments always win. Do not mix the hoists of duplicated
- // systems where an entire run and its supports belong to the wall layer.
+ // Look for local originals before applying point exclusions. Removing one
+ // motor must not bring it back via a duplicate in a reference layer.
  if(!assigned&&selectedSegments.length&&selectedSegments.every(s=>s.o.layerId===source?.layerId)){
-  const sameLayer=hoists.filter(h=>nearby.has(h.id)&&h.layerId===source?.layerId);
-  if(sameLayer.length>=2&&sameLayer.length<nearby.size){
+  const sameLayer=hoists.filter(h=>h.layerId===source?.layerId&&(nearby.has(h.id)||
+   ((excluded.has(h.id)||owners[h.id])&&selectedSegments.some(s=>covers(s,...h.position)))));
+  if(sameLayer.length){
    for(const h of hoists)if(h.layerId!==source?.layerId&&sameLayer.some(p=>
     Math.hypot(p.position[0]-h.position[0],p.position[1]-h.position[1])<30))nearby.delete(h.id);
   }

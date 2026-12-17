@@ -3,25 +3,30 @@ import type {TrussLength} from './mounting.ts';
 
 export const supplyKeys=['motors','kit','truss','screens'] as const;
 export type Supply=Record<typeof supplyKeys[number],boolean>;
+export type RigSettings={
+ motors:number|null;
+ supply:Supply;
+ slingsPerMotor:number;
+ slingLength:number;
+ shacklesPerMotor:number;
+};
 type RigValues={name:string;model:string;length:number|null;motors:number|null};
 export type RigOrigin=RigValues & {
  hash:string;layer:string;segmentIds:string[];pointIds:string[];estimated:boolean;
 };
-export type Rig=RigValues & {
+export type Rig=RigValues & RigSettings & {
  id:string;
- supply:Supply;
  installMotors:boolean;
- slingsPerMotor:number;
- slingLength:number;
- shacklesPerMotor:number;
  origin?:RigOrigin;
 };
 export const rigLimit=200;
+export function defaultRigSettings():RigSettings{
+ return {motors:null,supply:{motors:true,kit:true,truss:true,screens:true},slingsPerMotor:2,slingLength:2,shacklesPerMotor:3};
+}
 export function newRig(rigs:Rig[],origin?:RigOrigin):Rig{
  const name=uniqueRigName(rigs,origin?.name);
- return {id:crypto.randomUUID(),name,model:origin?.model??'Global Truss F45',length:origin?.length??null,
-  motors:origin?.motors??null,origin,installMotors:true,
-  supply:{motors:true,kit:true,truss:true,screens:true},slingsPerMotor:2,slingLength:2,shacklesPerMotor:3};
+ return {...defaultRigSettings(),id:crypto.randomUUID(),name,model:origin?.model??'Global Truss F45',
+  length:origin?.length??null,motors:origin?.motors??null,origin,installMotors:true};
 }
 export function uniqueRigName(rigs:Rig[],base?:string){
  const names=new Set(rigs.map(r=>r.name));
@@ -35,6 +40,8 @@ export function uniqueRigName(rigs:Rig[],base?:string){
 const isLabel=(value:unknown,max=100):value is string=>typeof value==='string'&&value.length<=max;
 const positive=(n:number)=>Number.isFinite(n)&&n>0&&n<=10000;
 const count=(n:number)=>Number.isSafeInteger(n)&&n>=0&&n<=10000;
+export const validRigSettings=(r:RigSettings)=>!!r&&(r.motors===null||count(r.motors))&&
+ count(r.slingsPerMotor)&&count(r.shacklesPerMotor)&&positive(r.slingLength)&&supplyKeys.every(k=>typeof r.supply?.[k]==='boolean');
 const validValues=(r:RigValues)=>!!r&&isLabel(r.name)&&isLabel(r.model,200)
  &&(r.length===null||positive(r.length))&&(r.motors===null||count(r.motors));
 const validIds=(ids:string[])=>Array.isArray(ids)&&ids.length<=50000&&ids.every(id=>isLabel(id,1024)&&!!id)&&ids.length===new Set(ids).size;
@@ -42,9 +49,8 @@ export function validRigs(rigs:Rig[]){
  if(!Array.isArray(rigs)||rigs.length>rigLimit)return false;
  const seen=new Set<string>(),segments=new Set<string>();
  for(const r of rigs){
-  if(!validValues(r)||!r.name.trim()||!isLabel(r.id,150)||!r.id||seen.has(r.id)||!count(r.slingsPerMotor)
-   ||!count(r.shacklesPerMotor)||!positive(r.slingLength)||typeof r.installMotors!=='boolean'
-   ||!supplyKeys.every(k=>typeof r.supply?.[k]==='boolean'))return false;
+  if(!validValues(r)||!r.name.trim()||!isLabel(r.id,150)||!r.id||seen.has(r.id)||!validRigSettings(r)
+   ||typeof r.installMotors!=='boolean')return false;
   seen.add(r.id);
   if(r.origin===undefined)continue;
   const o=r.origin;

@@ -1,7 +1,7 @@
 import {configuredTruss,hangingPlan,mountingInfo} from './mounting.ts';
 import type {Project} from './project.ts';
-import {claimedSegments,linkedTruss,objectKey} from './rigs.ts';
-import {trussInventory,type ReportTruss} from './rigging-summary.ts';
+import {claimedSegments,defaultRigSettings,linkedTruss,objectKey,type RigSettings} from './rigs.ts';
+import {drawingMotorCount,trussInventory,type ReportTruss} from './rigging-summary.ts';
 
 export type RigInventoryRow={name:string;unit:string;rigging:number;screens:number;total:number;ours:number;others:number};
 const f=(n:number)=>n.toLocaleString('lt-LT',{maximumFractionDigits:6});
@@ -23,50 +23,71 @@ export function rigInventory(project:Project,trusses:ReadonlyMap<string,ReportTr
   row.total+=quantity;
   rows.set(key,row);
  }
+ // Count each physical hoist once, including when a previously accepted truss
+ // and an independent screen refer to the same VWX object. A manual number
+ // replaces the detected set for its own run, including an explicit zero.
+ function addMotors(name:string,settings:RigSettings,count:number,hash?:string,ids?:string[]){
+  if(hash&&ids?.length){
+   let repeated=0;
+   for(const id of ids){
+    const key=objectKey(hash,id);
+    if(motors.has(key))repeated++;
+    motors.add(key);
+   }
+   if(repeated){
+    warnings.add(name+' · Pasikartojantis VWX motoras įtrauktas tik kartą. Patikrinkite priskyrimą.');
+    count=repeated===ids.length?0:Math.max(0,count-repeated);
+   }
+  }
+  if(!count)return;
+  add('Motorai',count,'rigging',settings.supply.motors);
+  add(slings(settings.slingLength),count*settings.slingsPerMotor,'rigging',settings.supply.kit);
+  add('Šekeliai',count*settings.shacklesPerMotor,'rigging',settings.supply.kit);
+ }
  for(const r of project.rigs??[]){
   const o=r.origin;
-  let count=r.motors;
   if(o){
    const model=project.drawings?.vwxModels?.find(m=>m.hash===o.hash);
    if(!model)warnings.add(r.name+' · Brėžinys nepasiekiamas. Naudojami išsaugoti duomenys.');
    else if(model.settings?.excludedRigPoints?.some(id=>o.pointIds.includes(id)))warnings.add(r.name+' · Plane pasikeitė taškai. Patikrinkite motorus.');
    if(o.estimated&&o.length===r.length)warnings.add(r.name+' · Santvaros ilgis apytikslis.');
-   if(o.motors===count&&count===o.pointIds.length){
-    for(const id of o.pointIds){
-     const key=objectKey(o.hash,id);
-     if(motors.has(key)){
-      count--;
-      warnings.add(r.name+' · Pasikartojantis VWX motoras įtrauktas tik kartą. Patikrinkite priskyrimą.');
-     }
-     motors.add(key);
-    }
-   }
   }
-  if(count===null)warnings.add(r.name+' · Nenurodytas motorų kiekis. Motorai ir jų tvirtinimas neįtraukti.');
-  else{
-   add('Motorai',count,'rigging',r.supply.motors);
-   add(slings(r.slingLength),count*r.slingsPerMotor,'rigging',r.supply.kit);
-   add('Šekeliai',count*r.shacklesPerMotor,'rigging',r.supply.kit);
-  }
+  if(r.motors===null)warnings.add(r.name+' · Nenurodytas motorų kiekis. Motorai ir jų tvirtinimas neįtraukti.');
+  else addMotors(r.name,r,r.motors,o?.hash,o?.pointIds);
   if(!r.model)warnings.add(r.name+' · Patikslinkite santvaros modelį.');
   if(r.length===null)warnings.add(r.name+' · Santvaros ilgis nežinomas.');
   else add(trussName(r.model),r.length,'rigging',r.supply.truss,'m');
  }
  const resolved=new Map<string,ReportTruss>();
- const unlinked:string[]=[];
- for(const s of project.screens){
+ const unknownMotors:string[]=[];
+ const partSupply=new Map<string,boolean>();
+ const entries=project.screens.map(s=>{
   const current:ReportTruss=trusses.get(s.id)??configuredTruss(s,!!project.drawings?.vwxModels?.length);
-  const t=current.shared?current:linkedTruss(s,current,project.rigs,current.hash,current.segmentIds);
+  const t:ReportTruss=current.shared?current:linkedTruss(s,current,project.rigs,current.hash,current.segmentIds);
   resolved.set(s.id,t);
-  const info=mountingInfo(s,t);
+  return {s,t,info:mountingInfo(s,t),settings:t.shared??s.mounting?.rigging??defaultRigSettings()};
+ });
+ // A correction applies even when another screen sees the same hoists first.
+ const independent=entries.filter(e=>e.info.mode==='hanging'&&!e.t.shared);
+ for(const {s,t,settings} of independent.sort((a,b)=>Number(a.settings.motors===null)-Number(b.settings.motors===null))){
+  const count=settings.motors??drawingMotorCount(t);
+  if(count===null)unknownMotors.push(s.name);
+  else addMotors(s.name,settings,count,t.hash,t.pointIds);
+ }
+ for(const {s,t,settings,info} of entries){
   if(info.mode==='standing')continue;
   if(info.mode==='unknown'){warnings.add(s.name+' · Patikslinkite montavimo būdą.');continue;}
   if(!t.shared){
-   unlinked.push(s.name);
-   if(current.segments?.some(p=>claimed.has(p.key)))warnings.add(s.name+' · Sutampa dalis santvaros segmentų. Patikrinkite priskyrimą.');
+   for(const {key} of t.segments??[]){
+    const prev=partSupply.get(key);
+    if(prev!==undefined&&prev!==settings.supply.truss)
+     warnings.add('Skiriasi bendrų segmentų tiekimas. Juos įtraukėme į mūsų įrangą vieną kartą.');
+    partSupply.set(key,!!prev||settings.supply.truss);
+   }
+   if(t.segments?.some(p=>claimed.has(p.key)))warnings.add(s.name+' · Sutampa dalis santvaros segmentų. Patikrinkite priskyrimą.');
    if(t.metres===null)warnings.add(s.name+' · Patikslinkite santvaros ilgį.');
   }
-  const ours=t.shared?.supply.screens??true;
+  const ours=settings.supply.screens;
   const plan=hangingPlan(s);
   if(!plan.supported)warnings.add(s.name+' · Patikslinkite rėmus ir tvirtinimo kiekius.');
   if(plan.slingCount&&info.sling===null)warnings.add(s.name+' · Patikslinkite stropų ilgį.');
@@ -79,12 +100,12 @@ export function rigInventory(project:Project,trusses:ReadonlyMap<string,ReportTr
  const {pieces,runs}=trussInventory(project,resolved);
  for(const {part,name} of pieces.values()){
   const length=part.metres===null?'ilgį tikslinti':(part.estimated?'apie ':'')+f(part.metres)+' m';
-  add(trussName(name)+' · '+length,1,'rigging',true);
+  add(trussName(name)+' · '+length,1,'rigging',partSupply.get(part.key)??true);
  }
- for(const {info,truss} of runs){
+ for(const {info,truss,screen} of runs){
   const note=truss.source==='width'?' (pagal plotį)':'';
-  add(trussName(info.trussName)+note,truss.metres??0,'rigging',true,'m');
+  add(trussName(info.trussName)+note,truss.metres??0,'rigging',screen.mounting?.rigging?.supply.truss??true,'m');
  }
- if(unlinked.length)warnings.add('Nepriskirta projekto santvara ('+unlinked.join(', ')+'). Motorai neįtraukti, ekrano komplektaciją tiekiame mes.');
+ if(unknownMotors.length)warnings.add('Motorų kiekį patikslinkite prie ekranų ('+unknownMotors.join(', ')+'). Jų motorai ir tvirtinimas neįtraukti.');
  return {rows:[...rows.values()],warnings:[...warnings]};
 }

@@ -7,6 +7,9 @@ import {emptyDrawings,remapVwxMounting} from '../src/lib/drawing-project.ts';
 import {mountingDrawingReader,mountingPanelOwners,readMountView,vwxMounting} from '../src/lib/vwx-mounting.ts';
 import {projectHangingWeight,projectTrusses,riggingRows,trussStockRows} from '../src/lib/rigging-summary.ts';
 import {supportLoads} from '../src/lib/support-loads.ts';
+import {rigInventory} from '../src/lib/rigging-inventory.ts';
+import {defaultRigSettings,newRig} from '../src/lib/rigs.ts';
+import {defaultVwxView} from '../src/lib/vwx-view.ts';
 import {withDrawingSupportCount} from '../src/lib/vwx-rig-assignments.ts';
 import type {VwxObject,VwxScene} from '../src/lib/vwx-types.ts';
 
@@ -47,6 +50,50 @@ test('a linked screen uses the local truss product and hoists even with a second
  assert.equal(total.groups.trusses,6.6);
  assert.ok(total.missing.has('slings'));
  assert.ok(!JSON.stringify(trussStockRows(proj,map)).includes('F45'));
+});
+
+test('screen rows count native hoists without importing separate rigs or turning hand-marked supports into motors',async()=>{
+ const reader=mountingDrawingReader(async()=>scene);
+ const s={...screen,mounting:{...screen.mounting!,drawingSupportCount:7}};
+ const p={...proj,screens:[s]};
+ const report=await projectTrusses(p,reader);
+ const {rows,warnings}=rigInventory(p,report);
+ assert.deepEqual(rows.find(r=>r.name==='Motorai'),{name:'Motorai',unit:'vnt.',rigging:2,screens:0,total:2,ours:2,others:0});
+ assert.equal(rows.find(r=>r.name==='Stropai 2 m')?.total,4);
+ assert.deepEqual(rows.find(r=>r.name==='Šekeliai'),{name:'Šekeliai',unit:'vnt.',rigging:6,screens:4,total:10,ours:10,others:0});
+ assert.deepEqual(warnings,[]);
+ const excluded={...model,settings:{...defaultVwxView(),excludedRigPoints:['video1']}};
+ const edited={...p,drawings:{...drawings,vwxModels:[excluded]}};
+ assert.equal(rigInventory(edited,await projectTrusses(edited,reader)).rows.find(r=>r.name==='Motorai')?.total,1);
+ const noHoists=await projectTrusses(p,mountingDrawingReader(async()=>({...scene,objects:[truss]})));
+ assert.equal(rigInventory(p,noHoists).rows.some(r=>r.name==='Motorai'),false);
+});
+
+test('shared VWX hoists, segment supply and motor kits are counted once across automatic and explicitly linked rows',async()=>{
+ const reader=mountingDrawingReader(async()=>scene);
+ const rigging=defaultRigSettings();
+ rigging.supply.truss=rigging.supply.motors=rigging.supply.screens=false;
+ const a={...screen,mounting:{...screen.mounting!,rigging}};
+ const b={...a,id:'B'};
+ const p={...proj,screens:[a,b]};
+ const {rows}=rigInventory(p,await projectTrusses(p,reader));
+ assert.equal(rows.find(r=>r.name==='Motorai')?.others,2);
+ assert.equal(rows.find(r=>r.name.startsWith('Prolyte'))?.others,1);
+ assert.equal(rows.find(r=>r.name==='Šekeliai')?.others,8);
+ assert.equal(rows.find(r=>r.name==='Šekeliai')?.ours,6);
+ const corrected={...b,mounting:{...b.mounting,rigging:{...rigging,motors:3}}};
+ for(const screens of [[a,corrected],[corrected,a]]){
+  const updated={...p,screens};
+  const result=rigInventory(updated,await projectTrusses(updated,reader));
+  assert.equal(result.rows.find(row=>row.name==='Motorai')?.total,3);
+ }
+ const r=newRig([],{hash:model.hash,segmentIds:['seg'],pointIds:['video0','video1'],layer:layerId,model:'Prolyte H30V',length:2,name:'T1',estimated:false,motors:2});
+ const linked={...p,rigs:[r]};
+ const result=rigInventory(linked,await projectTrusses(linked,reader));
+ assert.equal(result.rows.find(row=>row.name==='Motorai')?.ours,2);
+ assert.equal(result.rows.find(row=>row.name==='Šekeliai')?.total,14);
+ assert.equal(result.rows.find(row=>row.name.startsWith('Prolyte'))?.total,2);
+ assert.deepEqual(result.warnings,[]);
 });
 
 test('read explicit sling dimensions only, with units in either order',()=>{

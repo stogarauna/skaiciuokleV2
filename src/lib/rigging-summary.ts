@@ -9,6 +9,12 @@ type Segment={key:string;metres:number|null;estimated:boolean;identity?:ReturnTy
 export type ReportTruss=TrussLength & {segments?:Segment[];pointIds?:string[];segmentIds?:string[];hash?:string;overlap?:boolean};
 const f=(value:number)=>value.toLocaleString('lt-LT',{maximumFractionDigits:3});
 
+// Only pointIds from projectTrusses identify actual VWX hoist objects. The
+// support count also includes hand-marked points and is never a motor count.
+export function drawingMotorCount(t:ReportTruss){
+ return t.hash&&t.drawing?.mode==='hanging'&&t.pointIds?.length?t.pointIds.length:null;
+}
+
 export function mountingRows(screens:Project['screens'],report:ReadonlyMap<string,ReportTruss>){
  return screens.map(screen=>{
   const truss:ReportTruss=report.get(screen.id)??configuredTruss(screen);

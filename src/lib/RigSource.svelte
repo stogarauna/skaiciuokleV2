@@ -6,6 +6,7 @@
 
  export let drawings:DrawingProject;
  export let rigs:Rig[];
+ export let inUse:Set<string>;
  export let readDrawing:ReturnType<typeof mountingDrawingReader>;
  export let onadd:(origin:RigOrigin)=>void;
  export let startCollapsed=false;
@@ -32,8 +33,9 @@
  }
  $: if(!collapsed)void scan(current);
  $: claimed=claimedSegments(rigs);
- $: likely=candidates.filter(c=>c.video).length;
- $: shown=candidates.filter(c=>(all||c.video||query.trim())&&
+ $: available=candidates.filter(c=>!c.segmentIds.some(id=>inUse.has(objectKey(current.hash,id))));
+ $: likely=available.filter(c=>c.video).length;
+ $: shown=available.filter(c=>(all||!likely||c.video||query.trim())&&
    (c.name+' '+c.model+' '+c.layer).toLocaleLowerCase('lt').includes(query.trim().toLocaleLowerCase('lt')));
  function add(c:RigCandidate){
   const origin={hash:current.hash,name:c.name.slice(0,100),model:c.model.slice(0,200),layer:c.layer.slice(0,500),
@@ -48,7 +50,7 @@
  <div class="top">
   <button type="button" class="toggle" aria-expanded={!collapsed} on:click={()=>collapsed=!collapsed}>
    <span>{collapsed?'▸':'▾'} Santvaros iš brėžinio</span>
-   {#if loaded===current&&!loading&&!error}<small>{likely} vaizdo įrangai · iš viso {candidates.length}</small>{/if}
+   {#if loaded===current&&!loading&&!error}<small>{likely} vaizdo įrangai · iš viso {available.length}</small>{/if}
   </button>
   {#if models.length>1}<select aria-label="Santvarų brėžinys" value={current.hash} on:change={e=>{chosen=e.currentTarget.value;collapsed=false;}}>
    {#each models as m}<option value={m.hash}>{m.name}</option>{/each}
@@ -57,10 +59,10 @@
  {#if !collapsed}
   {#if loading}<p role="status">Ieškoma santvarų ir motorų…</p>
   {:else if error}<p role="alert">{error}</p>
-  {:else if candidates.length}
+  {:else if available.length}
    <div class="filters">
     <input type="search" aria-label="Ieškoti santvaros" placeholder="Ieškoti pagal pavadinimą, tipą arba sluoksnį" bind:value={query}/>
-    {#if likely&&likely<candidates.length}<label><input type="checkbox" bind:checked={all}/> Rodyti visas ({candidates.length})</label>{/if}
+    {#if likely&&likely<available.length}<label><input type="checkbox" bind:checked={all}/> Rodyti visas ({available.length})</label>{/if}
    </div>
    <div class="results">
    {#each shown as c}
@@ -74,6 +76,7 @@
    {:else}<p>Pagal šią paiešką santvarų nerasta.</p>{/each}
    </div>
    <small>Į projektą pateks tik pasirinktos santvaros. Patikrinkite siūlomus motorų kiekius.</small>
+  {:else if candidates.length}<p>Visos brėžinio santvaros jau priskirtos ekranams.</p>
   {:else}<p>Matomuose VWX sluoksniuose santvarų nerasta. Patikrinkite brėžinio sluoksnius arba pridėkite santvarą ranka.</p>{/if}
  {/if}
 </section>

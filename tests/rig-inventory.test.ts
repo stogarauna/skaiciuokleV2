@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {makeScreen,parseProject,type Project,type Screen} from '../src/lib/project.ts';
-import {newRig,linkedTruss,type RigOrigin} from '../src/lib/rigs.ts';
+import {defaultRigSettings,newRig,linkedTruss,type RigOrigin} from '../src/lib/rigs.ts';
 import {catalogWeights,newMounting} from '../src/lib/mounting.ts';
 import {rigInventory} from '../src/lib/rigging-inventory.ts';
 import {mountingRows,projectHangingWeight,projectTrusses,riggingRows,trussStockRows} from '../src/lib/rigging-summary.ts';
@@ -119,4 +119,26 @@ test('Malformed and dangling rig records fail import, historical files are uncha
  assert.throws(()=>parseProject({...project,rigs:[rig,rig]}));
  const old={...project,rigs:undefined,screens:[{...left,mounting:undefined}]};
  assert.deepEqual(parseProject(old),old);
+});
+
+test('independent supplier and motor settings round-trip without creating a project truss',async()=>{
+ const s=make('Rankinis');
+ const rigging={...defaultRigSettings(),motors:3,slingsPerMotor:1,shacklesPerMotor:2,
+  supply:{motors:false,kit:false,truss:false,screens:true}};
+ s.mounting={...newMounting(),source:'manual',manualTrussM:6,supportCount:5,rigging};
+ const p=parseProject(JSON.parse(JSON.stringify({...project,screens:[s],rigs:undefined})));
+ const report=await projectTrusses(p,read);
+ const {rows,warnings}=rigInventory(p,report);
+ assert.deepEqual(warnings,[]);
+ assert.equal(rows.find(r=>r.name==='Motorai')?.others,3);
+ assert.equal(rows.find(r=>r.name==='Stropai 2 m')?.others,3);
+ assert.equal(rows.find(r=>r.name==='Global Truss F45')?.others,6);
+ assert.deepEqual(rows.find(r=>r.name==='Šekeliai'),{name:'Šekeliai',unit:'vnt.',rigging:6,screens:8,total:14,ours:8,others:6});
+ p.screens[0].mounting!.rigging!.motors=0;
+ assert.equal(rigInventory(p,report).rows.find(r=>r.name==='Šekeliai')?.total,8);
+ p.screens[0].mounting!.mode='standing';
+ assert.deepEqual(rigInventory(p,await projectTrusses(p,read)).rows,[]);
+ for(const bad of [{motors:-1},{motors:1.5},{supply:{}},{slingsPerMotor:-1},{shacklesPerMotor:1.2},{slingLength:0}]){
+  assert.throws(()=>parseProject({...p,screens:[{...s,mounting:{...s.mounting,rigging:{...rigging,...bad}}}]}));
+ }
 });
