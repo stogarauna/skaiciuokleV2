@@ -1,30 +1,53 @@
 <script lang="ts">
  import type {Screen} from './project';
  import type {DrawingProject} from './drawing-project';
- import {enteredSlingWeight,type DrawingMount,type Mounting,type hangingPlan} from './mounting';
+ import type {ReportTruss} from './rigging-summary';
+ import type {Rig} from './rigs';
+ import {defaultMounting,enteredSlingWeight,equipmentFields,withSupportCount,type DrawingMount,type Mounting,type hangingPlan} from './mounting';
  import {mountScreen,withMountSource} from './drawing-mount';
  import type {readMountView} from './vwx-mounting';
  import {detectVwxScreens} from './vwx-screens';
+ import SupportCount from './SupportCount.svelte';
  export let screen:Screen;
- export let m:Mounting;
  export let drawings:DrawingProject|undefined;
+ export let rigs:Rig[]|undefined;
+ export let truss:ReportTruss;
  export let view:Awaited<ReturnType<typeof readMountView>>;
  export let info:DrawingMount;
  export let plan:ReturnType<typeof hangingPlan>;
+ export let active:boolean;
+ export let open:boolean;
  export let loading:boolean;
  export let onchange:(m:Mounting)=>void;
+ export let onbeam:(id:string,patch:{model:string}|{length:number|null})=>void;
+ export let onselect:(id:string)=>void;
+ export let ontoggle:()=>void;
  export let ondrawings:()=>void;
  const f=(n:number)=>n.toLocaleString('lt-LT',{maximumFractionDigits:3});
+ $: m=screen.mounting??defaultMounting();
  $: fromDrawing=m.source==='drawing';
  $: sources=[...drawings?.vwxModels??[],...drawings?.files.filter(file=>file.hash===drawings?.plan)??[]];
- $: hash=m.drawingHash??view?.model?.hash??(view?.plan?drawings?.plan:undefined);
+ $: hash=m.drawingHash??truss.hash??info.hash??view?.model?.hash??(view?.plan?drawings?.plan:undefined);
  $: scene=view?.scene;
- $: groups=scene?detectVwxScreens(scene):[];
+ $: groups=scene&&open&&active?detectVwxScreens(scene):[];
  $: source=mountScreen(screen).vwxSource;
  $: groupId=source?JSON.stringify([source.layerId,[...source.wallIds].sort()]):'';
  $: matched=groups.find(g=>g.id===groupId);
- function changeSource(source:'manual'|'drawing',file?:string){
-  onchange(withMountSource({...screen,mounting:m},source,file).mounting!);
+ $: shared=truss.shared;
+ $: estimate=truss.source==='width'||truss.source==='bounds';
+ $: length=truss.metres==null?'':truss.source==='manual'?truss.metres:Number(truss.metres.toFixed(3));
+ $: slingKey=fromDrawing?'drawingSlingM' as const:'customSlingM' as const;
+ $: suffix=' · '+screen.name;
+ $: modeLabel=info.mode==='standing'?'Statomas':info.mode==='hanging'?'Kabinamas':'Tikslinti';
+ function select(){if(!active)onselect(screen.id);}
+ function details(){select();ontoggle();}
+ function changeSource(value:string,file?:string){
+  if(value==='drawing'){
+   onchange(withMountSource(screen,'drawing',file).mounting!);
+   if(!open&&(!sources.length||!screen.vwxSource&&!m.drawingWall))ontoggle();
+  }else if(value==='hanging'||value==='standing'){
+   onchange({...m,source:'manual',mode:value});
+  }
  }
  function linkGroup(id:string){
   const g=groups.find(item=>item.id===id);
@@ -32,16 +55,21 @@
   const selections={...m.vwxTrusses};
   delete selections[hash];
   onchange({...m,drawingHash:hash,drawingWall:g?{layerId:g.layerId,wallIds:g.wallIds,folded:g.folded}:undefined,
-   vwxTrusses:selections,drawingSlingM:undefined,drawingSlingWeight:undefined,drawingSupportCount:undefined});
+   vwxTrusses:selections,drawingSlingM:undefined,drawingSlingWeight:undefined,drawingSupportCount:undefined,
+   drawingTrussM:undefined,drawingTrussName:undefined});
  }
- function setLength(input:HTMLInputElement,key:'manualTrussM'|'customTrussKg'|'drawingSlingM'|'customSlingM'){
+ function setLength(input:HTMLInputElement,key:'truss'|'customTrussKg'|'drawingSlingM'|'customSlingM'){
   if(!input.reportValidity()){
-   input.value=String((key==='customSlingM'||key==='drawingSlingM'?info.sling:m[key])??'');
+   input.value=String((key==='truss'?length:key==='customTrussKg'?m[key]:info.sling)??'');
    return;
   }
   const value=input.value===''?undefined:input.valueAsNumber;
-  if(key==='customSlingM'&&value!==undefined){
-   const next={...m,customSlingKg:undefined};
+  if(key==='truss'){
+   if(shared)onbeam(shared.id,{length:value??null});
+   else if(fromDrawing)onchange({...m,drawingHash:hash,drawingTrussM:value});
+   else onchange({...m,source:'manual',manualTrussM:value});
+  }else if(key==='customSlingM'&&value!==undefined){
+   const next={...m,source:'manual' as const,customSlingKg:undefined};
    if(value===1||value===2||value===3)onchange({...next,customSlingM:undefined,slingLength:value});
    else onchange({...next,customSlingM:value});
   }else if(key==='drawingSlingM')onchange({...m,drawingHash:hash,drawingSlingM:value});
@@ -52,11 +80,16 @@
   if(!input.reportValidity()){input.value=String(enteredSlingWeight(m,info.sling)??'');return;}
   const kg=input.value===''?undefined:input.valueAsNumber;
   if(fromDrawing)onchange({...m,drawingHash:hash,drawingSlingWeight:kg?{metres:info.sling,kg}:undefined});
-  else onchange({...m,customSlingKg:kg});
+  else onchange({...m,source:'manual',customSlingKg:kg});
  }
- function setTruss(key:string){
-  if(key==='custom')onchange({...m,customTruss:''});
-  else if(key==='truss30'||key==='trussF45')onchange({...m,truss:key,customTruss:undefined,customTrussKg:undefined});
+ function setTruss(value:string){
+  const model=value.trim();
+  if(shared)onbeam(shared.id,{model});
+  else if(fromDrawing)onchange({...m,drawingHash:hash,drawingTrussName:model||undefined});
+  else{
+   const match=(['truss30','trussF45'] as const).find(k=>equipmentFields[k].name===model);
+   onchange({...m,source:'manual',truss:match??m.truss,customTruss:match?undefined:model,customTrussKg:undefined});
+  }
  }
  const quantities=[['slingCount','Stropų kiekis, vnt.'],['shackleCount','Šekelių kiekis, vnt.']] as const;
  function setCount(input:HTMLInputElement,key:'slingCount'|'shackleCount'){
@@ -70,111 +103,142 @@
  }
 </script>
 
-<div class="bar">
- <div role="group" aria-label="Kabinimo duomenų šaltinis">
-  <button type="button" aria-pressed={fromDrawing} on:click={()=>changeSource('drawing')}>Iš brėžinio</button>
-  <button type="button" aria-pressed={!fromDrawing} on:click={()=>changeSource('manual')}>Rankinis</button>
- </div>
- {#if fromDrawing}<button class="secondary" type="button" on:click={ondrawings}>{sources.length?'Brėžiniai':'Įkelti brėžinį'}</button>{/if}
-</div>
-{#if fromDrawing}
- {#if !sources.length}
-  <p>Įkelkite VWX arba planą ir susiekite jį su šiuo ekranu.</p>
- {:else}
-  <div class="controls">
-   <label>Brėžinys<select value={hash??''} on:change={e=>changeSource('drawing',e.currentTarget.value)}>
-    {#if !sources.some(file=>file.hash===hash)}<option disabled value={hash??''}>{loading?'Įkeliama…':'Pasirinkite brėžinį'}</option>{/if}
-    {#each sources as file}<option value={file.hash}>{file.name}</option>{/each}
-   </select></label>
-   {#if groups.length}
-    <label>Ekranas brėžinyje<select value={matched?.id??''} on:change={e=>linkGroup(e.currentTarget.value)}>
-     <option value="" disabled={!m.drawingWall}>{m.drawingWall?'Grąžinti pradinį susiejimą':'Pasirinkite ekraną'}</option>
-     {#each groups as g}<option value={g.id}>{g.name} · {g.cols} × {g.rows}</option>{/each}
-    </select></label>
+<tr class:active aria-current={active?'true':undefined} on:focusin={select}>
+ <th scope="row">
+  <button type="button" class="name" aria-pressed={active} on:click={select} title={screen.name}>{screen.name}</button>
+  <button type="button" class="more" aria-label={'Papildomi nustatymai'+suffix} aria-expanded={open&&active}
+   on:click={details} title="Brėžinys, susiejimas ir svoriai">{open&&active?'▾':'▸'} {fromDrawing?'Brėžinys':'Rankinis'}</button>
+ </th>
+ <td>
+  <select value={fromDrawing?'drawing':m.mode} aria-label={'Montavimo būdas'+suffix} title={info.reason} on:change={e=>changeSource(e.currentTarget.value)}>
+   <option value="drawing">{fromDrawing?modeLabel:'Iš brėžinio'}</option>
+   <option value="hanging">Kabinamas{fromDrawing?' · rankinis':''}</option>
+   <option value="standing">Statomas{fromDrawing?' · rankinis':''}</option>
+  </select>
+ </td>
+ {#if info.mode==='hanging'}
+  <td><SupportCount compact {screen} {info} detected={truss.drawing?.points} onchange={n=>onchange(withSupportCount(screen,n,hash))}/></td>
+  <td>
+   <input aria-label={'Santvaros tipas'+suffix} type="text" list="beam-models" maxlength={shared?200:100} placeholder="Tikslinti"
+    value={info.trussName} title={shared?'Keičiama visiems santvaros „'+shared.name+'“ ekranams':info.trussName}
+    on:keydown={commitOnEnter} on:change={e=>setTruss(e.currentTarget.value)}/>
+   {#if shared}
+    <button class="more" type="button" on:click={details} title="Pakeitimai galioja visiems šios santvaros ekranams">{shared.name} · bendra</button>
+   {:else if fromDrawing&&m.drawingTrussName}
+    <button class="more" type="button" aria-label={'Grąžinti santvaros tipą iš brėžinio'+suffix} on:click={()=>setTruss('')}>↶ Iš brėžinio</button>
    {/if}
-  </div>
-  {#if view&&!loading}
-   <dl>
-    <div><dt>Montavimas</dt><dd>{info.mode==='standing'?'Statomas':info.mode==='hanging'?'Kabinamas':'Tikslinti'}</dd>
-     {#if info.mode!=='unknown'}<small>{info.reason}</small>{/if}</div>
-    {#if info.mode==='hanging'}
-     <div><dt>Santvara</dt><dd>{info.trussName||'Tikslinti'}</dd><small>{info.run}</small></div>
-    {/if}
-   </dl>
-   {#if scene&&!scene.ledAccessories&&!scene.objects.some(o=>o.trussModel)&&info.mode!=='standing'}
-    <p>Jei brėžinį įkėlėte ankstesnėje versijoje, iš naujo įkelkite originalų VWX, kad būtų perskaityti ir kabinimo priedai.</p>
-   {/if}
-  {/if}
- {/if}
-{:else}
- <div class="controls">
-  <label>Montavimo būdas<select value={m.mode} on:change={e=>onchange({...m,source:'manual',mode:e.currentTarget.value as Mounting['mode']})}>
-   <option value="hanging">Kabinamas</option><option value="standing">Statomas</option>
-  </select></label>
-  {#if info.shared}
-   <div><small>Santvara · riggingas</small><strong>{info.run} · {info.trussName||'Tikslinti'}</strong></div>
-  {:else if m.mode==='hanging'}
-   <label>Santvaros tipas<select value={m.customTruss!==undefined?'custom':m.truss} on:change={e=>setTruss(e.currentTarget.value)}>
-    <option value="trussF45">Global Truss F45</option><option value="truss30">Prolyte H30V</option><option value="custom">Kita santvara</option>
-   </select></label>
-   <label>Santvaros ilgis, m<input type="number" min="0.001" max="1000" step="any" placeholder="Pagal ekrano plotį" value={m.manualTrussM??''} on:change={e=>setLength(e.currentTarget,'manualTrussM')}/></label>
-  {/if}
- </div>
- {#if m.mode==='hanging'&&!info.shared&&m.customTruss!==undefined}
-  <div class="controls">
-    <label>Santvaros modelis<input type="text" maxlength="100" placeholder="Pvz., Global Truss F44P" value={m.customTruss} on:change={e=>onchange({...m,customTruss:e.currentTarget.value.trim()})}/></label>
-    <label>Santvaros svoris, kg/m<input type="number" min="0.001" max="1000" step="any" value={m.customTrussKg??''} on:change={e=>setLength(e.currentTarget,'customTrussKg')}/></label>
-  </div>
- {/if}
-{/if}
-{#if info.mode==='hanging'&&!loading}
- <h3>Nuo santvaros iki ekrano</h3>
- <div class="controls">
-  <div>
-   <label>Stropų ilgis, m<input type="number" required={!fromDrawing} min="0.001" max="1000" step="any" placeholder="Tikslinti" value={info.sling??''} on:keydown={commitOnEnter}
-    on:change={e=>setLength(e.currentTarget,fromDrawing?'drawingSlingM':'customSlingM')}/></label>
-   {#if fromDrawing&&m.drawingSlingM}
-    <button type="button" class="reset" on:click={()=>onchange({...m,drawingSlingM:undefined})}>↶ Grąžinti pagal brėžinį</button>
-   {:else if fromDrawing&&info.sling!==null}<small>Pagal brėžinį</small>{/if}
-  </div>
-  {#each quantities as [key,label]}
-   <div>
-    <label>{label}<input type="number" inputmode="numeric" min="0" max="10000" step="1" placeholder="Tikslinti"
-     value={plan.supported||m[key]!==undefined?plan[key]:''} on:change={e=>setCount(e.currentTarget,key)} on:keydown={commitOnEnter}/></label>
-    {#if m[key]!==undefined}
-     <button type="button" class="reset" aria-label={'Grąžinti automatinį kiekį · '+label} on:click={()=>onchange({...m,[key]:undefined})}>↶ {plan.supported?'Pagal plotį · '+plan.attachments:'Išvalyti'}</button>
-    {:else if plan.supported}<small>1 vnt. kas 0,5 m</small>{/if}
+  </td>
+  <td>
+   <div class:estimate>
+   {#if estimate}<span title="Apytikslis ilgis">≈</span>{/if}
+   <input aria-label={'Santvaros ilgis, m'+suffix} type="number" step="any" min="0.001" max={shared?10000:1000}
+    readonly={truss.overlap} title={truss.overlap?'Bendri segmentai. Ilgius keiskite segmentų sąraše.':shared?'Bendra santvara · '+shared.name:''}
+    value={length} placeholder="?" on:keydown={commitOnEnter} on:change={e=>setLength(e.currentTarget,'truss')}/>
    </div>
+   {#if truss.overlap}<small>Segmentai</small>
+   {:else if !shared&&(fromDrawing?m.drawingTrussM:m.manualTrussM)!==undefined}
+    <button class="more" type="button" aria-label={'Grąžinti santvaros ilgį'+suffix} on:click={()=>onchange({...m,[fromDrawing?'drawingTrussM':'manualTrussM']:undefined})}>↶ Auto</button>
+   {/if}
+  </td>
+  <td>
+   <input type="number" aria-label={'Stropų ilgis, m'+suffix} required={!fromDrawing} min="0.001" max="1000" step="any"
+    placeholder="?" value={info.sling??''} on:keydown={commitOnEnter} on:change={e=>setLength(e.currentTarget,slingKey)}/>
+   {#if fromDrawing&&m.drawingSlingM}
+    <button class="more" type="button" aria-label={'Grąžinti stropų ilgį iš brėžinio'+suffix} on:click={()=>onchange({...m,drawingSlingM:undefined})}>↶ Auto</button>
+   {:else if fromDrawing&&info.sling===null&&plan.slingCount}
+    <button class="more" type="button" aria-label={'Patvirtinti '+f(info.proposedSling??.5)+' m visam ekranui'+suffix} title={info.slingNote}
+     on:click={()=>onchange({...m,drawingHash:hash,drawingSlingM:info.proposedSling??.5})}>+ {f(info.proposedSling??.5)} m</button>
+   {/if}
+  </td>
+  {#each quantities as [key,label]}
+   <td>
+    <input type="number" aria-label={label+suffix} inputmode="numeric" min="0" max="10000" step="1" placeholder="?"
+     value={plan.supported||m[key]!==undefined?plan[key]:''} on:change={e=>setCount(e.currentTarget,key)} on:keydown={commitOnEnter}/>
+    {#if m[key]!==undefined}
+     <button type="button" class="more" aria-label={'Grąžinti automatinį kiekį · '+label+suffix} on:click={()=>onchange({...m,[key]:undefined})}>↶ {plan.supported?plan.attachments:'Valyti'}</button>
+    {/if}
+   </td>
   {/each}
-  {#if info.sling!==null&&![1,2,3].includes(info.sling)&&plan.slingCount}
-   <label>Vieno stropo svoris, kg<input type="number" min="0.001" max="1000" step="any" placeholder="Nežinomas" value={enteredSlingWeight(m,info.sling)??''} on:keydown={commitOnEnter} on:change={e=>setSlingWeight(e.currentTarget)}/></label>
-  {/if}
- </div>
- {#if fromDrawing&&info.sling===null&&plan.slingCount}
-  <div class="bar">
-   <small class="note">{info.slingNote||'Patikslinkite stropų ilgį.'}</small>
-   {#if info.proposedSling}
-    <button type="button" class="secondary" on:click={()=>onchange({...m,drawingHash:hash,drawingSlingM:info.proposedSling})}>Patvirtinti {f(info.proposedSling)} m visam ekranui</button>
-   {:else}
-    <button type="button" class="secondary" on:click={()=>onchange({...m,drawingHash:hash,drawingSlingM:.5})}>Naudoti 0,5 m</button>
+ {:else}
+  <td colspan="6" class="empty">
+   {#if info.mode==='standing'}Statomam ekranui kabinimo įrangos nereikia.
+   {:else}<button type="button" class="more" on:click={details}>Patikslinti brėžinį</button> arba pasirinkite montavimo būdą.{/if}
+  </td>
+ {/if}
+</tr>
+{#if open&&active}
+ <tr class="extra"><td colspan="8">
+  <div class="controls">
+   {#if fromDrawing}
+    {#if sources.length}
+     <label>Brėžinys<select value={hash??''} on:change={e=>changeSource('drawing',e.currentTarget.value)}>
+      {#if !sources.some(file=>file.hash===hash)}<option disabled value={hash??''}>{loading?'Įkeliama…':'Pasirinkite brėžinį'}</option>{/if}
+      {#each sources as file}<option value={file.hash}>{file.name}</option>{/each}
+     </select></label>
+     {#if groups.length}
+      <label>Ekranas brėžinyje<select value={matched?.id??''} on:change={e=>linkGroup(e.currentTarget.value)}>
+       <option value="" disabled={!m.drawingWall}>{m.drawingWall?'Grąžinti pradinį susiejimą':'Pasirinkite ekraną'}</option>
+       {#each groups as g}<option value={g.id}>{g.name} · {g.cols} × {g.rows}</option>{/each}
+      </select></label>
+     {/if}
+    {/if}
+    <button class="secondary" type="button" on:click={ondrawings}>{sources.length?'Brėžiniai':'Įkelti brėžinį'}</button>
+   {/if}
+   {#if info.mode==='hanging'}
+    {#if rigs?.length}
+     <label>Projekto santvara<select value={m.rigId??''} on:change={e=>onchange({...m,rigId:e.currentTarget.value||undefined})}>
+      <option value="">{fromDrawing?'Pagal brėžinį':'Atskira santvara'}</option>
+      {#each rigs as r}<option value={r.id}>{r.name} · {r.model}</option>{/each}
+     </select></label>
+    {/if}
+    {#if !fromDrawing&&!shared&&m.customTruss!==undefined}
+     <label>Santvaros svoris, kg/m<input type="number" min="0.001" max="1000" step="any" value={m.customTrussKg??''} on:keydown={commitOnEnter} on:change={e=>setLength(e.currentTarget,'customTrussKg')}/></label>
+    {/if}
+    {#if info.sling!==null&&![1,2,3].includes(info.sling)&&plan.slingCount}
+     <label>Vieno stropo svoris, kg<input type="number" min="0.001" max="1000" step="any" placeholder="Nežinomas" value={enteredSlingWeight(m,info.sling)??''} on:keydown={commitOnEnter} on:change={e=>setSlingWeight(e.currentTarget)}/></label>
+    {/if}
    {/if}
   </div>
- {/if}
+  {#if info.mode==='standing'&&!fromDrawing}<p>Norėdami susieti su brėžiniu, stulpelyje „Montavimas“ pasirinkite „Iš brėžinio“.</p>{/if}
+  {#if shared}<p>Santvaros „{shared.name}“ tipas ir ilgis bendri visiems prie jos priskirtiems ekranams.</p>{/if}
+  {#if fromDrawing}
+   <p>{info.reason} {info.run}</p>
+   {#if scene&&!scene.ledAccessories&&!scene.objects.some(o=>o.trussModel)&&info.mode!=='standing'}
+    <p>Įkelkite originalų VWX iš naujo, kad būtų perskaityti ir kabinimo priedai.</p>
+   {/if}
+  {/if}
+  {#if info.mode==='hanging'&&plan.supported}
+   <p>Stropai ir šekeliai skaičiuojami kas 0,5 m. Išvalius kiekio lauką vėl bus taikomas apskaičiuotas kiekis ({plan.attachments} vnt.).</p>
+  {/if}
+ </td></tr>
 {/if}
 <style>
- .bar,.bar div{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
- .bar{justify-content:space-between;margin:.5rem 0 1rem}
- .bar div{padding:3px;border:1px solid #3c5262;border-radius:8px;background:#111922;gap:3px}
- button[aria-pressed]{font-size:.84rem;padding:.54rem .95rem;border:0;border-radius:5px}
- button[aria-pressed=false]{background:transparent;color:#cedae4}
- button[aria-pressed=true]{background:#98e7d9;color:#10242e}
- .controls,dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));gap:.65rem 1rem;margin:.75rem 0}
- label,dt,p,small{font-size:.8rem;color:#b9c6d3;margin:0;min-width:0}
- label select,label input{font-size:.86rem;margin-top:.3rem;width:100%;min-width:0}
- dd{margin:.25rem 0;font-size:1rem;font-weight:650}dd,small{overflow-wrap:anywhere}
- .note{color:#ffca7c}
- p{margin-block:.75rem}h3{margin:1rem 0 .45rem;font-size:.86rem;color:#cddbe6;font-weight:600}
- .controls strong{display:block;overflow-wrap:anywhere;font-size:.9rem;margin-top:.6rem}
- .reset{border:0;background:transparent;font-size:.79rem;padding:.2rem 0;color:#98e7d9}
- .reset:hover{text-decoration:underline}
+ tr{--row-bg:#19222d;background:var(--row-bg)}
+ tr:hover{--row-bg:#1d2b37}tr.active{--row-bg:#203d40}tr.extra{--row-bg:#16272f}
+ th,td{padding:.29rem .38rem;text-align:left;border-bottom:1px solid #334250;vertical-align:top}
+ th{position:sticky;left:0;z-index:1;background:var(--row-bg);padding-left:.8rem}
+ .active th{box-shadow:inset 3px 0 #fff0a3}.active .name{color:#fff0a3}
+ input,select{height:2rem;font-size:.84rem;padding:.28rem .4rem;min-width:0;font-variant-numeric:tabular-nums}
+ input[type=number]{text-align:center}
+ .estimate{position:relative}.estimate span{position:absolute;top:.47rem;left:.35rem;color:#c5d5e0;pointer-events:none}
+ .estimate input{padding-left:1rem;padding-right:.15rem}
+ input:read-only{color:#b5c6d4}
+ .active input,.active select{border-color:#406363}
+ .name,.more{display:block;color:#e1edf9;background:none;text-align:left;padding:.13rem 0;font-size:.84rem;max-width:100%;overflow-wrap:anywhere;line-height:1.2}
+ .more,small{font-size:.73rem;color:#91e2d5;font-weight:500;line-height:1.25}
+ small{display:block;margin-top:.18rem;color:#bccddc}
+ .name:hover,.more:hover{text-decoration:underline}
+ .empty,p,label{font-size:.8rem;color:#b9c9d6}
+ .empty{vertical-align:middle}.empty button{display:inline}
+ .extra td{padding:.75rem 1rem}
+ .controls{display:flex;flex-wrap:wrap;gap:.65rem;align-items:end}
+ label{flex:1 1 11rem;min-width:0;max-width:22rem}
+ label select,label input{margin-top:.3rem}
+ p{margin:.5rem 0 0}
+ .controls button{height:2rem}
+ @container (max-width:840px){
+  input,select{font-size:.78rem;padding-inline:.3rem}
+  th,td{padding-inline:.25rem}
+  .name{font-size:.8rem}
+ }
 </style>

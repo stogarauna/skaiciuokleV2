@@ -8,6 +8,29 @@ import type {VwxScene,VwxObject} from './vwx-types.ts';
 type ModelView={model:VwxDrawing;scene?:VwxScene};
 type SceneReader=(model:VwxDrawing)=>Promise<VwxScene>;
 
+// Wall IDs are local to a file and layer. A folded screen can own several walls.
+export function mountingPanelOwners(panels:VwxScene['panels'],screens:Screen[],hash:string,
+ resolved:ReadonlyMap<string,{hash?:string}>){
+ const owners=new Map<string,string|null>();
+ const key=(layer:string,wall:string)=>JSON.stringify([layer,wall]);
+ for(const screen of screens){
+  const file=screen.mounting?.drawingHash??resolved.get(screen.id)?.hash;
+  if(file&&file!==hash)continue;
+  const source=mountScreen(screen).vwxSource;
+  if(!source)continue;
+  for(const id of source.wallIds){
+   const k=key(source.layerId,id);
+   owners.set(k,owners.has(k)?null:screen.id);
+  }
+ }
+ const result=new Map<string,string>();
+ for(const p of panels){
+  const id=owners.get(key(p.layerId,p.wallId));
+  if(id)result.set(p.id,id);
+ }
+ return result;
+}
+
 // Keep each scene once for a mounting view or one report, including projects with several VWX files.
 export function mountingDrawingReader(read:SceneReader){
  const cache=new Map<string,Promise<VwxScene>>();

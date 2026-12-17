@@ -144,7 +144,8 @@ export function panelStyles(panels:VwxScene['panels']){
 export function drawVwxScene(
  ctx:CanvasRenderingContext2D,width:number,height:number,scene:VwxScene,frame:ReturnType<typeof vwxBounds>,camera:VwxCamera,
  selected:string,pending:string,measurements:VwxViewSettings['measurements'],styles=panelStyles(scene.panels),modelAnchors=false,
- pointRoles:ReadonlyMap<string,VwxRigPointRole>=vwxRigPointRoles(scene),pointLabels:Record<string,string>={}
+ pointRoles:ReadonlyMap<string,VwxRigPointRole>=vwxRigPointRoles(scene),pointLabels:Record<string,string>|false={},
+ highlightedPanels?:ReadonlySet<string>
 ):VwxHits{
  const cy=Math.cos(camera.yaw),sy=Math.sin(camera.yaw),cp=Math.cos(camera.pitch),sp=Math.sin(camera.pitch);
  const [dx,dy,dz]=frame.half;
@@ -190,7 +191,7 @@ export function drawVwxScene(
    const q=panelFaces[i].map(j=>p[j]);
    const area=Math.abs((q[1][0]-q[0][0])*(q[2][1]-q[0][1])-(q[1][1]-q[0][1])*(q[2][0]-q[0][0]));
    if(area<.06)continue;
-   const color=panel.id===selected?'#fff0a3':colors[i<2?0:1];
+   const color=panel.id===selected||highlightedPanels?.has(panel.id)?'#fff0a3':colors[i<2?0:1];
    faces.push({q,id:panel.id,z:q.reduce((v,t)=>v+t[2],0)/4,color});
   }
  }
@@ -229,6 +230,7 @@ export function drawVwxScene(
   if(role==='video'){ctx.beginPath();ctx.arc(0,0,1.6,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();}
   ctx.restore();
   hits.push({id:o.id,poly:[p],depth:p[2],point:true});
+  if(pointLabels===false)continue;
   const label=rigPointLabel(role,pointLabels[o.id]??o.name);
   ctx.font='11px system-ui';const w=ctx.measureText(label).width+4;
   const spot=Array.from({length:6},(_,i)=>({x:x+6,y:y-4+i*14,w})).find(a=>!labels.some(b=>Math.abs(a.y-b.y)<13&&a.x<b.x+b.w&&b.x<a.x+a.w));

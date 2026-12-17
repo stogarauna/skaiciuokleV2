@@ -23,7 +23,7 @@
  import {projectTrusses} from '$lib/rigging-summary';
  import Mounting from '$lib/Mounting.svelte';
  import ModelViewBar from '$lib/ModelViewBar.svelte';
- import {resolveEquipmentWeights,withSupportCount,type EquipmentWeights} from '$lib/mounting';
+ import {resolveEquipmentWeights,type Mounting as MountSettings,type EquipmentWeights} from '$lib/mounting';
  import Power from '$lib/Power.svelte';
  import {defaultPowerSettings,type powerPlan,type PowerSettings} from '$lib/power';
  import type {PowerCircuitSelectionChange} from '$lib/manual-power';
@@ -77,6 +77,7 @@
  let mode:WorkspaceMode='screen';let tool:'select'|'edit'|'size'='select';let numbers=true;let dimensions=true;let zoom=100;
  let planImport:PlanImport;
  let riggingView=true;
+ $: mountOverview=sectionViews.mounting??(project.screens.length>1||baseView==='project');
  $: hasRigs=!!project.rigs?.length;
  $: hasDrawings=!!(project.drawings?.files.length||project.drawings?.vwxModels?.length);
  $: starting=!betaTitle&&!project.screens.length&&!hasDrawings&&!hasRigs&&(mode==='screen'||mode==='project');
@@ -124,17 +125,21 @@
  let layoutBusy=false;
  let pointRequest:{hash:string;screenId:string}|undefined;
  $: if(mode==='importPlan')drawingsVisited=true;else pointRequest=undefined;
- function markScreenPoints(hash:string){
-  pointRequest={hash,screenId:selected};
+ function markScreenPoints(hash:string,screenId:string){
+  selected=screenId;
+  pointRequest={hash,screenId};
   sectionViews={...sectionViews,importPlan:false};
   mode='importPlan';
  }
- function changePointCount(id:string,count:number|undefined,hash?:string){
-  const target=project.screens.find(s=>s.id===id);
-  if(!target)return;
-  const mounting=withSupportCount(target,count,hash);
+ function changeMounting(id:string,mounting:MountSettings){
+  if(!project.screens.some(s=>s.id===id))return;
+  selected=id;
   changeProject({...project,equipmentWeights:project.equipmentWeights??structuredClone(data.equipmentWeights),
    screens:project.screens.map(s=>s.id===id?{...s,mounting}:s)});
+ }
+ function changeBeam(id:string,patch:{model:string}|{length:number|null}){
+  if(!project.rigs?.some(r=>r.id===id))return;
+  changeProject({...project,rigs:project.rigs.map(r=>r.id===id?{...r,...patch}:r)});
  }
  let pending:{id:string;c:number;r:number}|null=null;
  let specSize:'small'|'large'='small';
@@ -179,13 +184,18 @@
   }catch{failedRestore=project;saveState='Nepavyko atkurti projekto';message='Nepavyko atkurti išsaugoto projekto. Galite atidaryti projekto JSON.';}
   if(!betaTitle&&location.hash==='#transport')mode='transport';
   else if(!betaTitle&&location.hash==='#rigging')openRigging();
+  else if(!betaTitle&&location.hash==='#kabinimas'&&selected)openScreenMount(selected);
   else openWithoutScreens();
   ready=true;
   if(!failedRestore)return startDrawingCacheSession(()=>drawingSources(project.drawings));
  });
  $: if(ready&&!betaTitle&&typeof window!=='undefined'){
   if(mode==='transport'&&location.hash!=='#transport')replaceState('#transport',{});
-  else if(mode!=='mounting'&&location.hash==='#rigging')replaceState(location.pathname+location.search,{});
+  else if(mode==='mounting'&&['#rigging','#kabinimas'].includes(location.hash)){
+   const tab=riggingView||!screen?'#rigging':'#kabinimas';
+   if(location.hash!==tab)replaceState(tab,{});
+  }
+  else if(mode!=='mounting'&&['#rigging','#kabinimas'].includes(location.hash))replaceState(location.pathname+location.search,{});
   else if(mode!=='transport'&&location.hash==='#transport')replaceState(location.pathname+location.search,{});
  }
  function focusModal(node:HTMLElement){const previous=document.activeElement as HTMLElement;const get=()=>Array.from(node.querySelectorAll<HTMLElement>('button,input,select,[tabindex="0"]')).filter(e=>!e.hasAttribute('disabled'));get()[0]?.focus();const handler=(e:KeyboardEvent)=>{if(e.key==='Escape'){showCatalog=false;}if(e.key==='Tab'){const items=get();const first=items[0],last=items.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}};node.addEventListener('keydown',handler);return {destroy(){node.removeEventListener('keydown',handler);previous?.focus();}};}
@@ -695,18 +705,16 @@
       <button type="button" class:chosen={riggingView||!screen} aria-pressed={riggingView||!screen} on:click={openRigging}>Riggingas ir komplektacija</button>
       <button type="button" class:chosen={!riggingView&&!!screen} aria-pressed={!riggingView&&!!screen} disabled={!screen} on:click={()=>riggingView=false}>Ekrano kabinimas</button>
      </div>
-     {#if riggingView||!screen}
-      <div class="empty-actions">
+     <div class="empty-actions">
        <button class="secondary" type="button" disabled={!undoStack.length} on:click={undo}>↶ Atšaukti</button>
        <button class="secondary" type="button" disabled={!redoStack.length} on:click={redo}>↷ Pakartoti</button>
-      </div>
-     {/if}
+     </div>
     </div>
     {#if riggingView||!screen}
      <RiggingPlanner {project} onchange={changeProject} onselect={openScreenMount} ondrawings={()=>mode='importPlan'}/>
     {:else}
-     <Mounting {screen} rigs={project.rigs} overview={sectionOverview('mounting',sectionViews,baseView)} ontoggle={()=>toggleSection('mounting')} screens={project.screens} drawings={project.drawings} weights={equipmentWeights} onchange={mounting=>update({mounting})}
-      onpoints={changePointCount} onmark={markScreenPoints} onselect={id=>selected=id} ondrawings={()=>mode='importPlan'} />
+     <Mounting {screen} rigs={project.rigs} overview={mountOverview} ontoggle={()=>sectionViews={...sectionViews,mounting:!mountOverview}} screens={project.screens} drawings={project.drawings} weights={equipmentWeights} onchange={changeMounting}
+      onbeam={changeBeam} onmark={markScreenPoints} onselect={id=>selected=id} ondrawings={()=>mode='importPlan'} />
     {/if}
    {:else if !screen}
     <div class="canvas-frame empty-project">

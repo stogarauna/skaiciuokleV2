@@ -104,7 +104,8 @@ test('a rig-only equipment sheet includes the rig and supplier without screen wi
  assert.equal(result.length,1);
  const text=result.flat().join(' ');
  assert.match(text,/Riggingo suvestinė/);
- assert.match(text,/Scenos tiltas Global Truss F45 12 m 4 2 × 2 m \+ 3 šek\. Kiti motorai, motorų tvirtinimai/);
+ assert.match(text,/Scenos tiltas Global Truss F45 12 m 4 2 × 2 m \+ 3 šek\. motorai, motorų tvirtinimai/);
+ assert.doesNotMatch(text,/Motorus montuoja/);
  assert.match(text,/Šekeliai, vnt\. 12 — 12 12 0/);
  assert.doesNotMatch(text,/UTP linijos|Stagebox|Maitinimo grandinės|Ekranų išdėstymas/);
 });

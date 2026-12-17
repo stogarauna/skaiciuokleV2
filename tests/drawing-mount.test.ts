@@ -4,7 +4,7 @@ import {makeScreen,parseProject,type Screen} from '../src/lib/project.ts';
 import {catalogWeights,configuredTruss,defaultMounting,mountingInfo,mountingSummary,validateMounting,withSupportCount} from '../src/lib/mounting.ts';
 import {inferMount,mountScreen,restoreMountSources,slingLengths,trussIdentity,withMountSource} from '../src/lib/drawing-mount.ts';
 import {emptyDrawings,remapVwxMounting} from '../src/lib/drawing-project.ts';
-import {mountingDrawingReader,readMountView,vwxMounting} from '../src/lib/vwx-mounting.ts';
+import {mountingDrawingReader,mountingPanelOwners,readMountView,vwxMounting} from '../src/lib/vwx-mounting.ts';
 import {projectHangingWeight,projectTrusses,riggingRows,trussStockRows} from '../src/lib/rigging-summary.ts';
 import {supportLoads} from '../src/lib/support-loads.ts';
 import {withDrawingSupportCount} from '../src/lib/vwx-rig-assignments.ts';
@@ -203,4 +203,54 @@ test('report groups screens only with the same point count and excludes standing
  const attachments=items.slice(0,2).map(s=>mountingSummary(s).lines.find(l=>l.group==='slings')?.quantity);
  assert.deepEqual(attachments,[4,4]);
  assert.equal(mountingInfo(manual,configuredTruss(manual)).points,0);
+});
+
+test('front view maps every face to its screen and rejects ambiguous or unrelated VWX walls',()=>{
+ const both=mountingPanelOwners(scene.panels,[screen],model.hash,new Map());
+ assert.deepEqual([...both],[['p0','A'],['p1','A']]);
+ const other={...screen,id:'B',mounting:{...screen.mounting!,drawingHash:'another'}};
+ const differentLayer={...screen,id:'C',vwxSource:{layerId:'reference',wallIds:['w1']}};
+ const remapped={...screen,mounting:{...screen.mounting!,drawingWall:{layerId,wallIds:['w2']}}};
+ const first={...screen,id:'D',vwxSource:{layerId,wallIds:['w1']}};
+ const screens=[other,differentLayer,remapped,first];
+ assert.deepEqual([...mountingPanelOwners(scene.panels,screens,model.hash,new Map())],[['p0','D'],['p1','A']]);
+ assert.equal(mountingPanelOwners(scene.panels,[...screens,screen],model.hash,new Map()).size,0);
+ const old={...screen,mounting:{...screen.mounting!,drawingHash:undefined}};
+ assert.equal(mountingPanelOwners(scene.panels,[old],model.hash,new Map([['A',{hash:'other'}]])).size,0);
+});
+
+test('VWX table edits preserve the drawing and replace the independent run in reports and inventory',async()=>{
+ const changed={...screen,mounting:{...screen.mounting!,drawingTrussM:2.5,drawingTrussName:'Global Truss F45'}};
+ const project={...parseProject({...proj,drawings:undefined,screens:[changed]}),drawings};
+ const result=await projectTrusses(project,mountingDrawingReader(async()=>scene));
+ const t=result.get('A')!;
+ assert.equal(t.source,'manual');
+ assert.equal(t.metres,2.5);
+ assert.equal(t.drawing?.points,2);
+ assert.equal(t.drawing?.sling,.4);
+ assert.equal(t.drawing?.trussKey,'trussF45');
+ assert.deepEqual(t.segmentIds,['seg']);
+ assert.equal(t.segments,undefined);
+ assert.ok(Math.abs(projectHangingWeight(project,catalogWeights(),result).groups.trusses-2.5*14.22)<1e-8);
+ assert.deepEqual(trussStockRows(project,result),[['Global Truss F45 · įvesta ranka','2,5 m']]);
+ const [row]=riggingRows(project,result);
+ assert.match(row[5],/Global Truss F45/);
+ assert.match(row[6],/2,5 m/);
+ const fresh=withMountSource(changed,'drawing','different');
+ assert.equal(fresh.mounting?.drawingTrussM,undefined);
+ assert.equal(fresh.mounting?.drawingTrussName,undefined);
+ assert.equal(validateMounting({...changed.mounting,drawingTrussM:0}),false);
+ assert.equal(validateMounting({...changed.mounting,drawingTrussName:' '}),false);
+});
+
+test('editing the model alone keeps the segment list, with one count for overlapping segments',async()=>{
+ const changed={...screen,mounting:{...screen.mounting!,drawingTrussName:'Global Truss F45'}};
+ const shared={...changed,id:'B',mounting:{...changed.mounting,drawingTrussM:9}};
+ const project={...proj,screens:[changed,shared]};
+ const result=await projectTrusses(project,mountingDrawingReader(async()=>scene));
+ assert.equal(result.get('B')?.overlap,true);
+ assert.equal(result.get('B')?.metres,2);
+ assert.match(result.get('B')?.issue??'',/ilgis netaikomas/);
+ assert.deepEqual(trussStockRows(project,result),[['Global Truss F45 · 2 m','1 vnt.']]);
+ assert.equal(projectHangingWeight(project,catalogWeights(),result).groups.trusses,2*14.22);
 });

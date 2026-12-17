@@ -51,8 +51,8 @@
  .compact{gap:.15rem;align-items:flex-start;flex-direction:column}
  .quantity button{font-size:1.15rem;width:2.3rem;height:2.3rem;padding:0}
  input{width:5.25rem;font-size:1rem;font-weight:650;font-variant-numeric:tabular-nums;padding:.4rem .3rem .4rem .65rem;text-align:center;height:2.3rem}
- .compact input{height:2rem;width:4.7rem;font-size:.88rem}
+ .compact .quantity{padding:0;width:100%;border:0}.compact input{height:2rem;width:100%;padding:.28rem .4rem;font-size:.86rem}
  small,.reset{font-size:.79rem;color:#bacbd6}
- .reset{border:0;background:transparent;padding:.3rem 0;color:#98e7d9;white-space:nowrap}
+ .reset{border:0;background:transparent;padding:.3rem 0;color:#98e7d9;white-space:normal}
  .reset:hover{text-decoration:underline}
 </style>

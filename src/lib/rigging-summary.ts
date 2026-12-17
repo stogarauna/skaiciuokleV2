@@ -6,7 +6,7 @@ import {trussIdentity} from './drawing-mount.ts';
 
 type RiggingProject=Pick<Project,'screens'|'drawings'|'rigs'>;
 type Segment={key:string;metres:number|null;estimated:boolean;identity?:ReturnType<typeof trussIdentity>};
-export type ReportTruss=TrussLength & {segments?:Segment[];pointIds?:string[];segmentIds?:string[];hash?:string};
+export type ReportTruss=TrussLength & {segments?:Segment[];pointIds?:string[];segmentIds?:string[];hash?:string;overlap?:boolean};
 const f=(value:number)=>value.toLocaleString('lt-LT',{maximumFractionDigits:3});
 
 export async function projectTrusses(project:RiggingProject,readDrawing:ReturnType<typeof mountingDrawingReader>){
@@ -31,7 +31,42 @@ export async function projectTrusses(project:RiggingProject,readDrawing:ReturnTy
   const hoists=new Set(view.scene.objects.filter(o=>o.kind==='hoist').map(o=>o.id));
   trusses.set(screen.id,{...truss,segments,hash,segmentIds:rig.selected,pointIds:rig.detected.pointIds.filter(id=>hoists.has(id))});
  }
+ applyDrawingTrussEdits(project,trusses);
  return trusses;
+}
+
+// A manual total replaces the inventory of an independent run. Never replace
+// individual pieces with a total if any piece also belongs to another run.
+function applyDrawingTrussEdits(project:RiggingProject,trusses:Map<string,ReportTruss>){
+ const seen=claimedSegments(project.rigs??[]);
+ const overlap=new Set<string>();
+ for(const t of trusses.values()){
+  if(t.shared||t.drawing?.mode!=='hanging')continue;
+  for(const {key} of t.segments??[]){
+   if(seen.has(key))overlap.add(key);
+   seen.add(key);
+  }
+ }
+ for(const {id,mounting:m} of project.screens){
+  const t=trusses.get(id);
+  if(!t?.drawing||t.shared||t.drawing.mode!=='hanging'||m?.source!=='drawing')continue;
+  if(t.segments?.some(p=>overlap.has(p.key)))t.overlap=true;
+  if(m.drawingTrussName){
+   const name=m.drawingTrussName,key=trussModelKey(name);
+   t.drawing={...t.drawing,trussName:name,trussKey:key};
+   for(const p of t.segments??[])p.identity={name,key};
+  }
+  if(m.drawingTrussM!==undefined){
+   if(t.overlap){
+    t.issue='Dalis segmentų naudojama kelis kartus. Bendras įvestas ilgis netaikomas. Patikrinkite projekto santvaras.';
+    continue;
+   }
+   t.metres=m.drawingTrussM;
+   t.source='manual';
+   delete t.segments;
+   delete t.issue;
+  }
+ }
 }
 function segmentLabel(part:Segment){
  if(part.metres===null)return 'ilgis nežinomas';

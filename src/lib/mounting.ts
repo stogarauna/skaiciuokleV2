@@ -28,6 +28,8 @@ export interface Mounting {
  shackleCount?:number;
  drawingHash?:string;
  drawingWall?:Screen['vwxSource'];
+ drawingTrussName?:string;
+ drawingTrussM?:number;
  drawingSlingM?:number;
  drawingSlingWeight?:{metres:number;kg:number};
  customSlingM?:number;
@@ -158,7 +160,8 @@ export function validateMounting(m:Mounting){
   [m.slingCount,m.shackleCount].some(n=>n!==undefined&&(!Number.isInteger(n)||n<0||n>10000))||
   (m.drawingHash!==undefined&&(typeof m.drawingHash!=='string'||!m.drawingHash))||
   (m.customTruss!==undefined&&(typeof m.customTruss!=='string'||m.customTruss.length>100))||
-  [m.drawingSlingM,m.customSlingM,m.customSlingKg,m.customTrussKg].some(n=>n!==undefined&&!validLength(n)))return false;
+  (m.drawingTrussName!==undefined&&(typeof m.drawingTrussName!=='string'||!m.drawingTrussName.trim()||m.drawingTrussName.length>100))||
+  [m.drawingTrussM,m.drawingSlingM,m.customSlingM,m.customSlingKg,m.customTrussKg].some(n=>n!==undefined&&!validLength(n)))return false;
  const wall=m.drawingWall;
  if(wall!==undefined&&(!wall||typeof wall.layerId!=='string'||!wall.layerId||!Array.isArray(wall.wallIds)||
   !wall.wallIds.length||!wall.wallIds.every(id=>typeof id==='string'&&!!id)||new Set(wall.wallIds).size!==wall.wallIds.length||

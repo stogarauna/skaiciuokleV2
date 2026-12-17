@@ -165,15 +165,15 @@ function drawRigAssignments(doc:jsPDF,project:Project,trusses:ReadonlyMap<string
    rig.shacklesPerMotor&&`${rig.shacklesPerMotor} šek.`].filter(Boolean).join(' + ');
   return [rig.name,rig.model||'Tikslinti',rig.length===null?'Tikslinti':f(rig.length,3)+' m',
    rig.motors===null?'Tikslinti':String(rig.motors),rig.motors===0?'—':kit||'—',
-   rig.motors===0?'—':rig.installMotors?'Mes':'Kiti',outside||'—',screens.join(', ')||'—'];
+   outside||'—',screens.join(', ')||'—'];
  });
- if(linked&&showLoads)body.push([{content:'Projekto santvarų taškų apkrovos neskaičiuojamos. Reikia įvertinti visų priskirtų ekranų vietas.',colSpan:8}]);
+ if(linked&&showLoads)body.push([{content:'Projekto santvarų taškų apkrovos neskaičiuojamos. Reikia įvertinti visų priskirtų ekranų vietas.',colSpan:7}]);
  autoTable(doc,{
   startY:tableStart(doc,startY),margin:{top:12,left:12,right:12,bottom:14},rowPageBreak:'avoid',
-  head:[['Santvara','Tipas','Ilgis','Motorai','Vienam motorui','Motorus montuoja','Kitų įranga',numbered?'Ekranų Nr.':'Ekranai']],body,
+  head:[['Santvara','Tipas','Ilgis','Motorai','Vienam motorui','Kitų įranga',numbered?'Ekranų Nr.':'Ekranai']],body,
   styles:{font:'OpenSans',fontStyle:'normal',fontSize:numbered?8.5:9,cellPadding:numbered?1:1.25,valign:'middle'},
   headStyles:{fillColor:[35,65,72]},
-  columnStyles:{0:{cellWidth:32},1:{cellWidth:37},2:{cellWidth:20},3:{cellWidth:17},4:{cellWidth:37},5:{cellWidth:34},6:{cellWidth:47}}
+  columnStyles:{0:{cellWidth:35},1:{cellWidth:42},2:{cellWidth:21},3:{cellWidth:19},4:{cellWidth:40},5:{cellWidth:56}}
  });
  return (doc as unknown as {lastAutoTable:{finalY:number}}).lastAutoTable.finalY+5;
 }

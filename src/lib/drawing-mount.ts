@@ -6,7 +6,8 @@ import type {VwxObject,VwxScene} from './vwx-types.ts';
 export function withMountSource(screen:Screen,source:Mounting['source'],drawingHash?:string):Screen{
  const m=screen.mounting??newMounting();
  const changed=drawingHash!==undefined && drawingHash!==m.drawingHash;
- return {...screen,mounting:{...m,source,...(changed?{drawingHash,drawingWall:undefined,drawingSlingM:undefined,drawingSlingWeight:undefined,drawingSupportCount:undefined}:{})}};
+ return {...screen,mounting:{...m,source,...(changed?{drawingHash,drawingWall:undefined,drawingSlingM:undefined,drawingSlingWeight:undefined,drawingSupportCount:undefined,
+  drawingTrussName:undefined,drawingTrussM:undefined}:{})}};
 }
 
 // Keep previously entered values available when opening an old project.
@@ -50,13 +51,13 @@ export function slingLengths(name:string){
  return [...new Set(found.filter(m=>m>0&&m<=1000))];
 }
 
-export function trussIdentity(o:VwxObject){
+export function trussIdentity(o:VwxObject):{key:Mounting['truss']|null;name:string}{
  const label=(o.trussModel||o.name).trim();
  const key=trussModelKey(label);
  if(key)return {key,name:equipmentFields[key].name};
  const name=label.replace(/\s+(?:Straight|Curved)(?: \[\w+\])?$/i,'')
   .replace(/\b(FD44|F31|F34P?|F44P?|B100RV)-(?:0?50|100|150|200|250|300|400)(?:-B)?$/i,'$1');
- return {key:null,name:/^(?:T[ -]?\d+|Truss|Santvara)$/i.test(name)?'':name};
+ return {key:null,name:/^(?:T[ -]?\d+|Truss|Santvara|N\/A|None)$/i.test(name)?'':name};
 }
 
 export function inferMount(screen:Screen,scene:VwxScene,parts:VwxObject[],points:number,assigned:boolean,selected:boolean):DrawingMount{
@@ -109,5 +110,5 @@ export function inferMount(screen:Screen,scene:VwxScene,parts:VwxObject[],points
   proposedSling!==undefined&&!complete?proposedSling.toLocaleString('lt-LT')+' m įrašyta '+marked.size+' iš '+walls.size+' sekcijų.':
   !proposedSling?'Brėžinyje nerastas stropų ilgis.':undefined;
  return {mode:'hanging',reason:top?'Ekrano pakabinimo įranga':assigned?'Priskirti kabinimo taškai':selected?'Pasirinkti segmentai':hangingLabel?'Sluoksnio arba klasės žyma':'Santvara virš ekrano',
-  run:[...runs].join(' / '),points,trussKey,trussName,sling,proposedSling,slingNote};
+  run:[...runs].filter(n=>!/^\s*(?:None|N\/A)\s*$/i.test(n??'')).join(' / '),points,trussKey,trussName,sling,proposedSling,slingNote};
 }
