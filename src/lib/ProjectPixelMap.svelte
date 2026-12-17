@@ -30,6 +30,11 @@
  export let selectedPiece='';
  export let cutting=false;
  let showRoutes=!!onroute,snapEdges=true;
+ type Panel='screens'|'settings'|'display';
+ let panel:Panel|null=cutting?'screens':null;
+ function togglePanel(next:Panel){
+  panel=panel===next?null:next;
+ }
  let view:MapView='output',busy=false,error='';
  const presets=[[1920,1080],[2560,1440],[3840,2160],[4096,2160],[7680,4320]];
  const outputFormats:PixelMapFormat[]=['png','jpg'];
@@ -400,11 +405,15 @@
   {/if}
   {#if view==='output'}
    <div class="history" role="group" aria-label="Veiksmų istorija">
-    <button title="Atšaukti (Ctrl+Z)" disabled={!onundo} on:click={()=>{error='';onundo?.();}}>↶ Atšaukti</button>
-    <button title="Pakartoti (Ctrl+Shift+Z)" disabled={!onredo} on:click={()=>{error='';onredo?.();}}>↷ Pakartoti</button>
+    <button aria-label="Atšaukti" title="Atšaukti (Ctrl+Z)" disabled={!onundo} on:click={()=>{error='';onundo?.();}}>↶</button>
+    <button aria-label="Pakartoti" title="Pakartoti (Ctrl+Shift+Z)" disabled={!onredo} on:click={()=>{error='';onredo?.();}}>↷</button>
    </div>
-   <label class="show-routes"><input type="checkbox" bind:checked={showRoutes}/> Rodyti komutaciją</label>
    <label class="show-routes" title="Laikykite Alt, jei norite laikinai išjungti pritraukimą"><input type="checkbox" bind:checked={snapEdges}/> Pritraukti prie kraštų</label>
+   <div class="menus">
+    <button class:active={panel==='screens'} aria-expanded={panel==='screens'} on:click={()=>togglePanel('screens')}>Ekranai ir dalijimas ▾</button>
+    <button class:active={panel==='settings'} aria-expanded={panel==='settings'} on:click={()=>togglePanel('settings')}>Raiška ir raštas ▾</button>
+    <button class:active={panel==='display'} aria-expanded={panel==='display'} on:click={()=>togglePanel('display')}>Rodymas ▾</button>
+   </div>
   {/if}
   {#if view==='scene'}<div class="exports">
    <button disabled={busy||!!issues.length||!!drag||!items.length} on:click={()=>save('png')}>Atsisiųsti PNG</button>
@@ -414,25 +423,39 @@
  {#if view==='output'}
   <div class="pages" role="group" aria-label="Išvestys">
    {#each outputs as out (out.id)}
-    {@const problems=outputIssues(packed.filter(item=>item.output===out.id),settings)}
-    <div class="output-card">
-    <button class="page" class:active={out.id===page} aria-pressed={out.id===page} aria-label={'OUT '+out.id}
+    <button class="page" aria-label={'OUT '+out.id} class:active={out.id===page} aria-pressed={out.id===page}
+     title={out.width+' × '+out.height+' px'}
      on:click={()=>selectPage(out.id)} on:dragover={acceptScreenDrag} on:drop={e=>dropOnTab(e,out.id)}>
-     <strong>OUT {out.id}</strong><small>{out.width} × {out.height} px</small>
+     <strong>OUT {out.id}</strong>{#if out.id===page}<small>{out.width} × {out.height}</small>{/if}
     </button>
-    <div class="out-downloads" role="group" aria-label={`OUT ${out.id} atsisiuntimas`}>
-     {#each outputFormats as format}
-      <button type="button" aria-label={`Atsisiųsti OUT ${out.id} ${format.toUpperCase()}`}
-       title={problems[0]??`Atsisiųsti OUT ${out.id} ${format.toUpperCase()}`}
-       disabled={busy||!!drag||!!problems.length}
-       on:click={()=>save(format,out.id)}>↓ {format.toUpperCase()}</button>
-     {/each}
-    </div>
-    </div>
    {/each}
-   <button class="add" disabled={pages.length>=maxMapOutputs} on:click={addOutput}>＋ Pridėti OUT</button>
+   <button class="add" aria-label="Pridėti OUT" disabled={pages.length>=maxMapOutputs} on:click={addOutput}>＋ OUT</button>
+   <div class="out-downloads" role="group" aria-label={'OUT '+page+' atsisiuntimas'}>
+    {#each outputFormats as format}
+     <button type="button" aria-label={'Atsisiųsti OUT '+page+' '+format.toUpperCase()}
+      title={issues[0]??'Atsisiųsti OUT '+page+' '+format.toUpperCase()}
+      disabled={busy||!!drag||!!issues.length} on:click={()=>save(format,page)}>↓ {format.toUpperCase()}</button>
+    {/each}
+   </div>
   </div>
  {/if}
+ {#if view==='output'&&panel==='display'}
+  <div class="tools navigation extras">
+   <label class="show-routes"><input type="checkbox" bind:checked={showRoutes}/> Rodyti komutaciją</label>
+  {#if !showRoutes}
+   <label><input type="checkbox" bind:checked={labels}/> Užrašai</label>
+   <label><input type="checkbox" bind:checked={grid}/> Ribos</label>
+   <label><input type="checkbox" bind:checked={numbers}/> Numeriai nuo 100 %</label>
+   <label><input type="checkbox" bind:checked={pixels}/> Pikseliai nuo 300 %</label>
+   <label title="Modulio plotis ir aukštis pikseliais. 0 išjungia tinklelį.">Modulis, px
+    <input type="number" min="0" max="16384" aria-label="Modulio plotis" bind:value={moduleX}/> ×
+    <input type="number" min="0" max="16384" aria-label="Modulio aukštis" bind:value={moduleY}/>
+   </label>
+  {/if}
+   <button disabled={!target||!visible.includes(target)} on:click={()=>target&&fit(target)}>Pasirinktas ekranas</button>
+  </div>
+ {/if}
+ {#if view==='scene'||panel==='settings'}
  <div class="settings">
   {#if view==='scene'}
    <ProjectTextField label="Projekto pavadinimas" value={project.name} fallback="Naujas LED projektas" onchange={(name,first)=>onchange({...project,name},first)}/>
@@ -459,7 +482,8 @@
    </select></label>
   {/if}
  </div>
- {#if view==='output'}
+ {/if}
+ {#if view==='output'&&panel==='screens'}
   <section class="tray" aria-label="Projekto ekranai išvestims">
    <div class="tray-heading"><h2>Projekto ekranai</h2><small>{packed.length?'Tempk ekraną į pasirinktą OUT arba spustelėk ekrano kortelę.':'Pasirink „Pridėti ekraną“ projekto šoninėje juostoje.'}</small></div>
    <div class="screen-list">
@@ -502,10 +526,11 @@
    {/if}
   </section>
  {/if}
+ <div class="editbar">
  {#if picked && (view==='scene'||picked.output===page)}
   <div class="selection">
    {#if view==='output'}<div class="current-name"><strong>{mapItemName(picked)} · {picked.width} × {picked.height} px</strong>
-    {#if picked.part}<small>Vieta visame ekrane · X {picked.part.sourceX}, Y {picked.part.sourceY} px</small>{/if}
+    {#if picked.part&&panel==='screens'}<small>Vieta visame ekrane · X {picked.part.sourceX}, Y {picked.part.sourceY} px</small>{/if}
    </div>
    {:else}<label>Ekranas<select value={picked.screen.id} on:change={e=>onselect(e.currentTarget.value)}>
     {#each project.screens as s}<option value={s.id}>{s.name}</option>{/each}
@@ -522,25 +547,17 @@
    {/each}
   </div>
  {/if}
- {#if error}<p class="problem" role="alert">{error}</p>{/if}
+
  <div class="tools navigation" role="group" aria-label="Žemėlapio mastelis">
   <button on:click={()=>fit()} title="F virš žemėlapio">Sutalpinti</button>
   <button on:click={()=>zoom(camera.scale/1.2)} aria-label="Atitolinti">−</button>
   <output>{+(camera.scale*dpr*100).toFixed(1)} %</output>
   <button on:click={()=>zoom(camera.scale*1.2)} aria-label="Priartinti">+</button>
   <button on:click={()=>zoom(1/dpr)} title="Vienas projekto pikselis vienam monitoriaus pikseliui">1:1</button>
-  <button disabled={!target||!visible.includes(target)} on:click={()=>target&&fit(target)}>Pasirinktas ekranas</button>
-  {#if view==='output'&&!showRoutes}
-   <label><input type="checkbox" bind:checked={labels}/> Užrašai</label>
-   <label><input type="checkbox" bind:checked={grid}/> Ribos</label>
-   <label><input type="checkbox" bind:checked={numbers}/> Numeriai nuo 100 %</label>
-   <label><input type="checkbox" bind:checked={pixels}/> Pikseliai nuo 300 %</label>
-   <label title="Modulio plotis ir aukštis pikseliais. 0 išjungia tinklelį.">Modulis, px
-    <input type="number" min="0" max="16384" aria-label="Modulio plotis" bind:value={moduleX}/> ×
-    <input type="number" min="0" max="16384" aria-label="Modulio aukštis" bind:value={moduleY}/>
-   </label>
-  {/if}
+  {#if view==='scene'}<button disabled={!target||!visible.includes(target)} on:click={()=>target&&fit(target)}>Pasirinktas ekranas</button>{/if}
  </div>
+ </div>
+ {#if error}<p class="problem" role="alert">{error}</p>{/if}
  <div class="preview" class:panning={!!pan} bind:this={viewport} bind:clientWidth={vw} bind:clientHeight={vh}
   role="group" aria-label="Žemėlapio peržiūra" on:wheel|nonpassive={wheel} on:pointerdown={beginPan}
   on:pointermove={panMove} on:pointerup={endPan} on:pointercancel={endPan} on:lostpointercapture={endPan}>
@@ -552,7 +569,7 @@
    {#if showRoutes && view==='output'}
     <SignalMapLayer items={visible} size={frameSize}/>
    {/if}
-   {#if view==='output'&&!items.length}<div class="empty">Tuščias OUT {page}</div>{/if}
+   {#if view==='output'&&!items.length}<div class="empty"><button on:click={()=>panel='screens'}>Priskirti ekraną į OUT {page}</button></div>{/if}
    {#each visible as p (mapItemKey(p))}
     <button class="hit" class:current={picked&&mapItemKey(p)===mapItemKey(picked)}
      style={`left:${100*p.x/frameSize.width}%;top:${100*p.y/frameSize.height}%;width:${100*p.width/frameSize.width}%;height:${100*p.height/frameSize.height}%`}
@@ -588,7 +605,7 @@
  .mapper button{cursor:pointer}.mapper button:disabled{opacity:.42;cursor:default}.mapper button:hover:not(:disabled){border-color:#68d7c6}
  .switch button{border-color:transparent;background:transparent}.mapper button.active{background:#22463f;color:#96f4df;border-color:#427f72}
  .exports button:first-child{background:#83e3cf;color:#102923;font-weight:650;border-color:#83e3cf}
- .output-card{display:grid;gap:3px}.out-downloads{display:flex;gap:3px}
+ .out-downloads{display:flex;gap:3px}
  .out-downloads button{flex:1;min-height:32px;padding:4px 8px;color:#b9e5db;font-size:.78rem}
  .mapper label{display:grid;gap:5px;font-size:.83rem;color:#bacbd6}.settings,.selection{align-items:flex-end;column-gap:12px}
  .mapper input[type=text]{width:110px;font-variant-numeric:tabular-nums}.mapper select{max-width:100%}.mapper input[type=color]{width:54px;padding:4px;cursor:pointer}.times{align-self:flex-end;margin-bottom:12px;color:#8da4b2}
@@ -610,6 +627,28 @@
  .pages{padding-bottom:4px;gap:8px}.mapper .page{display:grid;gap:3px;text-align:left;padding:8px 14px;min-width:124px}.page small,.screen-list small{font: .75rem monospace;color:#b2c6d0}.mapper .page.active{box-shadow:inset 0 -2px #83e3cf}
  .mapper .add{border-style:dashed}.tray{padding:10px 14px 14px;border-top:1px solid var(--line,#354352)}.tray-heading{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:8px}.tray-heading h2{font-size:.95rem;margin:0}.tray-heading small{color:#b5c7d1;font-size:.82rem}
  .screen-list{display:flex;flex-direction:row;gap:7px;flex-wrap:wrap;max-height:172px;overflow:auto}.mapper .screen-list button{display:grid;gap:3px;min-width:124px;max-width:100%;text-align:left;border-left:4px solid var(--screen-color);cursor:grab}.screen-list strong,.current-name{overflow-wrap:anywhere}.mapper .screen-list .picked{background:#253a46;outline:1px solid #a4c1ce;outline-offset:-2px}.mapper .assign{margin-top:10px;background:#24463f;color:#b6f2df}
- .empty{position:absolute;inset:0;display:grid;place-items:center;color:#90a3b1;pointer-events:none}.art.drop-target{outline:3px solid #83e3cf}.tools{display:flex;gap:8px;flex-wrap:wrap;padding:10px 14px 0}.current-name{align-self:center}
+ .empty{position:absolute;inset:0;display:grid;place-items:center;color:#90a3b1;pointer-events:none}.empty button{pointer-events:auto}.art.drop-target{outline:3px solid #83e3cf}.tools{display:flex;gap:8px;flex-wrap:wrap;padding:10px 14px 0}.current-name{align-self:center}
  .split-controls{display:flex;align-items:flex-end;flex-wrap:wrap;gap:8px;border:0;border-top:1px solid var(--line,#354352);padding:6px 0 0;margin:12px 0 0;min-width:0}.split-controls legend{padding:0 8px 0 0;font-size:.85rem;font-weight:650}.split-options{display:flex;flex-wrap:wrap;gap:5px}.current-name small{display:block;margin-top:4px;font: .75rem monospace;color:#b2c6d0}
+
+ .mapper .top,.mapper .pages,.editbar,.mapper .extras{padding:8px 12px;gap:8px}
+ .mapper .top{justify-content:flex-start}
+ .mapper .menus,.editbar{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+ .menus,.out-downloads,.editbar .navigation{margin-left:auto}
+ .mapper .history button{font-size:1.13rem;line-height:1;width:34px;padding:0}
+ .mapper button:not(.hit),.mapper select,.mapper input:not([type=checkbox]){min-height:34px;padding:5px 9px;font-size:.82rem}
+ .mapper .page{display:flex;align-items:center;gap:8px;min-width:0}
+ .mapper .page small{color:#a1dbd0}
+ .mapper .out-downloads button{white-space:nowrap;color:#97ead6}
+ .editbar{border-top:1px solid var(--line,#354352)}
+ .editbar .selection,.editbar .navigation{padding:0;gap:6px;align-items:center}
+ .mapper .selection label{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+ .mapper .selection input[type=text]{width:86px}
+ .mapper .selection input[type=color]{width:36px;padding:2px}
+ .current-name{font-size:.83rem;margin-right:6px}
+ .mapper .navigation output{min-width:54px;font-size:.82rem}
+ .mapper .preview{width:100%;height:auto;aspect-ratio:16/9;min-height:300px;max-height:68vh}
+ .mapper .preview canvas{position:absolute;inset:0}
+ .mapper .extras,.mapper .settings,.mapper .tray{background:#101922}
+ .mapper .extras input[type=checkbox]{min-height:0;accent-color:#83e3cf}
+ @media(max-width:850px){.menus,.editbar .navigation{margin-left:0}}
 </style>
