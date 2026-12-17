@@ -216,3 +216,27 @@ export function totals(plan:Plan,placed:Place[]){
  return {used:used/100,free:(length-used)/100,kg,unknown,capacity,
   volume:volume/1e6,totalVolume:length*width*height/1e6,freeFloor:(length*width-floor)/1e4};
 }
+
+export type Fleet=Plan|{trucks:Plan[];active:number};
+export function validFleet(value:Fleet){
+ if(!value||typeof value!=='object')return false;
+ if(!('trucks' in value))return validPlan(value);
+ return Array.isArray(value.trucks)&&Number.isInteger(value.active)&&value.active>=0&&
+  value.active<value.trucks.length&&value.trucks.every(p=>validPlan(p)&&!('trucks' in p));
+}
+export function trucksOf(value:Fleet):Plan[]{
+ return 'trucks' in value?value.trucks:[value];
+}
+export function fleetOf(trucks:Plan[],active:number):Fleet{
+ if(!trucks.length)throw Error('Reikia bent vienos transporto priemonės.');
+ return trucks.length===1?trucks[0]:{trucks,active:Math.max(0,Math.min(active,trucks.length-1))};
+}
+export function splitRemainder(plan:Plan,result:Layout):[Plan,Plan]{
+ const kept:Line[]=[],rest:Line[]=[];
+ plan.lines.forEach((line,i)=>{
+  const left=(result.missed[i]??0)+(result.overweight[i]??0);
+  if(left<line.qty)kept.push({...line,qty:line.qty-left});
+  if(left)rest.push({...line,qty:left});
+ });
+ return [{...plan,positions:undefined,lines:kept},{...plan,positions:undefined,lines:rest}];
+}

@@ -1,5 +1,5 @@
 <script lang="ts">
- import Transport from '$lib/Transport.svelte';
+ import Transport from '$lib/TransportFleet.svelte';
  import type {Box as CargoBox} from '$lib/transport';
  import {replaceState} from '$app/navigation';
  import ProjectPixelMap from '$lib/ProjectPixelMap.svelte';
@@ -583,11 +583,15 @@
      <a class="button secondary" href="/admin#beta-versijos">← Beta versijos</a>
     {:else}
     <nav class="workspace-tabs" aria-label="Darbo aplinka">
+     {#if mode==='transport'}
+      <button class="secondary" on:click={()=>openBase(baseView)}>← Grįžti</button>
+     {:else}
      <div class="segmented" role="group" aria-label="Peržiūros">
       {#each viewTabs as tab (tab.id)}
        <button type="button" class:chosen={baseView===tab.id} aria-pressed={baseView===tab.id} on:click={()=>openBase(tab.id)}>{tab.label}</button>
       {/each}
      </div>
+     {/if}
      <div class="segmented" role="group" aria-label="Darbo režimai">
       {#each workTabs as tab (tab.id)}
        <button type="button" class:chosen={mode===tab.id} aria-pressed={mode===tab.id} on:click={()=>mode=tab.id}>{tab.label}</button>

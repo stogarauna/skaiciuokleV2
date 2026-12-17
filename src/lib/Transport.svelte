@@ -1,7 +1,8 @@
 <script lang="ts">
  import Transport3D from './Transport3D.svelte';
  let three=true;
- import {vehicles,orders,totals,validBox,validPlan,type Order,type Line,pack,fits,supports,type Box,type Plan,type Place} from './transport';
+ export let onsplit:(current:Plan,next:Plan)=>void;
+ import {splitRemainder,vehicles,orders,totals,validBox,validPlan,type Order,type Line,pack,fits,supports,type Box,type Plan,type Place} from './transport';
  export let boxes:Box[],admin:boolean,plan:Plan,onchange:(p:Plan)=>void;
  let choice=0,qty=1,level=1,selected='',notice='',raw='',busy=false,svg:SVGSVGElement;
  let drag:{p:Place;dx:number;dy:number}|null=null,preview:Place|null=null;
@@ -98,6 +99,11 @@
   <b>Tūris {f(stats.volume)} / {f(stats.totalVolume)} m³</b><b>Laisvos grindys {f(stats.freeFloor)} m²</b>
   <div class="meter" aria-hidden="true"><div style:width={100*stats.used*100/vehicle[1]+'%'}></div></div>
  </div>
+ {#if result.placed.length<count}
+  <div class="row"><button on:click={()=>{
+   if(!plan.positions||confirm('Perkėlus likutį, šio sunkvežimio dėžės bus išdėstytos iš naujo. Tęsti?'))onsplit(...splitRemainder(plan,result));
+  }}>Perkelti nepakrautas dėžes į naują transportą ({count-result.placed.length})</button></div>
+ {/if}
  {#if stats.unknown}<strong class="warn">Nežinomas {stats.unknown} pakrautų dėžių svoris. Bendro svorio patikrinti negalima.</strong>{/if}
  {#if stats.kg>stats.capacity}<strong class="warn">Keliamoji galia viršyta {f(stats.kg-stats.capacity)} kg.</strong>{/if}
  <div class="row"><button aria-pressed={three} on:click={()=>three=true}>3D</button><button aria-pressed={!three} on:click={()=>three=false}>2D</button>{#if !three}<label>Sluoksnis<select bind:value={level}>{#each Array(levels) as _,i}<option value={i+1}>{i+1}</option>{/each}</select></label>{/if}<button disabled={!active||plan.lines[active.line].rotate===false} on:click={()=>active&&move({...active,l:active.w,w:active.l})}>Pasukti 90°</button><button disabled={!count} on:click={()=>settings({order:plan.order??'compact'})}>Išdėstyti automatiškai</button></div>

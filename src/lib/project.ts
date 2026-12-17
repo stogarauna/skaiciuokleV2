@@ -1,6 +1,6 @@
 import {validMapSettings,validScreenMap,type MapSettings,type ScreenMap} from './map-layout.ts';
 import {validBridle,type Bridle} from './bridle.ts';
-import {cargoName,validPlan,type Plan} from './transport.ts';
+import {cargoName,validFleet,trucksOf,type Fleet} from './transport.ts';
 import {validateMounting,equipmentKeys,type Mounting,type EquipmentWeights} from './mounting.ts';
 import {validateSignalSettings,type SignalSettings} from './signal.ts';
 import {validatePowerSettings,type PowerSettings} from './power.ts';
@@ -14,7 +14,7 @@ export interface Panel {
  power:number|null; weightKg:number|null; [key:string]:unknown;
 }
 export interface Screen { pixelMap?:ScreenMap; id:string; name:string; panel:Panel; cols:number; rows:number; removed:string[]; mixed?:MixedPanels; vwxSource?:{layerId:string;wallIds:string[];folded?:boolean}; x:number; y:number; curvature?:{angleDeg:number}; mounting?:Mounting; signal?:SignalSettings; powerRouting?:PowerSettings }
-export interface Project { pixelMap?:MapSettings; version:1; revision?:string; name:string; screens:Screen[]; equipmentWeights?:EquipmentWeights; fohDiagram?:FohDiagram; transport?:Plan; bridle?:Bridle; drawings?:DrawingProject }
+export interface Project { pixelMap?:MapSettings; version:1; revision?:string; name:string; screens:Screen[]; equipmentWeights?:EquipmentWeights; fohDiagram?:FohDiagram; transport?:Fleet; bridle?:Bridle; drawings?:DrawingProject }
 export const uid=()=>globalThis.crypto.randomUUID();
 export function makeScreen(panel:Panel,index=0):Screen { return {id:uid(),name:index===0?'Pagrindinis ekranas':`Ekranas ${index+1}`,panel:structuredClone(panel),cols:8,rows:5,removed:[],x:index*5,y:0}; }
 export function stats(s:Screen){
@@ -50,7 +50,7 @@ export function parseProject(value:unknown,catalog:Panel[]=[]):Project {
  if(p.equipmentWeights!==undefined&&(!p.equipmentWeights||equipmentKeys.some(k=>p.equipmentWeights![k]!==null&&(!Number.isFinite(p.equipmentWeights![k])||p.equipmentWeights![k]!<0))))throw Error('Netinkami įrangos svoriai.');
  if(p.fohDiagram!==undefined&&!validateFoh(p.fohDiagram))throw Error('Netinkami FOH signalo schemos duomenys.');
  if(p.bridle!==undefined&&!validBridle(p.bridle))throw Error('Netinkami bridle duomenys.');
- if(p.transport!==undefined&&!validPlan(p.transport))throw Error('Netinkamas pakrovimo planas.');
+ if(p.transport!==undefined&&!validFleet(p.transport))throw Error('Netinkamas pakrovimo planas.');
  if(p.drawings!==undefined&&!validDrawings(p.drawings))throw Error('Netinkami brėžinių duomenys.');
  if(p.pixelMap!==undefined&&!validMapSettings(p.pixelMap))throw Error('Netinkamos „Pixel Map“ išvesties parinktys.');
  const ids=new Set<string>();
@@ -74,7 +74,7 @@ export function parseProject(value:unknown,catalog:Panel[]=[]):Project {
  if(s.removed.some(k=>typeof k!=='string'||!/^\d+,\d+$/.test(k)||Number(k.split(',')[0])>=s.cols||Number(k.split(',')[1])>=s.rows)||new Set(s.removed).size!==s.removed.length)throw Error('Netinkamas panelių išdėstymas.');
  }
  const project=structuredClone(p);
- for(const line of project.transport?.lines??[])line.name=cargoName(line.name);
+ if(project.transport)for(const truck of trucksOf(project.transport))for(const line of truck.lines)line.name=cargoName(line.name);
  if(project.revision!==undefined)project.revision=getProjectRevision(project);
  project.screens=project.screens.map(screen=>({...screen,panel:resolvePanelDepth(screen.panel,catalog),
   ...(screen.mixed?{mixed:{...screen.mixed,large:resolvePanelDepth(screen.mixed.large,catalog)}}:{})}));

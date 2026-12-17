@@ -57,3 +57,21 @@ for(const vehicle of [6,9]){
  for(const p of full)assert.ok(p.level<=2&&fits(p,full.filter(b=>p!==b),stacked));
 }
 assert.equal(pack({...demo,vehicle:9}).placed.length,120);
+
+import {fleetOf,trucksOf,validFleet,splitRemainder} from '../src/lib/transport.ts';
+const first={vehicle:6,order:'compact',lines:mixedLines};
+assert.ok(validFleet(first));
+const [loaded,rest]=splitRemainder(first,pack(first));
+const fleet=fleetOf([loaded,{...rest,vehicle:9}],1);
+assert.ok(validFleet(fleet));
+assert.equal(pack(loaded).placed.length,33);
+assert.equal(pack(rest).placed.length,3);
+assert.deepEqual(trucksOf(JSON.parse(JSON.stringify(fleet))),JSON.parse(JSON.stringify([loaded,{...rest,vehicle:9}])));
+assert.equal(trucksOf(fleet).flatMap(t=>t.lines).reduce((n,l)=>n+l.qty,0),36);
+assert.equal(fleetOf([loaded],1),loaded);
+assert.ok(!validFleet({trucks:[],active:0}));
+assert.ok(!validFleet({trucks:[loaded,rest],active:2}));
+assert.ok(!validFleet({trucks:[loaded,{...rest,vehicle:-1}],active:0}));
+const [under,above]=splitRemainder(small,pack(small));
+assert.equal(above.lines[0].qty,2);
+assert.equal(under.lines[0].qty,1);
