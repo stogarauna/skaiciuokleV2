@@ -138,7 +138,7 @@
   <td>
    <TrussPicker label={'Santvaros tipas'+suffix} {projectModels} maxlength={shared?200:100}
     value={info.trussName} title={shared?'Keičiama visiems santvaros „'+shared.name+'“ ekranams':info.trussName}
-    onchange={setTruss}/>
+    onopen={select} onchange={setTruss}/>
    {#if shared}
     <button class="more" type="button" on:click={details} aria-expanded={open&&active} title="Santvaros nustatymai">{open&&active?'▾':'▸'} {shared.name}</button>
    {:else if fromDrawing&&m.drawingTrussName}

@@ -47,7 +47,8 @@
  $: equipmentWeights=resolveEquipmentWeights(project.equipmentWeights,data.equipmentWeights);
  let project:Project={version:1,revision:defaultProjectRevision,name:'Naujas LED projektas',screens:[]};
  let selected='';
- let ready=false;let saveState='';let message='';let showCatalog=false;let query='';
+ export let updateAvailable=false;
+ let ready=false;let savedLocally=false;let saveState='';let message='';let showCatalog=false;let query='';
  let failedRestore:Project|undefined;
  let clearedProject:Project|undefined;
  const viewTabs=[{id:'screen',label:'Ekranas'},{id:'project',label:'Projektas'}] as const;
@@ -189,12 +190,20 @@
  });
  $: if(ready&&!betaTitle&&typeof window!=='undefined'){
   if(mode==='transport'&&location.hash!=='#transport')replaceState('#transport',{});
-  else if(mode==='mounting'&&location.hash==='#rigging')replaceState('#kabinimas',{});
+  else if(mode==='mounting'&&location.hash!=='#kabinimas')replaceState('#kabinimas',{});
   else if(mode!=='mounting'&&['#rigging','#kabinimas'].includes(location.hash))replaceState(location.pathname+location.search,{});
   else if(mode!=='transport'&&location.hash==='#transport')replaceState(location.pathname+location.search,{});
  }
  function focusModal(node:HTMLElement){const previous=document.activeElement as HTMLElement;const get=()=>Array.from(node.querySelectorAll<HTMLElement>('button,input,select,[tabindex="0"]')).filter(e=>!e.hasAttribute('disabled'));get()[0]?.focus();const handler=(e:KeyboardEvent)=>{if(e.key==='Escape'){showCatalog=false;}if(e.key==='Tab'){const items=get();const first=items[0],last=items.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}};node.addEventListener('keydown',handler);return {destroy(){node.removeEventListener('keydown',handler);previous?.focus();}};}
- function persist(p:Project){if(p===failedRestore)return;try{localStorage.setItem('led-studija-project-v1',JSON.stringify(p));saveState='Išsaugota šiame įrenginyje';}catch{saveState='Nepavyko išsaugoti';}}
+ function persist(p:Project){
+  savedLocally=false;
+  if(p===failedRestore)return;
+  try{
+   localStorage.setItem('led-studija-project-v1',JSON.stringify(p));
+   savedLocally=true;
+   saveState='Išsaugota šiame įrenginyje';
+  }catch{saveState='Nepavyko išsaugoti';}
+ }
  function checkpoint(entry:HistoryEntry={project:JSON.stringify(project)}){
   undoStack=[...undoStack.slice(-39),entry];
   redoStack=[];
@@ -604,6 +613,12 @@
    <button class="primary" aria-label="Suvestinė" aria-haspopup={project.screens.length?'dialog':undefined} on:click={e=>openReport(e.currentTarget)} disabled={rigReportBusy||(!project.screens.length&&!hasRigs)}>↓ <span>{rigReportBusy?'Ruošiamas PDF…':'Suvestinė'}</span></button>
    {#if data.user.role==='admin'}<a href="/admin" class="button secondary">Administravimas</a>{/if}<form method="POST" action="/logout"><button class="secondary" title={data.user.username}>Atsijungti</button></form></div>
  </header>
+ {#if updateAvailable}
+  <div class="catalog-notice update-notice" role="status">
+   <span>Yra nauja LED studijos versija.{#if !savedLocally} Prieš atnaujindami išsaugokite projektą faile.{/if}</span>
+   <button type="button" class="secondary" disabled={!savedLocally||fileBusy||drawingBusy||opening} on:click={()=>window.location.reload()}>Atnaujinti</button>
+  </div>
+ {/if}
  {#if data.catalogNotice}<p class="catalog-notice" role="status">{data.catalogNotice}</p>{/if}
  <div class="workspace" class:beta-workspace={!!betaTitle||mode==='transport'||starting} class:without-screens={!screen}>
   <aside class="sidebar">
@@ -810,6 +825,8 @@
 
 <style>
  .catalog-notice{margin:0;padding:8px 20px;background:#302a1d;color:#f8df9c;font-size:13px}
+ .update-notice{display:flex;align-items:center;justify-content:center;gap:12px;background:#163331;color:#a6f2e7}
+ .update-notice button{padding:6px 12px;border-color:#457870}
  @media print{.catalog-notice{display:none}}
  .project-fields{display:grid;grid-template-columns:minmax(6rem,25rem) minmax(5.6rem,8rem);gap:10px}
  @media(max-width:940px){
