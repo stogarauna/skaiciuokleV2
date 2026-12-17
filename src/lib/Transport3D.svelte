@@ -2,14 +2,20 @@
  import {vehicles,type Place,type Plan} from './transport';
  export let plan:Plan, placed:Place[], selected:string;
  export let onselect:(p:Place)=>void, onmove:(p:Place)=>void;
- let width=800,height=410,yaw=-28,pitch=30,zoom=1,cut=0;
+ let width=800,height=410,yaw=-16,pitch=25,zoom=1,cut=0;
  let gesture:{id:number;x:number;y:number;yaw:number;pitch:number;box?:Place}|null=null;
  let ghost:Place|null=null;
  $: [,length,depth,roof]=vehicles[plan.vehicle];
- $: scale=Math.min((width-42)/Math.hypot(length,depth),(height-45)/(roof+Math.hypot(length,depth)*.45))*zoom;
+ const rad=Math.PI/180;
+ let wide=false;
+ // Orthographic bounds after rotateY and rotateX, including the roof.
+ $: across=Math.abs(Math.cos(yaw*rad))*length+Math.abs(Math.sin(yaw*rad))*depth;
+ $: away=Math.abs(Math.sin(yaw*rad))*length+Math.abs(Math.cos(yaw*rad))*depth;
+ $: rise=roof*Math.cos(pitch*rad)+away*Math.sin(pitch*rad);
+ $: scale=Math.max(.01,Math.min((width-36)/across,(height-36)/rise))*zoom;
  $: layers=Math.max(1,...placed.map(b=>b.level));
  $: if(cut>layers)cut=0;
- const rad=Math.PI/180;
+
  function start(e:PointerEvent,box?:Place){
   if(e.button!==0||gesture)return;
   e.stopPropagation();
@@ -32,10 +38,13 @@
   ghost=null;gesture=null;
  }
  function resize(factor:number){zoom=Math.max(.45,Math.min(4,zoom*factor));}
- function reset(){yaw=-28;pitch=30;zoom=1;}
+ function reset(){yaw=-16;pitch=25;zoom=1;}
 </script>
+<svelte:window on:keydown={e=>{if(e.key==='Escape')wide=false;}}/>
+<div class="viewer" class:wide>
 <div class="tools">
  <label>Rodyti <select bind:value={cut}><option value={0}>Visus sluoksnius</option>{#each Array(layers) as _,i}<option value={i+1}>Iki {i+1} sluoksnio</option>{/each}</select></label>
+ <button aria-pressed={wide} on:click={()=>wide=!wide}>{wide?'Grįžti į planą':'Išplėsti 3D'}</button>
  <button on:click={()=>resize(.85)} aria-label="Atitolinti">−</button><button on:click={reset}>Sutalpinti</button><button on:click={()=>resize(1/.85)} aria-label="Priartinti">+</button>
 </div>
 <div class="stage" role="group" aria-label="Interaktyvus 3D pakrovimo vaizdas" bind:clientWidth={width} bind:clientHeight={height}
@@ -52,10 +61,15 @@
  {/each}</div>
 </div>
 <small>Tempk foną vaizdui pasukti, dėžę – perstumti jos sluoksnyje. Ratuku keisk mastelį.</small>
+</div>
 <style>
+.viewer{display:grid;min-width:0;gap:.6rem}
+.viewer.wide{position:fixed;inset:0;z-index:9999;background:#101922;padding:1rem;grid-template-rows:auto minmax(0,1fr) auto}
+.wide .stage{height:100%;min-height:0}
+
 .tools{display:flex;gap:.4rem;align-items:center;flex-wrap:wrap}.tools label{margin-right:auto}.tools button,.tools select{background:#192734;border:1px solid #455d70;color:inherit;padding:.4rem .65rem;border-radius:.35rem}
-.stage{position:relative;height:clamp(280px,48vh,560px);overflow:hidden;border:1px solid #344959;border-radius:.5rem;background:radial-gradient(ellipse at center,#263744,#111a23 80%);touch-action:none;user-select:none;cursor:grab}
+.stage{position:relative;height:clamp(390px,76vh,1000px);overflow:hidden;border:1px solid #344959;border-radius:.5rem;background:radial-gradient(ellipse at center,#263744,#111a23 80%);touch-action:none;user-select:none;cursor:grab}
 .world,.box{transform-style:preserve-3d}.world{position:absolute;left:50%;top:50%}.world,.world *{transform-origin:0 0}.floor,.roof,i,.box,.box span{position:absolute;box-sizing:border-box}
 .floor{background-color:#283c49;background-image:linear-gradient(#48606b 1px,transparent 1px),linear-gradient(90deg,#48606b 1px,transparent 1px);background-size:50px 50px;border:2px solid #85a1ad}.roof{border:1px solid #7994a3;pointer-events:none}i{border-left:1px solid #7994a3;pointer-events:none}
-.box span{display:grid;place-items:center;overflow:hidden;color:white;font:8px system-ui;background:hsl(var(--hue) 40% 34%);border:1px solid #afc6cb;white-space:nowrap;cursor:move}.box.chosen span,.box:focus-visible span{border:2px solid #ffe993}.front,.back{width:var(--l);height:var(--h)}.front{transform:translateZ(var(--w))}.left,.right{width:var(--w);height:var(--h);transform:rotateY(-90deg);background:hsl(var(--hue) 40% 25%)!important}.right{transform:translateX(var(--l)) rotateY(-90deg)}.box .top{width:var(--l);height:var(--w);transform:rotateX(90deg);background:hsl(var(--hue) 42% 42%)}small{color:#a9bcc7}
+.box span{display:grid;place-items:center;overflow:hidden;color:white;font:600 10px system-ui;white-space:normal;text-align:center;overflow-wrap:anywhere;background:hsl(var(--hue) 40% 34%);border:1px solid #afc6cb;cursor:move}.box.chosen span,.box:focus-visible span{border:2px solid #ffe993}.front,.back{width:var(--l);height:var(--h)}.front{transform:translateZ(var(--w))}.left,.right{width:var(--w);height:var(--h);transform:rotateY(-90deg);background:hsl(var(--hue) 40% 25%)!important}.right{transform:translateX(var(--l)) rotateY(-90deg)}.box .top{width:var(--l);height:var(--w);transform:rotateX(90deg);background:hsl(var(--hue) 42% 42%)}small{color:#a9bcc7}
 </style>

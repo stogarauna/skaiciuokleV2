@@ -67,7 +67,81 @@ function lanes(plan:Plan, count:number){
  }
  return boxes;
 }
-export function pack(plan:Plan){
+type Area={x:number;y:number;l:number;w:number;z:number;level:number;surface:string};
+type Layout={placed:Place[];missed:number[];overweight:number[]};
+
+// A free rectangle belongs to the floor or to exactly one supporting case.
+// Split every intersecting rectangle on that surface, then discard contained fragments.
+function occupy(free:Area[],slot:Area,p:Place,line:Line,roof:number){
+ const next:Area[]=[],right=p.x+p.l,end=p.y+p.w;
+ for(const a of free){
+  const r=a.x+a.l,t=a.y+a.w;
+  if(a.surface!==slot.surface||p.x>=r||p.y>=t||right<=a.x||end<=a.y){next.push(a);continue;}
+  if(p.x>a.x)next.push({...a,l:p.x-a.x});
+  if(p.y>a.y)next.push({...a,w:p.y-a.y});
+  if(right<r)next.push({...a,x:right,l:r-right});
+  if(end<t)next.push({...a,y:end,w:t-end});
+ }
+ const keep=next.filter((a,i)=>a.surface!==slot.surface||!next.some((b,j)=>
+  a.surface===b.surface&&b.x<=a.x&&b.y<=a.y&&b.x+b.l>=a.x+a.l&&b.y+b.w>=a.y+a.w&&
+  (j<i||b.l*b.w>a.l*a.w)));
+ if(line.stack&&p.level<(line.maxLevel??500)&&p.z+p.h<roof)
+  keep.push({x:p.x,y:p.y,l:p.l,w:p.w,z:p.z+p.h,level:p.level+1,surface:p.key});
+ return keep;
+}
+
+function mixed(plan:Plan,baseline:Layout){
+ const [,length,width,roof,capacity]=vehicles[plan.vehicle];
+ const priorities=[(b:Line)=>b.l*b.w,(b:Line)=>Math.max(b.l,b.w),
+  (b:Line)=>b.l*b.w*b.h,(b:Line)=>b.l*b.w*(b.stack?2:1),(b:Line)=>-b.l*b.w,()=>0];
+ let best=baseline,bestStats=totals(plan,baseline.placed);
+ const seen=new Set<string>();
+ for(const score of priorities){
+  const order=plan.lines.map((_,i)=>i).sort((a,b)=>score(plan.lines[b])-score(plan.lines[a]));
+  if(seen.has(order.join()))continue;
+  seen.add(order.join());
+  for(let mode=0;mode<4;mode++){
+   let free:Area[]=[{x:0,y:0,l:length,w:width,z:0,level:1,surface:'floor'}];
+   const placed:Place[]=[],missed:number[]=[],overweight=plan.lines.map(()=>0);
+   let remaining:number=capacity,used=0;
+   for(const i of order){
+    const b=plan.lines[i],sizes=[[b.l,b.w]];
+    if(b.rotate!==false&&b.l!==b.w)sizes.push([b.w,b.l]);
+    for(let n=0;n<b.qty;n++){
+     if(plan.limitWeight&&(b.kg??0)>remaining+1e-8){overweight[i]=b.qty-n;break;}
+     let cost=Infinity,slot:Area|undefined,l=0,w=0;
+     for(const a of free){
+      if(a.level>(b.maxLevel??500)||a.z+b.h>roof)continue;
+      for(const [dx,dy] of sizes){
+       if(dx>a.l||dy>a.w)continue;
+       const end=a.x+dx,gap=a.w-dy;
+       const rank=mode===0?end+a.y/1000:
+        mode===1?Math.max(used,end)+gap/1000+end/1e7:
+        mode===2?a.x+dy/1000+a.y/1e7:
+        Math.max(used,end)+Math.min(a.l-dx,gap)/1000+a.x/1e7;
+       const value=rank-(a.level>1?2000:0);
+       if(value<cost){slot=a;cost=value;l=dx;w=dy;}
+      }
+     }
+     if(!slot){missed[i]=b.qty-n;break;}
+     const {x,y,z,level}=slot;
+     const p={x,y,z,level,l,w,h:b.h,key:i+'-'+n,line:i};
+     placed.push(p);used=Math.max(used,x+l);remaining-=b.kg??0;
+     free=occupy(free,slot,p,b,roof);
+    }
+   }
+   if(placed.length<best.placed.length)continue;
+   const stats=totals(plan,placed);
+   if(placed.length===best.placed.length&&(stats.volume<bestStats.volume||
+    (stats.volume===bestStats.volume&&stats.used>=bestStats.used)))continue;
+   if(!placed.every(p=>fits(p,placed.filter(q=>q!==p),plan)))continue;
+   best={placed,missed,overweight};bestStats=stats;
+  }
+ }
+ return best;
+}
+
+function initial(plan:Plan):Layout{
  const placed:Place[]=[];const missed:number[]=[];
  const priority=(b:Line)=>plan.order==='list'?0:plan.order==='weight'?b.kg??-1:b.l*b.w*(plan.order==='volume'?b.h:1);
  const order=plan.lines.map((b,i)=>({b,i})).sort((a,b)=>priority(b.b)-priority(a.b));
@@ -101,6 +175,13 @@ export function pack(plan:Plan){
    missed[0]=0;
   }
  }
+ return {placed,missed,overweight};
+}
+
+export function pack(plan:Plan):Layout{
+ const original=initial(plan);
+ const optimized=plan.order==='compact'&&plan.lines.length>1?mixed(plan,original):original;
+ for(const {placed,missed,overweight} of optimized===original?[original]:[optimized,original]){
  // Manual changes may move or rotate boxes within their original layer.
  if(plan.positions?.length===placed.length){
   const auto=new Map(placed.map(b=>[b.key,b]));
@@ -113,7 +194,8 @@ export function pack(plan:Plan){
    return ((a.l===p.l&&a.w===p.w)||(a.l===p.w&&a.w===p.l))&&fits(p,manual.filter((_,j)=>j!==i),plan);
   }))return {placed:manual,missed,overweight};
  }
- return {placed,missed,overweight};
+ }
+ return optimized;
 }
 
 export function totals(plan:Plan,placed:Place[]){

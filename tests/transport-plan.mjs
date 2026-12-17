@@ -38,3 +38,22 @@ assert.equal(totals(demo,boxes).freeFloor,5.84);
 assert.equal(totals(demo,boxes).free,1.5);
 for(const b of boxes)assert.ok(fits(b,boxes.filter(a=>a!==b),demo));
 assert.deepEqual(pack({...demo,positions:boxes}).placed,boxes);
+
+const mixedLines=[
+ {name:'P4',qty:20,l:111,w:56,h:76,kg:115,stack:false},
+ {name:'Variklis',qty:10,l:60,w:60,h:54,kg:50,stack:false},
+ {...line,qty:6,stack:false}
+];
+for(const vehicle of [6,9]){
+ const trial={vehicle,order:'compact',lines:mixedLines,limitWeight:true};
+ const layout=pack(trial);
+ assert.ok(layout.placed.length>=(vehicle===6?33:36));
+ assert.equal(layout.placed.length+layout.missed.reduce((a,b)=>a+b,0),36);
+ for(const p of layout.placed)assert.ok(fits(p,layout.placed.filter(b=>p!==b),trial));
+ assert.deepEqual(pack({...trial,positions:layout.placed}).placed,layout.placed);
+ const stacked={...trial,lines:mixedLines.map(l=>({...l,stack:true,maxLevel:2,rotate:false}))};
+ const full=pack(stacked).placed;
+ assert.equal(full.length,36);
+ for(const p of full)assert.ok(p.level<=2&&fits(p,full.filter(b=>p!==b),stacked));
+}
+assert.equal(pack({...demo,vehicle:9}).placed.length,120);

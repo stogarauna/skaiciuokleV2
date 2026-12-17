@@ -34,7 +34,7 @@
  }
  function example(){
   if(plan.lines.length)return;
-  settings({vehicle:vehicles.findIndex(v=>v[0]==='Mega semitrailer 33 EP'),order:'compact',limitWeight:true,
+  settings({vehicle:vehicles.findIndex(v=>v[0]==='Standard semitrailer 33 EP'),order:'compact',limitWeight:true,
    lines:[{name:'TRANSPARENT 1x0.5',l:110,w:64,h:74,kg:85,qty:120,stack:true,maxLevel:3,rotate:true}]});
  }
  function add(){
@@ -59,17 +59,17 @@
 </script>
 <div class="transport">
  <div class="row"><label>Transportas<select value={plan.vehicle} on:change={e=>update(plan.lines,+e.currentTarget.value)}><optgroup label="Pagrindiniai">
- <option value={5}>7,20 m · {vehicles[5][0]}</option>
- <option value={10}>13,60 m · {vehicles[10][0]}</option>
+ <option value={6}>8,20 m · {vehicles[6][0]}</option>
+ <option value={9}>13,60 m · {vehicles[9][0]}</option>
  </optgroup><optgroup label="Kiti kėbulai">
- {#each vehicles as v,i}{#if i!==5&&i!==10}<option value={i}>{v[0]} · {f(v[1]/100)} m</option>{/if}{/each}
+ {#each vehicles as v,i}{#if i!==6&&i!==9}<option value={i}>{v[0]} · {f(v[1]/100)} m</option>{/if}{/each}
  </optgroup></select></label><span>{vehicle[1]} × {vehicle[2]} × {vehicle[3]} cm · {f(vehicle[4])} kg</span></div>
  <div class="row"><label>Dėžė<select bind:value={choice}>{#each boxes as b,i}<option value={i}>{b.name} · {b.l} × {b.w} × {b.h} cm · {b.kg===null?'svoris nežinomas':f(b.kg)+' kg'}</option>{/each}</select></label><label>Kiekis<input type="number" min="1" max="250" bind:value={qty}></label><button disabled={!boxes.length} on:click={add}>＋ Pridėti</button></div>
  <details><summary>Dėžių katalogas ({boxes.length})</summary>
  <div class="catalog"><table><thead><tr><th>Dėžė</th><th>Ilgis × plotis × aukštis, cm</th><th>kg / vnt.</th></tr></thead>
  <tbody>{#each boxes as b,i}<tr><td><button on:click={()=>choice=i} aria-pressed={i===choice}>{b.name}</button></td><td>{b.l} × {b.w} × {b.h}</td><td class:warn={b.kg===null}>{b.kg===null?'Nežinoma':f(b.kg)}</td></tr>{/each}</tbody></table></div>
  </details>
- {#if !count}<div class="row"><button on:click={example}>Išbandyti su 120 „Transparent“ dėžių</button><small>„Mega“ · 3 aukštai · 10 200 kg</small></div>{/if}
+ {#if !count}<div class="row"><button on:click={example}>Išbandyti su 120 „Transparent“ dėžių</button><small>„Standard“ · 3 aukštai · 10 200 kg</small></div>{/if}
  <details>
   <summary>Pridėti atskirą dėžę tik šiam projektui</summary>
   <div class="row">
@@ -89,7 +89,7 @@
   </select></label>
   <label class="check"><input type="checkbox" checked={!!plan.limitWeight} on:change={e=>settings({limitWeight:e.currentTarget.checked})}> Riboti pagal žinomą svorį</label>
  </div>
- {#if plan.order==='compact'&&plan.lines.length>1}<small>Mišrius krovinius dėliojame pagal pagrindo plotą. Kelių eilių derinius lyginame vieno tipo dėžėms.</small>{/if}
+ {#if plan.order==='compact'&&plan.lines.length>1}<small>Lyginame kelis išdėstymus. Pirmenybė teikiama dėžių kiekiui, tada tūriui ir trumpesniam užimtam ilgiui.</small>{/if}
  {#if plan.positions}<small>Pakeitus transportą, sąrašą ar taisykles, dėžės bus išdėstytos iš naujo.</small>{/if}
  <div class="facts" aria-live="polite">
   <b class:warn={result.placed.length<count}>Pakrauta {result.placed.length} / {count}</b>
@@ -100,7 +100,7 @@
  </div>
  {#if stats.unknown}<strong class="warn">Nežinomas {stats.unknown} pakrautų dėžių svoris. Bendro svorio patikrinti negalima.</strong>{/if}
  {#if stats.kg>stats.capacity}<strong class="warn">Keliamoji galia viršyta {f(stats.kg-stats.capacity)} kg.</strong>{/if}
- <div class="row"><button aria-pressed={three} on:click={()=>three=true}>3D</button><button aria-pressed={!three} on:click={()=>three=false}>2D</button>{#if !three}<label>Sluoksnis<select bind:value={level}>{#each Array(levels) as _,i}<option value={i+1}>{i+1}</option>{/each}</select></label>{/if}<button disabled={!active||plan.lines[active.line].rotate===false} on:click={()=>active&&move({...active,l:active.w,w:active.l})}>Pasukti 90°</button><button disabled={!plan.positions} on:click={()=>update(plan.lines)}>Išdėstyti automatiškai</button></div>
+ <div class="row"><button aria-pressed={three} on:click={()=>three=true}>3D</button><button aria-pressed={!three} on:click={()=>three=false}>2D</button>{#if !three}<label>Sluoksnis<select bind:value={level}>{#each Array(levels) as _,i}<option value={i+1}>{i+1}</option>{/each}</select></label>{/if}<button disabled={!active||plan.lines[active.line].rotate===false} on:click={()=>active&&move({...active,l:active.w,w:active.l})}>Pasukti 90°</button><button disabled={!count} on:click={()=>settings({order:plan.order??'compact'})}>Išdėstyti automatiškai</button></div>
  {#if three}
  <Transport3D {plan} placed={result.placed} {selected} onselect={b=>{selected=b.key;level=b.level;}} onmove={move}/>
  {#if active}<small>{plan.lines[active.line].name} · {active.l} × {active.w} × {active.h} cm · {active.level} sluoksnis</small>{/if}
