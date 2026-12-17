@@ -1,4 +1,5 @@
 import {validRules,type CaseRules} from './case-needs.ts';
+import {validRigs,type Rig} from './rigs.ts';
 import {validMapSettings,validScreenMap,type MapSettings,type ScreenMap} from './map-layout.ts';
 import {validBridle,type Bridle} from './bridle.ts';
 import {normalizeScreenLine,cargoName,validFleet,trucksOf,type Fleet} from './transport.ts';
@@ -15,7 +16,7 @@ export interface Panel {
  power:number|null; weightKg:number|null; [key:string]:unknown;
 }
 export interface Screen { pixelMap?:ScreenMap; id:string; name:string; panel:Panel; cols:number; rows:number; removed:string[]; mixed?:MixedPanels; vwxSource?:{layerId:string;wallIds:string[];folded?:boolean}; x:number; y:number; curvature?:{angleDeg:number}; mounting?:Mounting; signal?:SignalSettings; powerRouting?:PowerSettings }
-export interface Project { pixelMap?:MapSettings; version:1; revision?:string; name:string; screens:Screen[]; equipmentWeights?:EquipmentWeights; fohDiagram?:FohDiagram; transport?:Fleet; caseRules?:CaseRules; bridle?:Bridle; drawings?:DrawingProject }
+export interface Project { pixelMap?:MapSettings; version:1; revision?:string; name:string; screens:Screen[]; rigs?:Rig[]; equipmentWeights?:EquipmentWeights; fohDiagram?:FohDiagram; transport?:Fleet; caseRules?:CaseRules; bridle?:Bridle; drawings?:DrawingProject }
 export const uid=()=>globalThis.crypto.randomUUID();
 export function makeScreen(panel:Panel,index=0):Screen { return {id:uid(),name:index===0?'Pagrindinis ekranas':`Ekranas ${index+1}`,panel:structuredClone(panel),cols:8,rows:5,removed:[],x:index*5,y:0}; }
 export function stats(s:Screen){
@@ -54,6 +55,7 @@ export function parseProject(value:unknown,catalog:Panel[]=[]):Project {
  if(p.caseRules!==undefined&&!validRules(p.caseRules))throw Error('Netinkamos dėžių talpos.');
  if(p.transport!==undefined&&!validFleet(p.transport))throw Error('Netinkamas pakrovimo planas.');
  if(p.drawings!==undefined&&!validDrawings(p.drawings))throw Error('Netinkami brėžinių duomenys.');
+ if(p.rigs!==undefined&&!validRigs(p.rigs))throw Error('Netinkami riggingo duomenys.');
  if(p.pixelMap!==undefined&&!validMapSettings(p.pixelMap))throw Error('Netinkamos „Pixel Map“ išvesties parinktys.');
  const ids=new Set<string>();
  for(const s of p.screens){
@@ -61,6 +63,7 @@ export function parseProject(value:unknown,catalog:Panel[]=[]):Project {
  if(![s.cols,s.rows].every(n=>Number.isInteger(n)&&n>=1&&n<=100)||s.cols*s.rows>5000||![s.x,s.y].every(n=>Number.isFinite(n)&&Math.abs(n)<=1000))throw Error('Ekrano dydis arba vieta netinkami.');
  if(s.curvature!==undefined&&(!s.curvature||typeof s.curvature!=='object'||typeof s.curvature.angleDeg!=='number'))throw Error('Netinkami geometrijos duomenys.');
  if(s.mounting!==undefined&&!validateMounting(s.mounting))throw Error('Netinkami montavimo duomenys.');
+ if(s.mounting?.rigId&&!p.rigs?.some(r=>r.id===s.mounting?.rigId))throw Error('Nerasta ekranui priskirta santvara.');
  if(s.signal!==undefined&&!validateSignalSettings(s.signal))throw Error('Netinkamos signalo komutacijos parinktys.');
  if(s.powerRouting!==undefined&&!validatePowerSettings(s.powerRouting))throw Error('Netinkamos maitinimo komutacijos parinktys.');
  if(s.vwxSource!==undefined){

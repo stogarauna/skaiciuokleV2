@@ -15,6 +15,7 @@
  export let onscene:(hash:string,scene:VwxScene)=>void=()=>{};
  let viewport:VwxViewport;
  let screenImport:VwxScreenImport;
+ export function openScreens(){return screenImport?.openScreens();}
  export function getRigPlanSvg(){return viewport.getRigPlanSvg();}
  export function getExportScreens(panels:VwxScene['panels'],fields:DrawingField[]){return screenImport.getExportScreens(panels,fields);}
  export let screens:Screen[],catalog:Panel[];

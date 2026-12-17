@@ -4,6 +4,8 @@ import {test} from 'node:test';
 import {getDocument} from 'pdfjs-dist/legacy/build/pdf.mjs';
 import {createProjectPDF,pdfFilename} from '../src/lib/pdf.ts';
 import {makeScreen,type Project} from '../src/lib/project.ts';
+import {newMounting} from '../src/lib/mounting.ts';
+import {newRig} from '../src/lib/rigs.ts';
 import type {ReportSection,ReportSelection} from '../src/lib/report-sections.ts';
 
 const font=readFileSync(new URL('../static/fonts/OpenSans-Latin.base64',import.meta.url),'utf8');
@@ -91,6 +93,43 @@ test('equipment notes list all affected screen numbers once when a numbered over
  const text=(await pages(example,['overview','equipment'])).flat().join(' ');
  assert.match(text,/Nr\. 1, 2 · Nenustatytas VWX santvaros ilgis/);
  assert.equal(text.match(/Nenustatytas VWX santvaros ilgis/g)?.length,1);
+});
+test('a rig-only equipment sheet includes the rig and supplier without screen wiring or empty routing sheets',async()=>{
+ const example=project(0);
+ const rig={...newRig([]),length:12,motors:4,name:'Scenos tiltas',installMotors:false};
+ rig.supply.motors=false;
+ rig.supply.kit=false;
+ example.rigs=[rig];
+ const result=await pages(example,['equipment']);
+ assert.equal(result.length,1);
+ const text=result.flat().join(' ');
+ assert.match(text,/Riggingo suvestinė/);
+ assert.match(text,/Scenos tiltas Global Truss F45 12 m 4 2 × 2 m \+ 3 šek\. Kiti motorai, motorų tvirtinimai/);
+ assert.match(text,/Šekeliai, vnt\. 12 — 12 12 0/);
+ assert.doesNotMatch(text,/UTP linijos|Stagebox|Maitinimo grandinės|Ekranų išdėstymas/);
+});
+test('a rig with no motor count or length asks for both values without fabricating equipment',async()=>{
+ const example=project(0);
+ example.rigs=[newRig([])];
+ const text=(await pages(example,['equipment'])).flat().join(' ');
+ assert.match(text,/T1 Global Truss F45 Tikslinti Tikslinti/);
+ assert.doesNotMatch(text,/Motorai, vnt\.|Šekeliai, vnt\.|Stropai 2 m, vnt\./);
+});
+test('two screens sharing a rig have one shared inventory and no single-screen load diagram',async()=>{
+ const example=project(2);
+ const rig={...newRig([]),length:12,motors:4};
+ rig.supply.motors=false;
+ rig.supply.kit=false;
+ example.rigs=[rig];
+ for(const screen of example.screens)screen.mounting={...newMounting(),source:'manual',rigId:rig.id};
+ for(const selection of [['mounting'],['equipment','mounting'],'firstPage'] as const){
+  const text=(await pages(example,selection)).flat().join(' ');
+  assert.equal(text.match(/Šekeliai, vnt\./g)?.length,1);
+  assert.match(text,/Šekeliai, vnt\. 12 16 28 12 16/);
+  assert.match(text,/Riggingui Ekranams Iš viso Tiekia kiti Vežamės mes/);
+  assert.match(text,/taškų apkrovos neskaičiuojamos/);
+  assert.doesNotMatch(text,/Modelis: tiesi vienodo standumo santvara/);
+ }
 });
 test('custom reports contain the chosen sections and have consecutive page numbers',async()=>{
  const example=project(1);

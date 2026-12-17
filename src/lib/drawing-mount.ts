@@ -1,12 +1,12 @@
 import {visibleRigMarks,type DrawingProject} from './drawing-project.ts';
-import {defaultMounting,equipmentFields,unresolvedMount,type DrawingMount,type Mounting,type TrussLength} from './mounting.ts';
+import {defaultMounting,equipmentFields,newMounting,trussModelKey,unresolvedMount,type DrawingMount,type Mounting,type TrussLength} from './mounting.ts';
 import type {Project,Screen} from './project.ts';
 import type {VwxObject,VwxScene} from './vwx-types.ts';
 
 export function withMountSource(screen:Screen,source:Mounting['source'],drawingHash?:string):Screen{
- const m=screen.mounting??defaultMounting();
+ const m=screen.mounting??newMounting();
  const changed=drawingHash!==undefined && drawingHash!==m.drawingHash;
- return {...screen,mounting:{...m,source,...(changed?{drawingHash,drawingWall:undefined,drawingSlingM:undefined,drawingSupportCount:undefined}:{})}};
+ return {...screen,mounting:{...m,source,...(changed?{drawingHash,drawingWall:undefined,drawingSlingM:undefined,drawingSlingWeight:undefined,drawingSupportCount:undefined}:{})}};
 }
 
 // Keep previously entered values available when opening an old project.
@@ -16,8 +16,7 @@ export function restoreMountSources(project:Project){
  const screens=project.screens.map(s=>{
   if(s.mounting?.source)return s;
   const linked=s.vwxSource||Object.keys(s.mounting?.vwxTrusses??{}).length;
-  if(linked)return withMountSource(s,'drawing');
-  return withMountSource(s,'manual');
+  return withMountSource({...s,mounting:s.mounting??defaultMounting()},linked?'drawing':'manual');
  });
  return {...project,screens};
 }
@@ -53,8 +52,8 @@ export function slingLengths(name:string){
 
 export function trussIdentity(o:VwxObject){
  const label=(o.trussModel||o.name).trim();
- if(/\bF45(?:\b|\d{3}\b)/i.test(label))return {key:'trussF45' as const,name:equipmentFields.trussF45.name};
- if(/\b(?:H30V|HV30)\b/i.test(label))return {key:'truss30' as const,name:equipmentFields.truss30.name};
+ const key=trussModelKey(label);
+ if(key)return {key,name:equipmentFields[key].name};
  const name=label.replace(/\s+(?:Straight|Curved)(?: \[\w+\])?$/i,'')
   .replace(/\b(FD44|F31|F34P?|F44P?|B100RV)-(?:0?50|100|150|200|250|300|400)(?:-B)?$/i,'$1');
  return {key:null,name:/^(?:T[ -]?\d+|Truss|Santvara)$/i.test(name)?'':name};

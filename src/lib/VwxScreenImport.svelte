@@ -11,6 +11,14 @@
  export let oncreate:(screens:Screen[],merged?:Map<string,string>)=>void;
  let included:Record<string,boolean>={},names:Record<string,string>={},chosenModels:Record<string,string>={},message='';
  let overrides:Record<string,Record<string,string>>={};
+ let importPanel:HTMLDetailsElement;
+ export function openScreens(){
+  if(!importPanel)return false;
+  importPanel.open=true;
+  importPanel.scrollIntoView({block:'start'});
+  importPanel.querySelector('summary')?.focus({preventScroll:true});
+  return true;
+ }
  $: groups=detectVwxScreens(scene);
  $: layers=vwxScreenLayers(scene,groups);
  $: models=[...new Map(groups.flatMap(g=>g.models).map(m=>[m.key,m])).values()];
@@ -60,7 +68,7 @@
 </script>
 
 {#if groups.length}
- <details class="vwx-import">
+ <details class="vwx-import" bind:this={importPanel}>
   <summary>Ekranai projekte <small>· {groups.length}</small></summary>
   {#if models.some(m=>m.unidentified&&!m.surface)}<p>VWX tinklelis nurodo panelių matmenis ir kiekį. Raiškai, galiai ir svoriui parinkite savo katalogo modelį.</p>{/if}
   {#if models.some(m=>m.surface)}<p>Vientisos LED sienelės rodomos pagal brėžinio matmenis. Parinkite panelės modelį, kad sukurtumėte ekraną ir apskaičiuotumėte jo raišką.</p>{/if}

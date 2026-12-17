@@ -36,6 +36,8 @@
  export let pointRequest:{hash:string;screenId:string}|undefined=undefined;
  export let revision:string|undefined=undefined;
  export let initial:DrawingProject|undefined;
+ export let onstart:()=>void;
+ export let onrigging:()=>void;
  export let onchange:(drawings:DrawingProject,replacedModels?:ReadonlyMap<string,string>)=>void;
  export let onclear:()=>void;
  export let clearDisabled=false;
@@ -49,6 +51,19 @@
  let cancelVwx:(()=>void)|undefined;
  $: currentModel=models.find(model=>model.hash===activeVwx);
  let modelView:VwxDrawingView;
+ let filePicker:HTMLInputElement;
+ let screenPanel:HTMLDetailsElement;
+ export function chooseFiles(){if(!busy)filePicker.click();}
+ async function openScreens(){
+  if(showModel){
+   if(!modelView?.openScreens())status='Ekranų šiame VWX modelyje neatpažinta. Ekraną galima pridėti iš panelių katalogo.';
+   return;
+  }
+  infoOpen=true;
+  await tick();
+  screenPanel?.scrollIntoView({block:'start'});
+  screenPanel?.querySelector('summary')?.focus({preventScroll:true});
+ }
  let loadedModel:{hash:string;scene:VwxScene}|undefined;
  let exportPlanSource:DrawingInputSource=draft.exportPlanSource??'vwx';
  let workspaceSource:DrawingInputSource=draft.workspaceSource??exportPlanSource;
@@ -611,6 +626,7 @@
  async function load(input:HTMLInputElement){
   const batch=Array.from(input.files??[]);input.value='';
   if(!batch.length||busy)return;
+  onstart();
   busy=true;status='';
   const oldFront=frontHash,oldPlan=planHash;
   const images:{hash:string;blob:Blob}[]=[],staged:Picture[]=[],newModels:{source:DrawingSource;previous?:VwxDrawing;positionParts:VwxScene['objects']}[]=[];
@@ -786,7 +802,7 @@
      if(targets.has(s.id))throw Error('Tas pats projekto ekranas pasirinktas du kartus.');
      targets.add(s.id);
     }else{
-     s={...makeScreen(s.panel),name,cols:s.cols,rows:s.rows,removed:s.removed,...(s.mixed?{mixed:s.mixed}:{}),x};
+     s={...withMountSource(makeScreen(s.panel),'manual'),name,cols:s.cols,rows:s.rows,removed:s.removed,...(s.mixed?{mixed:s.mixed}:{}),x};
      x+=s.cols*s.panel.widthM+1;created.set(r.id,s.id);
     }
     if(action==='mounting'){
@@ -911,7 +927,7 @@
  {/if}
 {/snippet}
 {#snippet screenInformation()}
- <details class="import-settings" bind:open={infoOpen}>
+ <details class="import-settings" bind:this={screenPanel} bind:open={infoOpen}>
  <summary>Ekranų informacija ({rows.length})</summary>
  <div class="settings-body">
  {#if front&&rows.some(r=>r.regionSource===front?.hash)&&!rows.every(r=>r.target)}
@@ -991,7 +1007,7 @@
 {/snippet}
 <section class="importer">
  <div class="drawing-files">
-  <label>Įkelti brėžinius (VWX, VWXW, PDF, JPG, PNG, WebP) <input type="file" multiple accept=".vwx,.vwxw,.pdf,application/pdf,image/jpeg,image/png,image/webp" disabled={busy} on:change={e=>load(e.currentTarget)} /></label>
+  <label>Įkelti brėžinius (VWX, VWXW, PDF, JPG, PNG, WebP) <input bind:this={filePicker} type="file" multiple accept=".vwx,.vwxw,.pdf,application/pdf,image/jpeg,image/png,image/webp" disabled={busy} on:change={e=>load(e.currentTarget)} /></label>
   {#if sources.length||models.length}<button class="secondary clear-drawings" type="button" disabled={busy||clearDisabled} on:click={onclear}>Išvalyti brėžinius</button>{/if}
  </div>
  {#if pdfChoice}
@@ -1010,6 +1026,19 @@
   <button type="button" aria-pressed={!showModel} on:click={()=>{if(showModel)selectWorkspace('image');}}>PDF ir vaizdai</button>
  </div>
  {/if}
+ {#if !busy&&(currentModel||front||plan)}
+  <div class="next-step" role="group" aria-label="Darbas su brėžiniu">
+   <strong>Ką planuosime?</strong>
+   <button type="button" class="secondary" on:click={onrigging} aria-label="Riggingas">
+    Riggingas<small>Santvaros, motorai ir tvirtinimas</small>
+   </button>
+   <button type="button" class="secondary" on:click={openScreens} aria-label="Ekranų atpažinimas"
+    disabled={showModel?loadedModel?.hash!==currentModel?.hash:!front&&!plan}>
+    Ekranų atpažinimas<small>Modeliai, matmenys ir kiekiai</small>
+   </button>
+  </div>
+ {/if}
+ {#if status}<p role="status">{status}</p>{/if}
  {#if currentModel}
  <section class="vwx-group" aria-label="Vectorworks 3D modelis" hidden={!showModel}>
   <div class="controls picture-heading"><h3>VWX modelis</h3>
@@ -1155,9 +1184,14 @@
   </div>
  </section>
  {/if}
- {#if status}<p role="status">{status}</p>{/if}
 </section>
 <style>
+ .next-step{display:flex;flex-wrap:wrap;gap:.65rem;align-items:center;margin:.45rem 0}
+ .next-step strong{font-size:.87rem;font-weight:600;margin-right:.45rem}
+ .next-step button{display:grid;justify-items:start;justify-content:stretch;gap:.3rem;flex:1 1 13rem;font-size:.88rem;text-align:left;color:#99eadd;background:#1a3034;border-color:#37585b;padding:.8rem 1rem}
+ .next-step button:hover{border-color:#6ebeaf;background:#224048}
+ .next-step small{color:#b4cad3;font-size:.76rem;font-weight:400}
+ @media(max-width:940px){.next-step strong{flex-basis:100%}}
  .plan-editor{min-width:0;display:grid;gap:.75rem}
  .drawing-source{display:flex;gap:2px;flex-wrap:wrap;justify-self:start;padding:3px;border:1px solid #394957;border-radius:7px}
  .drawing-source button{padding:.4rem .75rem;background:transparent;color:#c0cfda;border:0;border-radius:4px;cursor:pointer}

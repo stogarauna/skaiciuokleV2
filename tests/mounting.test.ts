@@ -1,13 +1,16 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {makeScreen,parseProject,type Screen} from '../src/lib/project.ts';
-import {defaultMounting,emptyWeights,mountingSummary,frameWeight,catalogWeights,hangingPlan,resolveEquipmentWeights,type Mounting} from '../src/lib/mounting.ts';
+import {configuredTruss,defaultMounting,emptyWeights,mountingInfo,mountingSummary,frameWeight,catalogWeights,hangingPlan,resolveEquipmentWeights,type Mounting} from '../src/lib/mounting.ts';
+import {withMountSource,restoreMountSources} from '../src/lib/drawing-mount.ts';
+import {emptyDrawings} from '../src/lib/drawing-project.ts';
+import {linkedTruss,newRig} from '../src/lib/rigs.ts';
 import {supportLoads} from '../src/lib/support-loads.ts';
 const make=(cols:number):Screen & {mounting:Mounting}=>({...makeScreen({name:'P2 YESTECH',resX:192,resY:192,widthM:.5,heightM:.5,power:145,weightKg:6.7}),cols,mounting:{...defaultMounting(),mode:'hanging' as const,truss:'truss30',slingLength:1}});
 test('3m and 3.5m screens follow confirmed hanging rules',()=>{
  const a=make(6),b=make(7);
- assert.deepEqual(hangingPlan(a),{width:3,fullFrames:3,halfFrames:0,attachments:6,supported:true});
- assert.deepEqual(hangingPlan(b),{width:3.5,fullFrames:3,halfFrames:1,attachments:7,supported:true});
+ assert.deepEqual(hangingPlan(a),{width:3,fullFrames:3,halfFrames:0,attachments:6,supported:true,slingCount:6,shackleCount:6});
+ assert.deepEqual(hangingPlan(b),{width:3.5,fullFrames:3,halfFrames:1,attachments:7,supported:true,slingCount:7,shackleCount:7});
  const summary=mountingSummary(b);
  assert.equal(summary.incomplete,false);
  // 35 panels, 3.5m truss, 7 shackles, 7 one-metre slings, 3 full frames and a half frame.
@@ -36,7 +39,7 @@ test('an existing 8.5 m P2 XR screen hangs on seventeen half-metre frames',()=>{
  screen.mounting={...screen.mounting,truss:'trussF45',supportCount:4,supportOffset:1};
  const project=parseProject(JSON.parse(JSON.stringify({version:1,name:'Laukas',screens:[screen]})));
  const saved=project.screens[0];
- assert.deepEqual(hangingPlan(saved),{width:8.5,fullFrames:0,halfFrames:17,attachments:17,supported:true});
+ assert.deepEqual(hangingPlan(saved),{width:8.5,fullFrames:0,halfFrames:17,attachments:17,supported:true,slingCount:17,shackleCount:17});
  const load=supportLoads(saved);
  assert.equal(load.ready,true);
  assert.ok(Math.abs(load.total!-1499.57)<1e-8);
@@ -90,7 +93,7 @@ test('mixed bill of materials uses actual weights and the frame for each width',
  assert.match(supportLoads(s).issues.join(' '),/netolygiai/);
 });
 
-test('new defaults and legacy choices use their respective equipment rates',()=>{
+test('legacy screens without recorded mounting and saved choices retain their equipment rates',()=>{
  const s=make(7),fresh={...s,mounting:undefined},defaults=defaultMounting();
  assert.deepEqual([defaults.mode,defaults.truss,defaults.slingLength],['hanging','trussF45',2]);
  const rows=mountingSummary(fresh).lines;
@@ -100,6 +103,78 @@ test('new defaults and legacy choices use their respective equipment rates',()=>
  assert.equal(mountingSummary(s).lines.find(l=>l.name==='Stropai 1 m')?.quantity,7);
  s.mounting.mode='standing';
  assert.equal(mountingSummary(s).lines.length,1);
+});
+test('new manual screens start with 0.5 m slings of unknown mass, migrated screens keep prior settings',()=>{
+ const previous={...make(8),mounting:undefined};
+ const fresh=withMountSource(previous,'manual');
+ const summary=mountingSummary(fresh);
+ const line=summary.lines.find(l=>l.group==='slings');
+ assert.equal(mountingInfo(fresh,configuredTruss(fresh)).sling,.5);
+ assert.equal(line?.quantity,8);
+ assert.equal(line?.kg,null);
+ assert.equal(summary.incomplete,true);
+ const restored=restoreMountSources({version:1,name:'Test',screens:[previous],drawings:{...emptyDrawings(),vwxModels:[{name:'T',hash:'H'}]}});
+ assert.equal(mountingInfo(restored.screens[0],configuredTruss(restored.screens[0])).sling,2);
+});
+test('manual screen hardware counts persist across width and source changes without changing frame geometry',()=>{
+ const s=make(8);
+ s.mounting={...s.mounting,source:'manual',slingCount:3,shackleCount:5};
+ const project={version:1,name:'Test',screens:[s]};
+ const saved=parseProject(JSON.parse(JSON.stringify(project))).screens[0];
+ const t=configuredTruss(saved);
+ const manual=mountingSummary(saved);
+ const drawing=withMountSource(saved,'drawing','H');
+ const auto=mountingSummary(drawing,undefined,{...t,drawing:mountingInfo(saved,t)});
+ for(const sum of [manual,auto]){
+  assert.equal(sum.lines.find(l=>l.group==='slings')?.quantity,3);
+  assert.equal(sum.lines.find(l=>l.group==='shackles')?.quantity,5);
+  assert.equal(sum.lines.find(l=>l.group==='frames')?.quantity,4);
+  assert.ok(Math.abs(sum.total-(40*6.7+4*3.3+5*.6+3*1.1+4*4.2))<1e-8);
+ }
+ s.cols=12;
+ assert.equal(hangingPlan(s).attachments,12);
+ assert.equal(hangingPlan(s).slingCount,3);
+ delete s.mounting.slingCount;
+ assert.equal(hangingPlan(s).slingCount,12);
+ s.mounting.shackleCount=0;
+ assert.equal(mountingSummary(s).lines.some(l=>l.group==='shackles'),false);
+ for(const key of ['shackleCount','slingCount'])for(const n of [-1,1.2,10001,NaN,null,'3'])
+  assert.throws(()=>parseProject({...project,screens:[{...s,mounting:{...s.mounting,[key]:n}}]}));
+});
+test('a project truss overrides independent dimensions and never uses an unrelated weight or individual load estimate',()=>{
+ const r={...newRig([]),length:4,model:'Prolyte H30V'};
+ const s=make(8);
+ s.mounting={...s.mounting,source:'manual',rigId:r.id,manualTrussM:7,customTruss:'Other',customTrussKg:10};
+ const t=linkedTruss(s,configuredTruss(s),[r]);
+ assert.equal(mountingInfo(s,t).trussName,r.model);
+ assert.equal(mountingInfo(s,t).run,r.name);
+ assert.equal(t.metres,4);
+ assert.equal(mountingSummary(s,undefined,t).lines.find(l=>l.group==='trusses')?.kg,3.3);
+ assert.deepEqual(supportLoads(s,undefined,t).points,[]);
+ assert.equal(supportLoads(s,undefined,t).peak,null);
+ const other=linkedTruss(s,configuredTruss(s),[{...r,model:'F44P'}]);
+ assert.equal(mountingSummary(s,undefined,other).lines.find(l=>l.group==='trusses')?.kg,null);
+ const mixed=linkedTruss(s,configuredTruss(s),[{...r,model:'Global Truss F45 / F44P'}]);
+ assert.equal(mountingSummary(s,undefined,mixed).lines.find(l=>l.group==='trusses')?.kg,null);
+ const linked=withMountSource(s,'drawing','H');
+ const unknown=linkedTruss(linked,configuredTruss(linked),[r]);
+ assert.equal(mountingInfo(linked,unknown).mode,'hanging');
+ const floor={...unknown,drawing:{...unknown.drawing!,mode:'standing' as const}};
+ assert.equal(mountingInfo(linked,floor).mode,'standing');
+});
+test('drawing sling mass follows only the recorded length, apart from manual weights',()=>{
+ const s=make(8);
+ s.mounting={...s.mounting,source:'manual',customSlingM:.5,customSlingKg:.3};
+ const base=mountingInfo(s,configuredTruss(s));
+ const linked=withMountSource(s,'drawing','H');
+ linked.mounting!.drawingSlingWeight={metres:.5,kg:.4};
+ const saved=parseProject(JSON.parse(JSON.stringify({version:1,name:'T',screens:[linked]}))).screens[0];
+ const kg=(s:Screen,sling:number)=>mountingSummary(s,undefined,{source:'vwx',metres:4,drawing:{...base,sling}}).lines.find(l=>l.group==='slings')?.kg;
+ assert.equal(kg(saved,.5),.4);
+ assert.equal(kg(saved,.6),null);
+ assert.equal(kg(saved,2),catalogWeights().sling2);
+ assert.equal(kg(withMountSource(saved,'manual'),.5),.3);
+ assert.equal(kg(withMountSource(saved,'drawing','other'),.5),null);
 });
 test('manual measured truss length survives save, changes only the truss weight and can be cleared',()=>{
  const s=make(7);

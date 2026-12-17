@@ -35,6 +35,8 @@ export function supportLoads(screen:Screen,weights?:EquipmentWeights,truss=confi
  const supported=!!supportShares[count];
  const summary=mountingSummary(screen,weights,truss),screenWidth=hangingPlan(screen).width,width=truss.metres??0;
  const issues:string[]=[];
+ const shared=!!truss.shared||!!screen.mounting?.rigId;
+ if(shared&&!truss.pointIssue)issues.push('Projekto santvaros taškų apkrovoms reikia visų jai priskirtų ekranų išdėstymo.');
  if(!supported)issues.push('Vienodų tarpų apkrovų modelis taikomas tik 2–8 taškams.');
  if(truss.pointIssue)issues.push(truss.pointIssue);
  if(summary.mode!=='hanging')issues.push('Pasirinkite kabinamą ekraną.');
@@ -56,7 +58,7 @@ export function supportLoads(screen:Screen,weights?:EquipmentWeights,truss=confi
  if(screen.curvature?.angleDeg)issues.push('Šis tiesios santvaros modelis netaikomas lenktam ekranui.');
  const geometryValid=Number.isFinite(offset)&&offset>=0&&width>2*offset;
  if(truss.metres!==null&&!geometryValid)issues.push('Santvara per trumpa pasirinktam atstumui nuo kraštų. Sumažinkite atstumą arba padidinkite plotį.');
- const shares=geometryValid&&supported&&!folded&&!screen.curvature?.angleDeg?continuousBeamShares(width,count,offset):[];
+ const shares=!shared&&geometryValid&&supported&&!folded&&!screen.curvature?.angleDeg?continuousBeamShares(width,count,offset):[];
  if(shares.some(v=>v<=1e-10))issues.push('Šiai schemai reikia neigiamos arba nulinės taško reakcijos: ne visi pakabinimo taškai liktų įtempti. Keiskite taškų skaičių arba atstumą nuo kraštų.');
  const ready=issues.length===0,total=ready?summary.total:null;
  const points=shares.map((share,i)=>({name:`T${i+1}`,x:offset+(width-2*offset)*i/(count-1),share,kg:total===null?null:total*share}));

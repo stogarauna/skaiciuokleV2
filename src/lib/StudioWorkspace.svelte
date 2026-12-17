@@ -18,6 +18,8 @@
  import {drawExportFooter,exportFooterHeight} from '$lib/export-footer';
  import {createPixelMap,pixelMapDimensions,type PixelMapFormat} from '$lib/pixel-map';
  import RiggingSummary from '$lib/RiggingSummary.svelte';
+ import RiggingPlanner from '$lib/RiggingPlanner.svelte';
+ import ProjectStart from '$lib/ProjectStart.svelte';
  import {projectTrusses} from '$lib/rigging-summary';
  import Mounting from '$lib/Mounting.svelte';
  import ModelViewBar from '$lib/ModelViewBar.svelte';
@@ -44,9 +46,8 @@
  $: catalog=data.panels;
  $: depthCatalog=data.catalogNotice?[]:catalog;
  $: equipmentWeights=resolveEquipmentWeights(project.equipmentWeights,data.equipmentWeights);
- const first=data.panels.find(p=>p.name==='P2 YESTECH')??data.panels[0];
- let project:Project={version:1,revision:defaultProjectRevision,name:'Naujas LED projektas',screens:first?[makeScreen(first)]:[]};
- let selected=project.screens[0]?.id??'';
+ let project:Project={version:1,revision:defaultProjectRevision,name:'Naujas LED projektas',screens:[]};
+ let selected='';
  let ready=false;let saveState='';let message='';let showCatalog=false;let query='';
  let failedRestore:Project|undefined;
  let clearedProject:Project|undefined;
@@ -74,6 +75,26 @@
   power:'Maitinimo komutacija',geometry:'Forma ir lenkimas',mounting:'Montavimas ir svoris',importPlan:'Brėžiniai',pixelMap:'Pixel Map',transport:'Transportas'
  };
  let mode:WorkspaceMode='screen';let tool:'select'|'edit'|'size'='select';let numbers=true;let dimensions=true;let zoom=100;
+ let planImport:PlanImport;
+ let riggingView=true;
+ $: hasRigs=!!project.rigs?.length;
+ $: hasDrawings=!!(project.drawings?.files.length||project.drawings?.vwxModels?.length);
+ $: starting=!betaTitle&&!project.screens.length&&!hasDrawings&&!hasRigs&&(mode==='screen'||mode==='project');
+ function openRigging(){
+  riggingView=true;
+  mode='mounting';
+ }
+ function openScreenMount(id:string){
+  selected=id;
+  riggingView=false;
+  mode='mounting';
+ }
+ function openWithoutScreens(){
+  if(betaTitle||project.screens.length)return;
+  if(project.rigs?.length)openRigging();
+  else if(project.drawings?.files.length||project.drawings?.vwxModels?.length)mode='importPlan';
+  else openBase('screen');
+ }
  $: showRoutingModel=(mode==='signal'||mode==='power')&&sectionOverview(mode,sectionViews,baseView);
  let routingViewButton:HTMLButtonElement|undefined;
  async function toggleRoutingModel(){
@@ -152,16 +173,19 @@
  let sharedCases:CaseRules=data.caseRules??emptyRules();
  let cargo:CargoBox[]=data.cargo??[];
  onMount(()=>{
-  if(!betaTitle&&location.hash==='#transport')mode='transport';
   try{
    const saved=localStorage.getItem('led-studija-project-v1');
    if(saved){project=restoreMountSources(shareSavedSplits(parseProject(JSON.parse(saved),depthCatalog)));selected=project.screens[0]?.id??'';}
   }catch{failedRestore=project;saveState='Nepavyko atkurti projekto';message='Nepavyko atkurti išsaugoto projekto. Galite atidaryti projekto JSON.';}
+  if(!betaTitle&&location.hash==='#transport')mode='transport';
+  else if(!betaTitle&&location.hash==='#rigging')openRigging();
+  else openWithoutScreens();
   ready=true;
   if(!failedRestore)return startDrawingCacheSession(()=>drawingSources(project.drawings));
  });
  $: if(ready&&!betaTitle&&typeof window!=='undefined'){
   if(mode==='transport'&&location.hash!=='#transport')replaceState('#transport',{});
+  else if(mode!=='mounting'&&location.hash==='#rigging')replaceState(location.pathname+location.search,{});
   else if(mode!=='transport'&&location.hash==='#transport')replaceState(location.pathname+location.search,{});
  }
  function focusModal(node:HTMLElement){const previous=document.activeElement as HTMLElement;const get=()=>Array.from(node.querySelectorAll<HTMLElement>('button,input,select,[tabindex="0"]')).filter(e=>!e.hasAttribute('disabled'));get()[0]?.focus();const handler=(e:KeyboardEvent)=>{if(e.key==='Escape'){showCatalog=false;}if(e.key==='Tab'){const items=get();const first=items[0],last=items.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}};node.addEventListener('keydown',handler);return {destroy(){node.removeEventListener('keydown',handler);previous?.focus();}};}
@@ -181,7 +205,11 @@
  function saveDrawings(drawings:DrawingProject,replacedModels?:ReadonlyMap<string,string>){
   checkpoint();
   const screens=replacedModels?.size?project.screens.map(s=>remapVwxMounting(s,replacedModels)):project.screens;
-  project=restoreMountSources({...project,drawings,screens});
+  const rigs=replacedModels?.size?project.rigs?.map(rig=>{
+   const origin=rig.origin,hash=origin&&replacedModels.get(origin.hash);
+   return origin&&hash?{...rig,origin:{...origin,hash}}:rig;
+  }):project.rigs;
+  project=restoreMountSources({...project,drawings,screens,rigs});
  }
  type LayoutReference=NonNullable<ReturnType<typeof drawingLayoutReference>>;
  function arrangedScreens(screens:Screen[],ref:LayoutReference,image:HTMLImageElement,drawings:DrawingProject){
@@ -201,7 +229,11 @@
   const replacements=new Map(items.map(s=>[s.id,s]));
   if(merged?.size){
    const keep=project.screens.filter(s=>!merged.has(s.id)||replacements.has(s.id));
-   const screens=keep.map(s=>replacements.get(s.id)??s);
+   const screens=keep.map(s=>{
+    const next=replacements.get(s.id);
+    if(!next)return s;
+    return s.mounting?.rigId&&next.mounting?{...next,mounting:{...next.mounting,rigId:s.mounting.rigId}}:next;
+   });
    const rows=drawings.rows.map(row=>merged.has(row.target)?{...row,target:merged.get(row.target)!}:row);
    const vwxModels=drawings.vwxModels?.map(model=>{
     const owners=model.settings?.rigPlanScreenAssignments;
@@ -230,7 +262,7 @@
   checkpoint();
   project=restoreMountSources({...project,drawings,screens});
   selected=items[0].id;
-  if(action==='mounting'){mode='mounting';message='Kabinimo taškai perkelti.';}
+  if(action==='mounting'){openScreenMount(selected);message='Kabinimo taškai perkelti.';}
   else message='Projekte sukurta ekranų: '+additions.length+'.';
   if(layoutIssue)message+=' '+layoutIssue;
  }
@@ -337,18 +369,20 @@
  function clearProjectContent(includeScreens:boolean){
   if(!ready||drawingBusy||fileBusy||opening)return;
   const hasScreens=includeScreens&&project.screens.length>0;
-  if(!project.drawings&&!hasScreens)return;
-  const question=project.drawings
+  if(!project.drawings&&!hasScreens&&!(includeScreens&&hasRigs))return;
+  const question=includeScreens&&hasRigs?'Išvalyti visus projekto ekranus, santvaras, riggingo įrangą ir brėžinius?':project.drawings
    ? hasScreens?'Išvalyti visus šio projekto ekranus, brėžinius ir jų žymėjimus?':'Išvalyti visus šio projekto brėžinius ir jų žymėjimus?'
    :'Išvalyti visus šio projekto ekranus?';
   if(!window.confirm(question))return;
   checkpoint();
   const {drawings,...rest}=project;
   if(drawings)retireDrawingImages(drawingSources(drawings));
-  if(includeScreens)openBase('screen');
-  replaceProject(includeScreens?{...rest,screens:[]}:rest);
+  if(includeScreens){openBase('screen');riggingView=true;}
+  const clearedRigs=includeScreens&&hasRigs;
+  replaceProject(includeScreens?{...rest,screens:[],rigs:undefined}:rest);
+  if(!project.screens.length)openWithoutScreens();
   clearedProject=project;
-  message=hasScreens?(drawings?'Ekranai ir brėžiniai išvalyti.':'Visi ekranai išvalyti.'):'Brėžiniai išvalyti.';
+  message=clearedRigs?'Ekranai, riggingas ir brėžiniai išvalyti.':hasScreens?(drawings?'Ekranai ir brėžiniai išvalyti.':'Visi ekranai išvalyti.'):'Brėžiniai išvalyti.';
  }
  function restoreHistory(entry:HistoryEntry):HistoryEntry|undefined {
   if('project' in entry){
@@ -416,7 +450,7 @@
   try{
    const next=restoreMountSources(shareSavedSplits(await openProjectFile(file,depthCatalog)));
    if(request!==openRequest)return;
-   checkpoint();sectionViews={};replaceProject(next,next.screens[0]?.id??'');message='Projektas sėkmingai atidarytas.';
+   checkpoint();sectionViews={};replaceProject(next,next.screens[0]?.id??'');openWithoutScreens();message='Projektas sėkmingai atidarytas.';
   }catch(e){if(request===openRequest)message=e instanceof Error?e.message:'Nepavyko atidaryti projekto.';}
   finally{if(request===openRequest)opening=false;}
  }
@@ -466,6 +500,15 @@
   const style=document.documentElement.style;
   style.removeProperty('--led-print-date-version');
   style.removeProperty('--led-print-mark');
+ }
+ let rigReportBusy=false;
+ async function openReport(button:HTMLButtonElement){
+  if(project.screens.length)return reportDialog.open(button);
+  if(!hasRigs||rigReportBusy)return;
+  rigReportBusy=true;
+  try{await exportPDF(['equipment']);}
+  catch{message='Nepavyko sukurti riggingo PDF. Bandykite dar kartą.';}
+  finally{rigReportBusy=false;}
  }
  async function exportPDF(selection:ReportSelection){
   const snapshot=structuredClone(project);
@@ -552,10 +595,12 @@
    </div>
    <span><i></i> {drawingBusy?'Ruošiami brėžiniai…':saveState||'2D darbo aplinka'}</span>
   </div>
-  <div class="header-actions"><label class="button secondary">↥ <span>Atidaryti</span><input class="file-input" type="file" accept=".zip,.json,application/zip,application/json" on:change={importJSON} /></label><button class="secondary" disabled={fileBusy||drawingBusy||opening} on:click={exportJSON}>↓ <span>{fileBusy?'Išsaugoma…':'Išsaugoti'}</span></button><button class="primary" aria-label="Suvestinė" aria-haspopup="dialog" on:click={e=>reportDialog.open(e.currentTarget)} disabled={!project.screens.length}>↓ <span>Suvestinė</span></button>{#if data.user.role==='admin'}<a href="/admin" class="button secondary">Administravimas</a>{/if}<form method="POST" action="/logout"><button class="secondary" title={data.user.username}>Atsijungti</button></form></div>
+  <div class="header-actions"><label class="button secondary">↥ <span>Atidaryti</span><input class="file-input" type="file" accept=".zip,.json,application/zip,application/json" on:change={importJSON} /></label><button class="secondary" disabled={fileBusy||drawingBusy||opening} on:click={exportJSON}>↓ <span>{fileBusy?'Išsaugoma…':'Išsaugoti'}</span></button>
+   <button class="primary" aria-label="Suvestinė" aria-haspopup={project.screens.length?'dialog':undefined} on:click={e=>openReport(e.currentTarget)} disabled={rigReportBusy||(!project.screens.length&&!hasRigs)}>↓ <span>{rigReportBusy?'Ruošiamas PDF…':'Suvestinė'}</span></button>
+   {#if data.user.role==='admin'}<a href="/admin" class="button secondary">Administravimas</a>{/if}<form method="POST" action="/logout"><button class="secondary" title={data.user.username}>Atsijungti</button></form></div>
  </header>
  {#if data.catalogNotice}<p class="catalog-notice" role="status">{data.catalogNotice}</p>{/if}
- <div class="workspace" class:beta-workspace={!!betaTitle||mode==='transport'}>
+ <div class="workspace" class:beta-workspace={!!betaTitle||mode==='transport'||starting} class:without-screens={!screen}>
   <aside class="sidebar">
    <div class="section-heading"><span>PROJEKTO EKRANAI</span><span class="count">{project.screens.length}</span></div>
    <div class="screen-list">{#each project.screens as s,i}<button class:active={s.id===selected} class="screen-card" on:click={()=>selected=s.id}><span class="screen-icon">▦</span><span><strong>{s.name}</strong><small>{s.mixed?s.panel.name+' + '+f(s.mixed.large.widthM)+' m':s.panel.name+' · '+s.cols+' × '+s.rows}</small></span><span class="screen-index">{String(i+1).padStart(2,'0')}</span></button>{/each}</div>
@@ -563,8 +608,8 @@
    {#if screen}
     <button class="secondary remove-screen" type="button" disabled={project.screens.length===1} on:click={remove}>Pašalinti pasirinktą ekraną</button>
    {/if}
-   {#if project.screens.length||project.drawings}
-    <button class="secondary clear-screens" type="button" disabled={!ready||drawingBusy||fileBusy||opening} on:click={()=>clearProjectContent(true)}>Išvalyti visus ekranus{project.drawings?' ir brėžinius':''}</button>
+   {#if project.screens.length||hasRigs}
+    <button class="secondary clear-screens" type="button" disabled={!ready||drawingBusy||fileBusy||opening} on:click={()=>clearProjectContent(true)}>{hasRigs?(screen?'Išvalyti ekranus ir riggingą':'Išvalyti riggingą')+(hasDrawings?' bei brėžinius':''):'Išvalyti visus ekranus'+(hasDrawings?' ir brėžinius':'')}</button>
    {/if}
    <div class="sidebar-divider"></div>
    {#if screen}
@@ -593,6 +638,12 @@
    <div class="sidebar-bottom"><span class="version-dot"></span> 2D pagrindas <span>v0.1</span></div>
   </aside>
   <main class="editor">
+   {#if starting}
+    <ProjectStart disabled={!ready||opening||drawingBusy}
+     onupload={()=>planImport.chooseFiles()} onmanual={()=>{query='';showCatalog=true;}}
+     onrigging={openRigging} ontransport={()=>mode='transport'}
+     onundo={undoStack.length?undo:undefined} onredo={redoStack.length?redo:undefined}/>
+   {:else}
    <div class="editor-heading">
     <div><span class="eyebrow">{betaTitle?'ADMINISTRAVIMAS':'DARBO APLINKA'}</span><h1>{betaTitle||modeTitles[mode]}{#if !betaTitle&&(mode==='screen'||mode==='project')}<span>2D</span>{/if}</h1></div>
     {#if betaTitle}
@@ -616,14 +667,16 @@
     </nav>
     {/if}
    </div>
-   {#if ready&&drawingsVisited}
+   {/if}
+   {#if ready&&(drawingsVisited||starting)}
     <div hidden={mode!=='importPlan'}>
     {#key drawingRevision}
-    <PlanImport {pointRequest} revision={project.revision} selectedScreen={screen} overview={sectionOverview('importPlan',sectionViews,baseView)} ontoggle={()=>toggleSection('importPlan')} visible={mode==='importPlan'} initial={project.drawings} onchange={saveDrawings} onclear={()=>clearProjectContent(false)} clearDisabled={fileBusy||opening} bind:busy={drawingBusy} screens={project.screens} {catalog} apply={applyDrawingScreens}/>
+    <PlanImport bind:this={planImport} onstart={()=>mode='importPlan'} onrigging={openRigging}
+     {pointRequest} revision={project.revision} selectedScreen={screen} overview={sectionOverview('importPlan',sectionViews,baseView)} ontoggle={()=>toggleSection('importPlan')} visible={mode==='importPlan'} initial={project.drawings} onchange={saveDrawings} onclear={()=>clearProjectContent(false)} clearDisabled={fileBusy||opening} bind:busy={drawingBusy} screens={project.screens} {catalog} apply={applyDrawingScreens}/>
     {/key}
     </div>
    {/if}
-   {#if mode!=='importPlan'}
+   {#if !starting&&mode!=='importPlan'}
    {#if betaTitle}
     <slot {project} {updateBeta} {download} {undo} {redo} canUndo={undoStack.length>0} canRedo={redoStack.length>0}/>
    {:else if mode==='transport'}
@@ -636,11 +689,32 @@
       bind:cutting bind:selectedPiece {preset} onstack={stackOutput} onroute={signalMap?()=>signalMap=false:undefined}
       onundo={undoStack.length?undo:undefined} onredo={redoStack.length?redo:undefined}/>
     {/key}
+   {:else if mode==='mounting'}
+    <div class="mounting-tabs">
+     <div class="segmented" role="group" aria-label="Kabinimo skiltys">
+      <button type="button" class:chosen={riggingView||!screen} aria-pressed={riggingView||!screen} on:click={openRigging}>Riggingas ir komplektacija</button>
+      <button type="button" class:chosen={!riggingView&&!!screen} aria-pressed={!riggingView&&!!screen} disabled={!screen} on:click={()=>riggingView=false}>Ekrano kabinimas</button>
+     </div>
+     {#if riggingView||!screen}
+      <div class="empty-actions">
+       <button class="secondary" type="button" disabled={!undoStack.length} on:click={undo}>↶ Atšaukti</button>
+       <button class="secondary" type="button" disabled={!redoStack.length} on:click={redo}>↷ Pakartoti</button>
+      </div>
+     {/if}
+    </div>
+    {#if riggingView||!screen}
+     <RiggingPlanner {project} onchange={changeProject} onselect={openScreenMount} ondrawings={()=>mode='importPlan'}/>
+    {:else}
+     <Mounting {screen} rigs={project.rigs} overview={sectionOverview('mounting',sectionViews,baseView)} ontoggle={()=>toggleSection('mounting')} screens={project.screens} drawings={project.drawings} weights={equipmentWeights} onchange={mounting=>update({mounting})}
+      onpoints={changePointCount} onmark={markScreenPoints} onselect={id=>selected=id} ondrawings={()=>mode='importPlan'} />
+    {/if}
    {:else if !screen}
     <div class="canvas-frame empty-project">
      <p>Projekte nėra ekranų.</p>
      <div class="empty-actions">
-      <button class="primary" type="button" on:click={()=>showCatalog=true}>＋ Pridėti ekraną</button>
+      {#if hasDrawings}<button class="primary" type="button" on:click={()=>mode='importPlan'}>Atidaryti brėžinius</button>{/if}
+      {#if hasRigs}<button class="secondary" type="button" on:click={openRigging}>Atidaryti riggingą</button>{/if}
+      <button class="secondary" type="button" on:click={()=>showCatalog=true}>＋ Pridėti ekraną</button>
       {#if undoStack.length}<button class="secondary" type="button" on:click={undo}>↶ Atšaukti</button>{/if}
       {#if redoStack.length}<button class="secondary" type="button" on:click={redo}>↷ Pakartoti</button>{/if}
      </div>
@@ -661,9 +735,6 @@
     </div>
    {:else if mode==='geometry'}
     {#key screen.id}<Geometry {screen} screens={project.screens} projectName={project.name} revision={project.revision} overview={sectionOverview('geometry',sectionViews,baseView)} ontoggle={()=>toggleSection('geometry')} {catalog} onchange={angle=>update({curvature:{angleDeg:angle}})} />{/key}
-   {:else if mode==='mounting'}
-    <Mounting {screen} overview={sectionOverview('mounting',sectionViews,baseView)} ontoggle={()=>toggleSection('mounting')} screens={project.screens} drawings={project.drawings} weights={equipmentWeights} onchange={mounting=>update({mounting})}
-     onpoints={changePointCount} onmark={markScreenPoints} onselect={id=>selected=id} ondrawings={()=>mode='importPlan'} />
    {:else}
    <div class="canvas-frame">
     <div class="canvas-toolbar"><div class="tool-group"><button title="Pasirinkti ir perkelti ekraną" aria-label="Pasirinkti" class:tool-active={tool==='select'} on:click={()=>tool='select'}>↖</button><button title="Įjungti arba išjungti paneles" aria-label="Redaguoti paneles" class:tool-active={tool==='edit'} on:click={()=>tool='edit'}>▧</button>
@@ -764,6 +835,12 @@
  .empty-project{min-height:240px;display:grid;align-content:center;justify-items:center;gap:14px;padding:20px}
  .empty-project p{margin:0;color:#afbdcc}
  .empty-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+ .mounting-tabs{display:flex;align-items:center;gap:.6rem;justify-content:space-between;flex-wrap:wrap;margin-bottom:1rem}
+ .mounting-tabs .segmented{flex-wrap:wrap}
+ .mounting-tabs button{font-size:.77rem}
+ .mounting-tabs .chosen{color:#b9faed;background:#20403e}
+ .workspace.without-screens:not(.beta-workspace){grid-template-columns:clamp(220px,19%,290px) minmax(0,1fr)}
+ .without-screens>.inspector{display:none}
  .editor-heading{flex-wrap:wrap;gap:12px}
  .workspace-tabs{display:flex;width:100%;justify-content:space-between;flex-wrap:wrap;gap:12px}
  .workspace-tabs .segmented{flex-wrap:wrap}

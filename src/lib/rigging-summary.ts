@@ -1,11 +1,12 @@
 import type {Project} from './project.ts';
-import {configuredTruss,hangingPlan,mountingInfo,mountingSummary,trussUnitWeight,type EquipmentWeights,type Mounting,type TrussLength,type WeightGroup} from './mounting.ts';
+import {configuredTruss,hangingPlan,mountingInfo,mountingSummary,trussModelKey,trussUnitWeight,type EquipmentWeights,type Mounting,type TrussLength,type WeightGroup} from './mounting.ts';
+import {claimedSegments,linkedTruss} from './rigs.ts';
 import {mountingDrawingReader,readMountView,vwxMounting} from './vwx-mounting.ts';
 import {trussIdentity} from './drawing-mount.ts';
 
-type RiggingProject=Pick<Project,'screens'|'drawings'>;
+type RiggingProject=Pick<Project,'screens'|'drawings'|'rigs'>;
 type Segment={key:string;metres:number|null;estimated:boolean;identity?:ReturnType<typeof trussIdentity>};
-export type ReportTruss=TrussLength & {segments?:Segment[]};
+export type ReportTruss=TrussLength & {segments?:Segment[];pointIds?:string[];segmentIds?:string[];hash?:string};
 const f=(value:number)=>value.toLocaleString('lt-LT',{maximumFractionDigits:3});
 
 export async function projectTrusses(project:RiggingProject,readDrawing:ReturnType<typeof mountingDrawingReader>){
@@ -13,9 +14,9 @@ export async function projectTrusses(project:RiggingProject,readDrawing:ReturnTy
  for(const screen of project.screens){
   if(screen.mounting?.source!=='drawing'&&screen.mounting?.mode==='standing')continue;
   const view=await readMountView(screen,project.drawings,readDrawing);
-  if(view?.plan){trusses.set(screen.id,view.plan);continue;}
+  if(view?.plan){trusses.set(screen.id,linkedTruss(screen,view.plan,project.rigs));continue;}
   if(!view?.scene||!view.model){
-   trusses.set(screen.id,configuredTruss(screen,!!project.drawings?.vwxModels?.length));
+   trusses.set(screen.id,linkedTruss(screen,configuredTruss(screen,!!project.drawings?.vwxModels?.length),project.rigs));
    continue;
   }
   const rig=vwxMounting(screen,view.model,view.scene);
@@ -25,7 +26,10 @@ export async function projectTrusses(project:RiggingProject,readDrawing:ReturnTy
    return {key:view.model!.hash+'/'+id,metres:p?.m??null,estimated:p?.estimated??false,
     ...(p&&rig.truss.drawing?{identity:trussIdentity(p.o)}:{})};
   });
-  trusses.set(screen.id,{...rig.truss,segments});
+  const hash=view.model.hash;
+  const truss=linkedTruss(screen,rig.truss,project.rigs,hash,rig.selected);
+  const hoists=new Set(view.scene.objects.filter(o=>o.kind==='hoist').map(o=>o.id));
+  trusses.set(screen.id,{...truss,segments,hash,segmentIds:rig.selected,pointIds:rig.detected.pointIds.filter(id=>hoists.has(id))});
  }
  return trusses;
 }
@@ -60,12 +64,13 @@ export function riggingRows(project:Project,trusses:ReadonlyMap<string,ReportTru
   let total=t.metres===null?'Nenustatytas':(approx?'apie ':'')+f(t.metres)+' m';
   if(t.source==='width')total+=' (pagal plotį)';
   if(measured)total+=' (įvesta ranka)';
-  const beam=t.drawing||screen.mounting?.source==='manual'?[info.trussName||'Tipą tikslinti',info.run,partsList(t.segments??[])].filter(Boolean).join(' · '):partsList(t.segments??[]);
+  const beam=t.shared?[t.shared.name,info.trussName||'Tipą tikslinti'].join(' · '):
+   t.drawing||screen.mounting?.source==='manual'?[info.trussName||'Tipą tikslinti',info.run,partsList(t.segments??[])].filter(Boolean).join(' · '):partsList(t.segments??[]);
   const points=!info.points?'Tikslinti':t.drawing&&info.points!==t.drawing.points
    ?info.points+' (plane '+t.drawing.points+')':String(info.points);
   const hardware=[plan.supported?frames||'—':'Tikslinti',
-   plan.supported&&info.sling!==null?plan.attachments+' × '+f(info.sling)+' m':'Tikslinti',
-   plan.supported?plan.attachments+' vnt.':'Tikslinti',beam||'—',total,points];
+   (plan.supported||screen.mounting?.slingCount!==undefined)&&info.sling!==null?plan.slingCount+' × '+f(info.sling)+' m':'Tikslinti',
+   plan.supported||screen.mounting?.shackleCount!==undefined?plan.shackleCount+' vnt.':'Tikslinti',beam||'—',total,points];
   if(!groupByConfiguration){
    rows.push([screen.name,f(plan.width)+' m',...hardware]);
    continue;
@@ -86,15 +91,17 @@ export function riggingRows(project:Project,trusses:ReadonlyMap<string,ReportTru
 }
 
 // Object IDs are local to a VWX file. Segment keys include the model hash.
-function trussInventory(project:RiggingProject,trusses:ReadonlyMap<string,ReportTruss>){
+export function trussInventory(project:RiggingProject,trusses:ReadonlyMap<string,ReportTruss>){
+ const claimed=claimedSegments(project.rigs??[]);
  const pieces=new Map<string,{type:Mounting['truss']|null;name:string;part:Segment}>();
  const runs:{screen:Project['screens'][number];info:ReturnType<typeof mountingInfo>;truss:ReportTruss}[]=[];
  for(const screen of project.screens){
   const truss:ReportTruss=trusses.get(screen.id)??configuredTruss(screen,!!project.drawings?.vwxModels?.length);
   const info=mountingInfo(screen,truss);
-  if(info.mode!=='hanging')continue;
+  if(info.mode!=='hanging'||truss.shared)continue;
   if(!truss.segments?.length){runs.push({screen,info,truss});continue;}
   for(const part of truss.segments){
+   if(claimed.has(part.key))continue;
    const type=part.identity?part.identity.key:info.trussKey,name=part.identity?.name??info.trussName;
    const prev=pieces.get(part.key);
    if(!prev){pieces.set(part.key,{type,name,part});continue;}
@@ -131,6 +138,11 @@ export function projectHangingWeight(project:RiggingProject,weights:EquipmentWei
  }
  for(const {type,part} of pieces.values())addTruss(type?weights[type]:null,part.metres);
  for(const {info,truss,screen} of runs)addTruss(trussUnitWeight(screen,info,weights),truss.metres);
+ for(const r of project.rigs??[]){
+  const type=trussModelKey(r.model);
+  addTruss(type?weights[type]:null,r.length);
+  estimated||=!!r.origin?.estimated&&r.length===r.origin.length;
+ }
  return {groups,total:Object.values(groups).reduce((sum,kg)=>sum+kg,0),count,missing,estimated,unknown};
 }
 
@@ -146,6 +158,11 @@ export function trussStockRows(project:Project,trusses:ReadonlyMap<string,Report
   if(truss.metres===null)continue;
   const key=(info.trussName||'Santvara (tipą patikslinti)')+' · '+(truss.source==='width'?'įvertis pagal plotį':truss.source==='manual'?'įvesta ranka':'pagal VWX');
   lengths.set(key,(lengths.get(key)??0)+truss.metres);
+ }
+ for(const rig of project.rigs??[]){
+  if(rig.length===null)continue;
+  const key=rig.model||'Santvara (tipą patikslinti)';
+  lengths.set(key,(lengths.get(key)??0)+rig.length);
  }
  return [...Array.from(counts,([key,count])=>[key,count+' vnt.']),
   ...Array.from(lengths,([key,metres])=>[key,f(metres)+' m'])];
