@@ -175,7 +175,6 @@
  $: filtered=catalog.filter(p=>p.name.toLowerCase().includes(query.toLowerCase()));
  $: if(ready){persist(project);}
  let sharedCases:CaseRules=data.caseRules??emptyRules();
- let cargo:CargoBox[]=data.cargo??[];
  onMount(()=>{
   try{
    const saved=localStorage.getItem('led-studija-project-v1');
@@ -686,9 +685,9 @@
    {#if betaTitle}
     <slot {project} {updateBeta} {download} {undo} {redo} canUndo={undoStack.length>0} canRedo={redoStack.length>0}/>
    {:else if mode==='transport'}
-    <Transport bind:boxes={cargo} bind:sharedCases panels={catalog} screens={project.screens} edits={project.caseRules??emptyRules()}
+    <Transport boxes={data.cargo??[]} bind:sharedCases panels={catalog} screens={project.screens} edits={project.caseRules??emptyRules()}
      onrules={caseRules=>changeProject({...project,caseRules})} admin={!!data.canManageCargo} plan={project.transport??{vehicle:6,lines:[]}}
-     onchange={transport=>updateBeta({transport})}/>
+     onchange={(transport,record)=>changeProject({...project,transport},record)}/>
    {:else if mode==='pixelMap'||signalMap}
     {#key mode}
      <ProjectPixelMap {project} selected={screen?.id??''} onselect={id=>selected=id} onchange={changeProject} {download}
@@ -813,6 +812,10 @@
  .catalog-notice{margin:0;padding:8px 20px;background:#302a1d;color:#f8df9c;font-size:13px}
  @media print{.catalog-notice{display:none}}
  .project-fields{display:grid;grid-template-columns:minmax(6rem,25rem) minmax(5.6rem,8rem);gap:10px}
+ @media(max-width:940px){
+  .topbar{flex-wrap:wrap;height:auto;padding-block:12px}
+  .header-actions{width:100%;flex-wrap:wrap;justify-content:flex-end}
+ }
  @media(max-width:760px){
   .project-title{min-width:min(100%,13rem)}
   .project-fields{grid-template-columns:minmax(0,1fr) 5.6rem}

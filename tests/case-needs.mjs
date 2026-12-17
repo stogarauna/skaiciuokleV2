@@ -61,4 +61,35 @@ assert.equal(counts.unknown,80);
 assert.equal(counts.full,null);
 assert.equal(counts.spare,null);
 assert.equal(shared.spare,0);
-assert.equal(requirements(sample,boxes,seeded,[loaded,plan]).spare,15);
+// P4 and P5 share one type of case. Eight assigned cases cover 4 + 3,
+// with one extra, while the other panel types are still missing.
+const partial=requirements(sample,boxes,seeded,[loaded,plan]);
+assert.deepEqual(partial.rows.map(r=>r.assigned),[5,3,0,0,0]);
+assert.deepEqual([partial.assigned,partial.full,partial.spare,partial.shortage,partial.missing],[8,80,19,75,13]);
+const complete=addCases(plan,partial.needs);
+const toppedUp=requirements(sample,boxes,seeded,[loaded,complete]);
+assert.deepEqual([toppedUp.total,toppedUp.assigned,toppedUp.full,toppedUp.spare,toppedUp.shortage,toppedUp.missing],[20,21,161,25,0,0]);
+
+// 61 × 8 Transparent panels, five to a case. Adding a case must update
+// the reserve even after the required minimum has already been reached.
+const ring=[{panel:large,cols:61,rows:8,removed:[]}];
+const transparent=boxes.find(b=>b.name==='TRANSPARENT 1x0.5');
+const truck=qty=>({vehicle:10,lines:[{...transparent,qty,stack:true}]});
+const forecast=requirements(ring,boxes,seeded,[plan]);
+assert.deepEqual([forecast.preview,forecast.assigned,forecast.total,forecast.full,forecast.spare],[true,0,98,490,2]);
+for(const [qty,full,spare,shortage,missing] of [[97,485,0,3,1],[98,490,2,0,0],[99,495,7,0,0],[100,500,12,0,0]]){
+ const result=requirements(ring,boxes,seeded,[truck(qty)]);
+ const row=result.rows[0];
+ assert.deepEqual([result.preview,result.used,result.total,result.assigned,result.full,result.spare,result.shortage,result.missing],
+  [false,488,98,qty,full,spare,shortage,missing]);
+ assert.deepEqual([row.needed,row.assigned,row.full,row.spare,row.shortage],[98,qty,full,spare,shortage]);
+}
+const fleet=[truck(50),truck(49),plan];
+const combined=requirements(ring,boxes,seeded,fleet);
+assert.deepEqual([combined.assigned,combined.full,combined.spare],[99,495,7]);
+assert.deepEqual(addCases(fleet[0],combined.needs).lines,fleet[0].lines);
+const resized={...seeded,sizes:{...seeded.sizes,[caseKey(transparent)]:6}};
+const largerCases=requirements(ring,boxes,resized,fleet);
+assert.deepEqual([largerCases.total,largerCases.full,largerCases.spare],[82,594,106]);
+const noSize=requirements(ring,boxes,emptyRules(),fleet);
+assert.deepEqual([noSize.assigned,noSize.unknown,noSize.full,noSize.spare],[99,488,null,null]);

@@ -25,7 +25,7 @@
  }
  import Transport from './Transport.svelte';
  import {vehicles,trucksOf,fleetOf,type Box,type Plan,type Fleet} from './transport';
- export let boxes:Box[],admin:boolean,plan:Fleet,onchange:(f:Fleet)=>void;
+ export let boxes:Box[],admin:boolean,plan:Fleet,onchange:(f:Fleet,record?:boolean)=>void;
  $: trucks=trucksOf(plan);
  $: active='trucks' in plan?plan.active:0;
  $: current=trucks[active];
@@ -33,8 +33,8 @@
  function select(i:number){
   if(i!==active)onchange(fleetOf(trucks,i));
  }
- function change(p:Plan){
-  onchange(fleetOf(trucks.map((t,i)=>i===active?p:t),active));
+ function change(p:Plan,record=true){
+  onchange(fleetOf(trucks.map((t,i)=>i===active?p:t),active),record);
  }
  function append(p:Plan,previous=current){
   const next=trucks.map((t,i)=>i===active?previous:t);
@@ -57,7 +57,7 @@
  <button class="add" on:click={()=>append({vehicle:current.vehicle,lines:[],order:current.order??'compact',limitWeight:current.limitWeight})}>＋ Pridėti transportą</button>
  {#if trucks.length>1}<button class="remove" on:click={remove}>Pašalinti Nr. {active+1}</button>{/if}
 </div>
-<CaseNeeds {panels} {screens} {boxes} {trucks} {active} {rules} onchange={change} onlink={link} onsize={size}/>
+<CaseNeeds {screens} {boxes} {trucks} {active} {rules} onchange={change} onlink={link} onsize={size}/>
 {#if Object.keys(edits.sizes).length||Object.keys(edits.links).length}
  <div class="fleet"><span>Pakeitimai taikomi šiam projektui.</span>
  {#if admin}<button disabled={saving} on:click={publish}>Įrašyti į bendrą katalogą</button>{/if}
@@ -65,7 +65,7 @@
 {/if}
 {#if feedback}<p role="status">{feedback}</p>{/if}
 {#key active}
- <Transport {rules} onsize={size} bind:boxes {admin} plan={current} onchange={change} onsplit={(a,b)=>append(b,a)}/>
+ <Transport {rules} onsize={size} {boxes} plan={current} onchange={change} onsplit={(a,b)=>append(b,a)}/>
 {/key}
 <style>
  .fleet{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin-bottom:1rem}

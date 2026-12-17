@@ -62,25 +62,50 @@ export function capacityKey(panelId:string,boxId:string,rules:CaseRules){
  return !boxId||Object.hasOwn(rules.sizes,panelId)?panelId:boxId;
 }
 export function requirements(screens:Screen[],boxes:Box[],rules:CaseRules,trucks:Plan[]){
- const rows=models(screens).map(m=>{
+ const quantities=new Map<string,number>();
+ for(const truck of trucks)for(const line of truck.lines){
+  const id=caseKey(line);
+  quantities.set(id,(quantities.get(id)??0)+line.qty);
+ }
+ const modelsInUse=models(screens).map(m=>{
   const id=rules.links[m.id]??suggested(m.panel,boxes);
   const box=boxes.find(b=>caseKey(b)===id);
   const key=capacityKey(m.id,box?id:'',rules);
   const size=rules.sizes[key]??null;
   const needed=size?Math.ceil(m.count/size):null;
-  const full=needed!==null&&size?needed*size:null;
-  return {...m,box,key,size,needed,full,spare:full===null?null:full-m.count};
+  return {...m,box,key,size,needed,assigned:0};
  });
  const needs=boxes.flatMap(box=>{
-  const id=caseKey(box);
-  const needed=rows.reduce((n,r)=>n+(r.box===box?r.needed??0:0),0);
-  const assigned=trucks.reduce((n,t)=>n+t.lines.reduce((a,l)=>a+(caseKey(l)===id?l.qty:0),0),0);
-  return needed||assigned&&rules.sizes[id]&&rows.some(r=>r.box===box)?[{box,needed,assigned,missing:Math.max(0,needed-assigned)}]:[];
+  const group=modelsInUse.filter(r=>r.box===box);
+  if(!group.length)return [];
+  const needed=group.reduce((n,r)=>n+(r.needed??0),0);
+  const assigned=quantities.get(caseKey(box))??0;
+  // A cargo line identifies the case, not the panel (e.g. P4 and P5).
+  // Cover each model in table order once, then put extras on the first.
+  let left=assigned;
+  for(const row of group){
+   row.assigned=Math.min(left,row.needed??0);
+   left-=row.assigned;
+  }
+  group[0].assigned+=left;
+  return [{box,needed,assigned,missing:Math.max(0,needed-assigned),shared:group.length>1}];
+ });
+ const assigned=needs.reduce((n,r)=>n+r.assigned,0);
+ const preview=assigned===0;
+ const rows=modelsInUse.map(row=>{
+  const cases=preview?row.needed:row.assigned;
+  const full=cases!==null&&row.size!==null?cases*row.size:null;
+  return {...row,full,spare:full===null?null:Math.max(0,full-row.count),
+   shortage:full===null?null:Math.max(0,row.count-full)};
  });
  const used=rows.reduce((n,r)=>n+r.count,0);
  const unknown=rows.filter(r=>r.full===null).reduce((n,r)=>n+r.count,0);
  const full=unknown?null:rows.reduce((n,r)=>n+(r.full??0),0);
- return {rows,needs,used,unknown,full,spare:full===null?null:full-used,missing:needs.reduce((n,r)=>n+r.missing,0),total:rows.reduce((n,r)=>n+(r.needed??0),0)};
+ // Spare modules of one model cannot cover a shortage of another.
+ const spare=unknown?null:rows.reduce((n,r)=>n+(r.spare??0),0);
+ const shortage=rows.reduce((n,r)=>n+(r.shortage??0),0);
+ return {rows,needs,used,unknown,full,spare,shortage,assigned,preview,
+  missing:needs.reduce((n,r)=>n+r.missing,0),total:rows.reduce((n,r)=>n+(r.needed??0),0)};
 }
 export function addCases(plan:Plan,needs:ReturnType<typeof requirements>['needs']){
  const lines=plan.lines.slice();

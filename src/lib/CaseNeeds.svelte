@@ -1,11 +1,12 @@
 <script lang="ts">
- import {addCases,capacityKey,caseKey,panelKey,suggested,requirements,type CaseRules} from './case-needs';
- import type {Screen,Panel} from './project';
+ import {addCases,caseKey,requirements,type CaseRules} from './case-needs';
+ import type {Screen} from './project';
  import type {Box,Plan} from './transport';
- export let panels:Panel[],screens:Screen[],boxes:Box[],trucks:Plan[],active:number,rules:CaseRules;
+ export let screens:Screen[],boxes:Box[],trucks:Plan[],active:number,rules:CaseRules;
  export let onchange:(p:Plan)=>void,onlink:(key:string,value:string)=>void,onsize:(key:string,n:number|null)=>void;
  $: report=requirements(screens,boxes,rules,trucks);
- $: incomplete=report.rows.some(r=>!r.needed);
+ $: splitCases=report.needs.some(r=>r.shared&&r.assigned>0&&r.assigned!==r.needed);
+ const cm=(m:number)=>(m*100).toLocaleString('lt-LT',{maximumFractionDigits:2});
  let message='';
  function assign(){
   const current=trucks[active];
@@ -17,99 +18,120 @@
   if(added)onchange(next);
  }
 </script>
-<section>
- <header><strong>Ekranų moduliai</strong><span>Ekranai · {screens.length}</span></header>
+{#if report.rows.length}
+<section aria-label="Ekranų moduliai">
+ <header>
+  <strong>Ekranų moduliai</strong>
+  <small>Ekranai · {screens.length}</small>
+ </header>
  <div class="summary" aria-live="polite">
   <div>Projekte<b>{report.used}</b></div>
-  <div>Pilnose dėžėse<b>{report.full??'—'}</b></div>
-  <div class="spare">Atsargai<b>{report.spare??'—'}</b></div>
- </div>
- <div class="scroll">
-  <table aria-label="Modulių poreikis ir atsarga pagal modelį">
-   <thead><tr><th>Modelis</th><th>Projekte</th><th>Dėžės × talpa</th><th>Dėžėse</th><th>Atsargai</th></tr></thead>
-   <tbody>
-    {#each report.rows as row (row.id)}
-     <tr><th scope="row">{row.panel.name}<small>{row.panel.widthM*100} × {row.panel.heightM*100} cm</small></th>
-      <td>{row.count}</td>
-      <td class:warn={!row.size}>{row.size?row.needed+' × '+row.size:'Trūksta talpos'}</td>
-      <td>{row.full??'—'}</td><td class:spare={!!row.spare}>{row.spare??'—'}</td>
-     </tr>
-    {/each}
-   </tbody>
-  </table>
- </div>
- {#if report.unknown}<small class="warn">Nežinoma {report.unknown} modulių dėžių talpa. Įveskite ją, kad matytumėte bendrą atsargą.</small>{/if}
- <small>Atsarga skaičiuojama kiekvienam modeliui atskirai, jei visos reikalingos dėžės pilnos. Papildomos dėžės ir faktinis pakrovimas čia neįtraukti.</small>
- <details open={report.rows.some(r=>!r.size||!r.box)}>
- <summary>Projekto dėžės ir talpos</summary>
- {#each report.rows as row (row.id)}
-  <div class="model">
-   <div><b>{row.panel.name}</b><small>{row.panel.widthM} × {row.panel.heightM} m · {row.count} mod.</small></div>
-   <label>Dėžė<select value={row.box?caseKey(row.box):''} on:change={e=>onlink(row.id,e.currentTarget.value)}>
-    <option value="">Pasirinkti dėžę</option>
-    {#each boxes as b}<option value={caseKey(b)}>{b.name} · {b.l} × {b.w} × {b.h} cm</option>{/each}
-   </select></label>
-   <label>Modulių dėžėje<input type="number" min="1" max="10000" step="1" placeholder="—" value={row.size??''}
-    on:change={e=>{const el=e.currentTarget;if(!el.validity.valid)el.value=String(row.size??'');else onsize(row.key,el.value?el.valueAsNumber:null);}}></label>
-   <b class:warn={!row.needed||!row.box}>{row.needed?row.needed+' dėž.'+(!row.box?' · Pasirinkite dėžę':''):row.box?'Įveskite talpą':'Trūksta dėžės'}</b>
+  <div>{report.preview?'Tilptų dėžėse':'Dėžėse'}<b>{report.full??'—'}</b></div>
+  <div class="balance" class:low={report.shortage>0}>
+   {#if report.unknown}
+    Atsargai<b>—</b>
+   {:else if report.shortage}
+    Trūksta<b>{report.shortage}</b>
+    {#if report.spare}<small>Kitų modelių atsargai · {report.spare}</small>{/if}
+   {:else}
+    {report.preview?'Liktų atsargai':'Atsargai'}<b>{report.spare??'—'}</b>
+   {/if}
   </div>
- {/each}
- </details>
- {#each report.needs as item}
-  <small>{item.box.name} · Reikia {item.needed} · Priskirta {item.assigned}
-   {#if item.missing}<span class="warn"> · Trūksta {item.missing}</span>
-   {:else if item.assigned>item.needed}<span class="warn"> · Papildomai {item.assigned-item.needed}</span>{/if}
-  </small>
- {/each}
- {#if report.rows.some(r=>r.needed&&!r.box)}<small class="warn">Dėžių kiekis įskaičiuotas. Kad būtų galima jas pakrauti, pasirinkite dėžę su matmenimis.</small>{/if}
- <footer><b>{incomplete?'Kol kas apskaičiuota':'Iš viso reikia'} {report.total} dėž.</b>
-  <button disabled={!report.missing} on:click={assign}>Pridėti trūkstamas dėžes į Nr. {active+1} ({report.missing})</button>
+ </div>
+ <table aria-label="Modulių poreikis ir atsarga pagal modelį">
+  <thead>
+   <tr><th>Modelis</th><th>Projekte</th><th class="box">Dėžė</th><th>Mod. dėžėje</th>
+    <th>Reikia dėž.</th><th>Priskirta dėž.</th><th>{report.preview?'Tilptų':'Dėžėse'}</th><th>Atsargai</th></tr>
+  </thead>
+  <tbody>
+   {#each report.rows as row (row.id)}
+    <tr>
+     <th scope="row">{row.panel.name}<small>{cm(row.panel.widthM)} × {cm(row.panel.heightM)} cm</small></th>
+     <td class="used" data-label="Projekte">{row.count}</td>
+     <td class="box" data-label="Dėžė">
+      <select aria-label={'Dėžė · '+row.panel.name} class:missing={!row.box}
+       value={row.box?caseKey(row.box):''} on:change={e=>onlink(row.id,e.currentTarget.value)}>
+       <option value="">Pasirinkti dėžę</option>
+       {#each boxes as b}<option value={caseKey(b)}>{b.name} · {b.l} × {b.w} × {b.h} cm</option>{/each}
+      </select>
+     </td>
+     <td class="size" data-label="Mod. dėžėje">
+      <input aria-label={'Modulių dėžėje · '+row.panel.name} type="number" min="1" max="10000" step="1"
+       class:missing={!row.size} placeholder="—" value={row.size??''}
+       on:keydown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}
+       on:change={e=>{
+        const el=e.currentTarget;
+        if(!el.validity.valid)el.value=String(row.size??'');
+        else onsize(row.key,el.value?el.valueAsNumber:null);
+       }}/>
+     </td>
+     <td data-label="Reikia dėž.">{row.needed??'—'}</td>
+     <td data-label="Priskirta dėž." class:warn={!!row.needed&&row.assigned<row.needed}>{row.assigned}</td>
+     <td data-label={report.preview?'Tilptų':'Dėžėse'}>{row.full??'—'}</td>
+     <td data-label="Atsargai" class:spare={!!row.spare} class:warn={!!row.shortage}>
+      {row.shortage?'−'+row.shortage:row.spare??'—'}
+     </td>
+    </tr>
+   {/each}
+  </tbody>
+ </table>
+ <footer>
+  <div>
+   {#if report.rows.length>1}
+    <strong>{report.unknown?'Apskaičiuota':'Reikia'} {report.total} dėž. · Priskirta {report.assigned} dėž.</strong>
+   {/if}
+   <small>{report.preview?'Kol dėžės nepriskirtos, rodoma, kiek modulių tilptų į reikalingas dėžes.':'Talpa skaičiuojama pagal visiems sunkvežimiams priskirtas dėžes, įskaitant netilpusias.'}</small>
+  </div>
+  {#if report.missing}
+   <button on:click={assign}>Pridėti trūkstamas dėžes į Nr. {active+1} ({report.missing})</button>
+  {/if}
  </footer>
- <small>Skaičiuojamos visiems sunkvežimiams priskirtos dėžės, įskaitant netilpusias. Kitą įrangą pridėkite ranka.</small>
- {#if message}<small class="warn">{message}</small>{/if}
- <details><summary>Visi ekranų modeliai ir dėžių talpos ({panels.length})</summary>
-  {#each panels as p,i}
-   {@const key=panelKey(p)}
-   {@const id=rules.links[key]??suggested(p,boxes)}
-   {@const selected=boxes.find(b=>caseKey(b)===id)}
-   {@const capacity=capacityKey(key,selected?id:'',rules)}
-   <div class="model">
-    <div><b>{i+1}. {p.name}</b><small>{p.widthM*100} × {p.heightM*100} cm</small></div>
-    <label>Dėžė<select value={selected?id:''} on:change={e=>onlink(key,e.currentTarget.value)}>
-     <option value="">Pasirinkti dėžę</option>
-     {#each boxes as b}<option value={caseKey(b)}>{b.name} · {b.l} × {b.w} × {b.h} cm</option>{/each}
-    </select></label>
-    <label>Modulių dėžėje<input aria-label={p.name+' – talpa'} type="number" min="1" max="10000" value={rules.sizes[capacity]??''} placeholder="—" on:change={e=>{
-     const el=e.currentTarget;if(el.validity.valid)onsize(capacity,el.value?el.valueAsNumber:null);else el.value=String(rules.sizes[capacity]??'');
-    }}/></label>
-    <small>{selected?rules.sizes[capacity]?'Nustatyta':'Trūksta talpos':'Pasirinkite dėžę'}</small>
-   </div>
-  {/each}
- </details>
+ {#if report.unknown}<small class="warn">Trūksta duomenų apie {report.unknown} mod. Lentelėje patikslinkite pažymėtus laukus.</small>
+ {:else if report.rows.some(r=>!r.box)}<small class="warn">Kad galėtumėte pridėti dėžes į transportą, pasirinkite jas lentelėje.</small>{/if}
+ {#if splitCases}<small>Bendras dėžes paskirstome modeliams lentelės eilės tvarka. Papildomas priskiriame pirmajam iš tų modelių.</small>{/if}
+ {#if message&&report.missing}<small class="warn">{message}</small>{/if}
 </section>
+{/if}
 <style>
+ section{display:grid;grid-template-columns:minmax(0,1fr);gap:.65rem;container-type:inline-size;background:#172630;border:1px solid #354d5e;border-radius:.65rem;padding:1rem;margin-bottom:1rem;font-variant-numeric:tabular-nums}
+ header,footer{display:flex;align-items:center;justify-content:space-between;gap:.7rem;flex-wrap:wrap}
+ small{display:block;color:#b9cddd;font-size:.81rem;font-weight:400}
  .summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem}
  .summary div{display:grid;align-content:space-between;gap:.3rem;background:#101d27;padding:.8rem;border-radius:.5rem;color:#c4d6e0;font-size:.88rem}
- .summary b{font-size:clamp(1.45rem,3vw,2rem);line-height:1.15;color:white;font-variant-numeric:tabular-nums}
- .summary .spare{background:#113b39;color:#b5eee4}
- .summary .spare b,td.spare{color:#74ead1}
- .scroll{overflow-x:auto;min-width:0}
- section{grid-template-columns:minmax(0,1fr)}
- table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
- th,td{padding:.55rem .7rem;border-bottom:1px solid #334956;text-align:right;white-space:nowrap}
- th:first-child{text-align:left}
- thead th{color:#b9cddd;font-size:.82rem;font-weight:500}
- tbody th,td:last-child{font-weight:600}
- tbody th small{font-weight:400}
- @media(max-width:600px){.summary div{padding:.45rem;font-size:.76rem}.summary{gap:.25rem}th,td{padding:.4rem;font-size:.84rem}}
-
- summary{cursor:pointer;color:#86e1d4;padding:.5rem 0}details .model{margin-bottom:.55rem} section{display:grid;gap:.65rem;background:#172630;border:1px solid #354d5e;border-radius:.65rem;padding:1rem;margin-bottom:1rem}
- header,footer{display:flex;align-items:center;justify-content:space-between;gap:.7rem;flex-wrap:wrap}
- .model{display:grid;grid-template-columns:1fr 1.4fr 8rem 8rem;align-items:center;gap:.8rem;border-top:1px solid #334956;padding-top:.7rem}
- label,small,header span{font-size:.82rem;color:#b9cddd;display:block}
- input,select,button{box-sizing:border-box;border:1px solid #496071;border-radius:.4rem;padding:.5rem;background:#101b25;color:#eff8ff}
- input,select{width:100%;margin-top:.25rem}label{min-width:0}
- button{background:#75e0d2;color:#112630;font-weight:650;cursor:pointer}button:disabled{opacity:.55;cursor:default}
- .warn{color:#ffcd83}
- @media(max-width:850px){.model{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+ .summary b{font-size:clamp(1.45rem,3vw,2rem);line-height:1.15;color:white}
+ .summary .balance{background:#113b39;color:#b5eee4}
+ .balance b,td.spare{color:#74ead1}
+ .summary .low{background:#3b3023}
+ .warn,.summary .low,.low b{color:#ffcd83}
+ table{width:100%;border-collapse:collapse;font-size:.91rem}
+ th,td{padding:.5rem .55rem;border-bottom:1px solid #334956;text-align:right}
+ th:first-child,.box{text-align:left}
+ th:first-child{width:23%;padding-left:0;overflow-wrap:anywhere}
+ th:last-child,td:last-child{padding-right:0}
+ thead th{color:#b9cddd;font-size:.82rem;font-weight:500;white-space:nowrap}
+ tbody th,td:last-child,.used{font-weight:650}
+ .box{width:28%}
+ input,select{box-sizing:border-box;border:1px solid #496071;border-radius:.4rem;padding:.48rem;background:#101b25;color:#eff8ff;min-width:0}
+ select{width:100%;text-overflow:ellipsis}
+ input{width:5rem;text-align:center}
+ .missing{border-color:#c39b60}
+ footer{font-size:.87rem}
+ footer strong+small{margin-top:.18rem}
+ button{background:#75e0d2;color:#112630;padding:.65rem .85rem;font-weight:650;cursor:pointer}
+ @container(max-width:940px){
+  table,tbody{display:block}
+  thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  tr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.75rem .4rem;align-items:center;border-bottom:1px solid #334956;padding:.75rem 0}
+  tr:first-child{padding-top:.2rem}
+  td,th{border:0;padding:0;text-align:left}
+  th:first-child,.box{width:auto;grid-column:span 3}
+  td::before{content:attr(data-label);display:block;font-size:.77rem;font-weight:400;color:#b9cddd;margin-bottom:.3rem}
+  input{width:100%}
+ }
+ @container(max-width:490px){
+  .summary div{padding:.48rem;font-size:.76rem}
+  .summary{gap:.3rem}
+  td::before{font-size:.71rem}
+  footer button{width:100%}
+ }
 </style>
