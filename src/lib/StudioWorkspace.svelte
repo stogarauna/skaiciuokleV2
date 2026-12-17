@@ -1,4 +1,5 @@
 <script lang="ts">
+ import {emptyRules,type CaseRules} from './case-needs';
  import Transport from '$lib/TransportFleet.svelte';
  import type {Box as CargoBox} from '$lib/transport';
  import {replaceState} from '$app/navigation';
@@ -38,7 +39,7 @@
  import {onMount,tick} from 'svelte';
  import {makeScreen,stats,parseProject,resolvePanelDepth,uid,type Panel,type Screen,type Project} from '$lib/project';
  export let betaTitle='';
- export let data:{cargo?:CargoBox[];canManageCargo?:boolean;catalogNotice?:string|null;panels:Panel[];equipmentWeights:EquipmentWeights;user:{username:string;role:'admin'|'user'}};
+ export let data:{caseRules?:CaseRules;cargo?:CargoBox[];canManageCargo?:boolean;catalogNotice?:string|null;panels:Panel[];equipmentWeights:EquipmentWeights;user:{username:string;role:'admin'|'user'}};
  $: catalog=data.panels;
  $: depthCatalog=data.catalogNotice?[]:catalog;
  $: equipmentWeights=resolveEquipmentWeights(project.equipmentWeights,data.equipmentWeights);
@@ -134,6 +135,7 @@
  $: viewBox=drag?drag.viewBox:`${(bounds.minX+bounds.maxX-boxW)/2} ${(bounds.minY+bounds.maxY-boxH)/2} ${boxW} ${boxH}`;
  $: filtered=catalog.filter(p=>p.name.toLowerCase().includes(query.toLowerCase()));
  $: if(ready){persist(project);}
+ let sharedCases:CaseRules=data.caseRules??emptyRules();
  let cargo:CargoBox[]=data.cargo??[];
  onMount(()=>{
   if(!betaTitle&&location.hash==='#transport')mode='transport';
@@ -611,7 +613,8 @@
    {#if betaTitle}
     <slot {project} {updateBeta} {download} {undo} {redo} canUndo={undoStack.length>0} canRedo={redoStack.length>0}/>
    {:else if mode==='transport'}
-    <Transport bind:boxes={cargo} admin={!!data.canManageCargo} plan={project.transport??{vehicle:6,lines:[]}}
+    <Transport bind:boxes={cargo} bind:sharedCases panels={catalog} screens={project.screens} edits={project.caseRules??emptyRules()}
+     onrules={caseRules=>changeProject({...project,caseRules})} admin={!!data.canManageCargo} plan={project.transport??{vehicle:6,lines:[]}}
      onchange={transport=>updateBeta({transport})}/>
    {:else if mode==='pixelMap'||signalMap}
     {#key mode}

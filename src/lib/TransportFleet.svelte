@@ -1,4 +1,28 @@
 <script lang="ts">
+ import CaseNeeds from './CaseNeeds.svelte';
+ import type {Panel,Screen} from './project';
+ import {emptyRules,type CaseRules} from './case-needs';
+ export let panels:Panel[],screens:Screen[],sharedCases:CaseRules,edits:CaseRules,onrules:(v:CaseRules)=>void;
+ let feedback='',saving=false;
+ $: rules={sizes:{...sharedCases.sizes,...edits.sizes},links:{...sharedCases.links,...edits.links}};
+ function size(key:string,n:number|null){
+  feedback='';onrules({...edits,sizes:{...edits.sizes,[key]:n}});
+ }
+ function link(key:string,value:string){
+  feedback='';onrules({...edits,links:{...edits.links,[key]:value}});
+ }
+ async function publish(){
+  if(!confirm('Įrašyti šio projekto dėžių talpas ir modelių susiejimus į bendrą katalogą visiems vartotojams?'))return;
+  saving=true;
+  const snapshot=JSON.stringify(edits);
+  try{
+   const r=await fetch('/api/cargo',{method:'PATCH',headers:{'content-type':'application/json'},body:snapshot});
+   if(!r.ok)throw Error();
+   sharedCases=await r.json();
+   if(JSON.stringify(edits)===snapshot)onrules(emptyRules());
+   feedback='Bendras katalogas atnaujintas.';
+  }catch{feedback='Nepavyko įrašyti. Projekto nustatymai išliko.';}finally{saving=false;}
+ }
  import Transport from './Transport.svelte';
  import {vehicles,trucksOf,fleetOf,type Box,type Plan,type Fleet} from './transport';
  export let boxes:Box[],admin:boolean,plan:Fleet,onchange:(f:Fleet)=>void;
@@ -33,8 +57,15 @@
  <button class="add" on:click={()=>append({vehicle:current.vehicle,lines:[],order:current.order??'compact',limitWeight:current.limitWeight})}>＋ Pridėti transportą</button>
  {#if trucks.length>1}<button class="remove" on:click={remove}>Pašalinti Nr. {active+1}</button>{/if}
 </div>
+<CaseNeeds {panels} {screens} {boxes} {trucks} {active} {rules} onchange={change} onlink={link} onsize={size}/>
+{#if Object.keys(edits.sizes).length||Object.keys(edits.links).length}
+ <div class="fleet"><span>Pakeitimai taikomi šiam projektui.</span>
+ {#if admin}<button disabled={saving} on:click={publish}>Įrašyti į bendrą katalogą</button>{/if}
+ <button disabled={saving} on:click={()=>{feedback='';onrules(emptyRules());}}>Naudoti bendro katalogo nustatymus</button></div>
+{/if}
+{#if feedback}<p role="status">{feedback}</p>{/if}
 {#key active}
- <Transport bind:boxes {admin} plan={current} onchange={change} onsplit={(a,b)=>append(b,a)}/>
+ <Transport {rules} onsize={size} bind:boxes {admin} plan={current} onchange={change} onsplit={(a,b)=>append(b,a)}/>
 {/key}
 <style>
  .fleet{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin-bottom:1rem}

@@ -1,3 +1,4 @@
+import type {CaseRules} from '../case-needs';
 import {BlobNotFoundError, BlobPreconditionFailedError, get, head, put} from '@vercel/blob';
 import {dev} from '$app/environment';
 import {env} from '$env/dynamic/private';
@@ -11,6 +12,7 @@ import {seedCatalog} from './catalog-seed';
 import type {Box} from '../transport';
 export interface Catalog {
  cargo?:Box[];
+ caseRules?:CaseRules;
  panels: Panel[];
  equipmentWeights: EquipmentWeights;
  wireflowPresetsInstalled?: boolean;

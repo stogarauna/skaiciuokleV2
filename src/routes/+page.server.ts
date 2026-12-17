@@ -7,7 +7,7 @@ import type {PageServerLoad} from './$types';
 export const load:PageServerLoad=async ({fetch,locals})=>{
  const {catalog,catalogNotice}=await readDisplayCatalog(fetch);
  return {...studioData(catalog,locals.user!),catalogNotice,
-  cargo:cargoLibrary(catalog.cargo),
+  caseRules:catalog.caseRules,cargo:cargoLibrary(catalog.cargo),
   canManageCargo:canUseBeta(locals.user)&&!catalogNotice&&canWriteCatalog()
  };
 };

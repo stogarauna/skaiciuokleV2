@@ -1,3 +1,4 @@
+import {validRules,type CaseRules} from './case-needs.ts';
 import {validMapSettings,validScreenMap,type MapSettings,type ScreenMap} from './map-layout.ts';
 import {validBridle,type Bridle} from './bridle.ts';
 import {cargoName,validFleet,trucksOf,type Fleet} from './transport.ts';
@@ -14,7 +15,7 @@ export interface Panel {
  power:number|null; weightKg:number|null; [key:string]:unknown;
 }
 export interface Screen { pixelMap?:ScreenMap; id:string; name:string; panel:Panel; cols:number; rows:number; removed:string[]; mixed?:MixedPanels; vwxSource?:{layerId:string;wallIds:string[];folded?:boolean}; x:number; y:number; curvature?:{angleDeg:number}; mounting?:Mounting; signal?:SignalSettings; powerRouting?:PowerSettings }
-export interface Project { pixelMap?:MapSettings; version:1; revision?:string; name:string; screens:Screen[]; equipmentWeights?:EquipmentWeights; fohDiagram?:FohDiagram; transport?:Fleet; bridle?:Bridle; drawings?:DrawingProject }
+export interface Project { pixelMap?:MapSettings; version:1; revision?:string; name:string; screens:Screen[]; equipmentWeights?:EquipmentWeights; fohDiagram?:FohDiagram; transport?:Fleet; caseRules?:CaseRules; bridle?:Bridle; drawings?:DrawingProject }
 export const uid=()=>globalThis.crypto.randomUUID();
 export function makeScreen(panel:Panel,index=0):Screen { return {id:uid(),name:index===0?'Pagrindinis ekranas':`Ekranas ${index+1}`,panel:structuredClone(panel),cols:8,rows:5,removed:[],x:index*5,y:0}; }
 export function stats(s:Screen){
@@ -50,6 +51,7 @@ export function parseProject(value:unknown,catalog:Panel[]=[]):Project {
  if(p.equipmentWeights!==undefined&&(!p.equipmentWeights||equipmentKeys.some(k=>p.equipmentWeights![k]!==null&&(!Number.isFinite(p.equipmentWeights![k])||p.equipmentWeights![k]!<0))))throw Error('Netinkami įrangos svoriai.');
  if(p.fohDiagram!==undefined&&!validateFoh(p.fohDiagram))throw Error('Netinkami FOH signalo schemos duomenys.');
  if(p.bridle!==undefined&&!validBridle(p.bridle))throw Error('Netinkami bridle duomenys.');
+ if(p.caseRules!==undefined&&!validRules(p.caseRules))throw Error('Netinkamos dėžių talpos.');
  if(p.transport!==undefined&&!validFleet(p.transport))throw Error('Netinkamas pakrovimo planas.');
  if(p.drawings!==undefined&&!validDrawings(p.drawings))throw Error('Netinkami brėžinių duomenys.');
  if(p.pixelMap!==undefined&&!validMapSettings(p.pixelMap))throw Error('Netinkamos „Pixel Map“ išvesties parinktys.');

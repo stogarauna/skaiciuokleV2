@@ -1,4 +1,6 @@
 <script lang="ts">
+ import {caseKey,type CaseRules} from './case-needs';
+ export let rules:CaseRules,onsize:(key:string,n:number|null)=>void;
  import Transport3D from './Transport3D.svelte';
  let three=true;
  export let onsplit:(current:Plan,next:Plan)=>void;
@@ -67,8 +69,10 @@
  </optgroup></select></label><span>{vehicle[1]} × {vehicle[2]} × {vehicle[3]} cm · {f(vehicle[4])} kg</span></div>
  <div class="row"><label>Dėžė<select bind:value={choice}>{#each boxes as b,i}<option value={i}>{b.name} · {b.l} × {b.w} × {b.h} cm · {b.kg===null?'svoris nežinomas':f(b.kg)+' kg'}</option>{/each}</select></label><label>Kiekis<input type="number" min="1" max="250" bind:value={qty}></label><button disabled={!boxes.length} on:click={add}>＋ Pridėti</button></div>
  <details><summary>Dėžių katalogas ({boxes.length})</summary>
- <div class="catalog"><table><thead><tr><th>Dėžė</th><th>Ilgis × plotis × aukštis, cm</th><th>kg / vnt.</th></tr></thead>
- <tbody>{#each boxes as b,i}<tr><td><button on:click={()=>choice=i} aria-pressed={i===choice}>{b.name}</button></td><td>{b.l} × {b.w} × {b.h}</td><td class:warn={b.kg===null}>{b.kg===null?'Nežinoma':f(b.kg)}</td></tr>{/each}</tbody></table></div>
+ <div class="catalog"><table><thead><tr><th>Dėžė</th><th>Ilgis × plotis × aukštis, cm</th><th>kg / vnt.</th><th>Modulių dėžėje</th></tr></thead>
+ <tbody>{#each boxes as b,i}<tr><td><button on:click={()=>choice=i} aria-pressed={i===choice}>{b.name}</button></td><td>{b.l} × {b.w} × {b.h}</td><td class:warn={b.kg===null}>{b.kg===null?'Nežinoma':f(b.kg)}</td><td><input aria-label={b.name+' – modulių dėžėje'} type="number" min="1" max="10000" value={rules.sizes[caseKey(b)]??''} placeholder="—" on:change={e=>{
+ const el=e.currentTarget;if(el.validity.valid)onsize(caseKey(b),el.value?el.valueAsNumber:null);else el.value=String(rules.sizes[caseKey(b)]??'');
+ }}/></td></tr>{/each}</tbody></table></div>
  </details>
  {#if !count}<div class="row"><button on:click={example}>Išbandyti su 120 „Transparent“ dėžių</button><small>„Standard“ · 3 aukštai · 10 200 kg</small></div>{/if}
  <details>
