@@ -35,12 +35,38 @@ export function suggested(p:Panel,boxes:Box[]){
  const hits=boxes.filter(b=>b.name.toLowerCase()===label);
  return hits.length===1?caseKey(hits[0]):'';
 }
+// Capacities are independent of vehicle geometry. A panel-only entry can
+// contribute to the count before a physical case has been identified.
+const caseSizes=new Map<string,number>([
+ ['P1',10],['P2 XR',8],['P3 Infiled 1.0',6],['P3 Infiled 0.5',10],
+ ['P3 Vidinis 0.5',10],['P3 Vidinis 1.0',6],['P4 YESTECH',10],
+ ['TRANSPARENT 1x0.5',5],['TRANSPARENT 0.5x0.5',10]
+]);
+const panelSizes=new Map<string,number>([
+ ['P1-S Curved',10],['P2 YESTECH',10],['P5 YESTECH',10],['P7 ROE',12]
+]);
+export function defaultSizes(panels:Panel[],boxes:Box[]){
+ const sizes:CaseRules['sizes']={};
+ for(const b of boxes){
+  const n=caseSizes.get(b.name);
+  if(n)sizes[caseKey(b)]=n;
+ }
+ for(const p of panels){
+  const n=panelSizes.get(p.name);
+  if(n)sizes[panelKey(p)]=n;
+ }
+ return sizes;
+}
+export function capacityKey(panelId:string,boxId:string,rules:CaseRules){
+ return !boxId||Object.hasOwn(rules.sizes,panelId)?panelId:boxId;
+}
 export function requirements(screens:Screen[],boxes:Box[],rules:CaseRules,trucks:Plan[]){
  const rows=models(screens).map(m=>{
   const id=rules.links[m.id]??suggested(m.panel,boxes);
   const box=boxes.find(b=>caseKey(b)===id);
-  const size=box?rules.sizes[id]:null;
-  return {...m,box,size,needed:size?Math.ceil(m.count/size):null};
+  const key=capacityKey(m.id,box?id:'',rules);
+  const size=rules.sizes[key]??null;
+  return {...m,box,key,size,needed:size?Math.ceil(m.count/size):null};
  });
  const needs=boxes.flatMap(box=>{
   const id=caseKey(box);
@@ -48,7 +74,7 @@ export function requirements(screens:Screen[],boxes:Box[],rules:CaseRules,trucks
   const assigned=trucks.reduce((n,t)=>n+t.lines.reduce((a,l)=>a+(caseKey(l)===id?l.qty:0),0),0);
   return needed||assigned&&rules.sizes[id]&&rows.some(r=>r.box===box)?[{box,needed,assigned,missing:Math.max(0,needed-assigned)}]:[];
  });
- return {rows,needs,missing:needs.reduce((n,r)=>n+r.missing,0),total:needs.reduce((n,r)=>n+r.needed,0)};
+ return {rows,needs,missing:needs.reduce((n,r)=>n+r.missing,0),total:rows.reduce((n,r)=>n+(r.needed??0),0)};
 }
 export function addCases(plan:Plan,needs:ReturnType<typeof requirements>['needs']){
  const lines=plan.lines.slice();

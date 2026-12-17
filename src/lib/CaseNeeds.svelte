@@ -1,5 +1,5 @@
 <script lang="ts">
- import {addCases,caseKey,panelKey,suggested,requirements,type CaseRules} from './case-needs';
+ import {addCases,capacityKey,caseKey,panelKey,suggested,requirements,type CaseRules} from './case-needs';
  import type {Screen,Panel} from './project';
  import type {Box,Plan} from './transport';
  export let panels:Panel[],screens:Screen[],boxes:Box[],trucks:Plan[],active:number,rules:CaseRules;
@@ -18,7 +18,7 @@
  }
 </script>
 <section>
- <header><strong>Ekranų dėžės</strong><span>{screens.length} ekranų · {report.rows.reduce((n,r)=>n+r.count,0)} modulių</span></header>
+ <header><strong>Ekranų dėžės</strong><span>Ekranai · {screens.length} · {report.rows.reduce((n,r)=>n+r.count,0)} modulių</span></header>
  {#each report.rows as row (row.id)}
   <div class="model">
    <div><b>{row.panel.name}</b><small>{row.panel.widthM} × {row.panel.heightM} m · {row.count} mod.</small></div>
@@ -26,9 +26,9 @@
     <option value="">Pasirinkti dėžę</option>
     {#each boxes as b}<option value={caseKey(b)}>{b.name} · {b.l} × {b.w} × {b.h} cm</option>{/each}
    </select></label>
-   <label>Modulių dėžėje<input type="number" min="1" max="10000" step="1" disabled={!row.box} placeholder="—" value={row.size??''}
-    on:change={e=>{const el=e.currentTarget;if(!el.validity.valid)el.value=String(row.size??'');else if(row.box)onsize(caseKey(row.box),el.value?el.valueAsNumber:null);}}></label>
-   <b class:warn={!row.needed}>{row.needed?row.needed+' dėž.':row.box?'Įveskite talpą':'Trūksta dėžės'}</b>
+   <label>Modulių dėžėje<input type="number" min="1" max="10000" step="1" placeholder="—" value={row.size??''}
+    on:change={e=>{const el=e.currentTarget;if(!el.validity.valid)el.value=String(row.size??'');else onsize(row.key,el.value?el.valueAsNumber:null);}}></label>
+   <b class:warn={!row.needed||!row.box}>{row.needed?row.needed+' dėž.'+(!row.box?' · Pasirinkite dėžę':''):row.box?'Įveskite talpą':'Trūksta dėžės'}</b>
   </div>
  {/each}
  {#each report.needs as item}
@@ -37,6 +37,7 @@
    {:else if item.assigned>item.needed}<span class="warn"> · Papildomai {item.assigned-item.needed}</span>{/if}
   </small>
  {/each}
+ {#if report.rows.some(r=>r.needed&&!r.box)}<small class="warn">Dėžių kiekis įskaičiuotas. Kad būtų galima jas pakrauti, pasirinkite dėžę su matmenimis.</small>{/if}
  <footer><b>{incomplete?'Kol kas apskaičiuota':'Iš viso reikia'} {report.total} dėž.</b>
   <button disabled={!report.missing} on:click={assign}>Pridėti trūkstamas dėžes į Nr. {active+1} ({report.missing})</button>
  </footer>
@@ -47,16 +48,17 @@
    {@const key=panelKey(p)}
    {@const id=rules.links[key]??suggested(p,boxes)}
    {@const selected=boxes.find(b=>caseKey(b)===id)}
+   {@const capacity=capacityKey(key,selected?id:'',rules)}
    <div class="model">
     <div><b>{i+1}. {p.name}</b><small>{p.widthM*100} × {p.heightM*100} cm</small></div>
     <label>Dėžė<select value={selected?id:''} on:change={e=>onlink(key,e.currentTarget.value)}>
      <option value="">Pasirinkti dėžę</option>
      {#each boxes as b}<option value={caseKey(b)}>{b.name} · {b.l} × {b.w} × {b.h} cm</option>{/each}
     </select></label>
-    <label>Modulių dėžėje<input aria-label={p.name+' – talpa'} type="number" min="1" max="10000" disabled={!selected} value={rules.sizes[id]??''} placeholder="—" on:change={e=>{
-     const el=e.currentTarget;if(el.validity.valid)onsize(id,el.value?el.valueAsNumber:null);else el.value=String(rules.sizes[id]??'');
+    <label>Modulių dėžėje<input aria-label={p.name+' – talpa'} type="number" min="1" max="10000" value={rules.sizes[capacity]??''} placeholder="—" on:change={e=>{
+     const el=e.currentTarget;if(el.validity.valid)onsize(capacity,el.value?el.valueAsNumber:null);else el.value=String(rules.sizes[capacity]??'');
     }}/></label>
-    <small>{selected?rules.sizes[id]?'Nustatyta':'Trūksta talpos':'Nesusieta'}</small>
+    <small>{selected?rules.sizes[capacity]?'Nustatyta':'Trūksta talpos':'Pasirinkite dėžę'}</small>
    </div>
   {/each}
  </details>

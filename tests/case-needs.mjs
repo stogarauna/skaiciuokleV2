@@ -26,3 +26,18 @@ rules.sizes[suggested(small,boxes)]=7;
 assert.equal(calc([next]).missing,1);
 rules.links[panelKey(small)]='';
 assert.equal(calc([next]).rows[0].needed,null);
+
+import {defaultSizes} from '../src/lib/case-needs.ts';
+const names=['P1 LEDTITGO','P1-S Curved','P2 XR','P2 YESTECH','P3 INFI G1','P3 INFI G2','P3 vidinis 0.5m x 0.5m','P3 vidinis 0.5m x 1m','P3 SPECTRUM','P4 YESTECH','P4 SPECTRUM','P5 YESTECH','P7 ROE',large.name,small.name];
+const panels=names.map((name,i)=>({name,widthM:i===13?1:i===12?.6:.5,heightM:i===4||i===7?1:i===12?.6:.5}));
+const seeded={sizes:defaultSizes(panels,boxes),links:{}};
+const all=panels.map(panel=>({panel,rows:5,cols:8,removed:[]}));
+const counts=requirements(all,boxes,seeded,[plan]);
+assert.deepEqual(counts.rows.map(r=>r.size),[10,10,8,10,6,10,10,6,null,10,null,10,12,5,10]);
+assert.deepEqual(counts.rows.map(r=>r.needed),[4,4,5,4,7,4,4,7,null,4,null,4,4,8,4]);
+assert.equal(counts.total,63);
+assert.equal(counts.missing,47);
+assert.equal(counts.rows[3].box,undefined);
+assert.equal(validRules(seeded),true);
+seeded.links[panelKey(panels[12])]=caseKey(boxes.find(b=>b.name==='P2 XR'));
+assert.equal(requirements([all[12]],boxes,seeded,[plan]).rows[0].size,12);

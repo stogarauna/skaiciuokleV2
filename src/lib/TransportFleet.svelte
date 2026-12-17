@@ -1,10 +1,10 @@
 <script lang="ts">
  import CaseNeeds from './CaseNeeds.svelte';
  import type {Panel,Screen} from './project';
- import {emptyRules,type CaseRules} from './case-needs';
+ import {defaultSizes,emptyRules,type CaseRules} from './case-needs';
  export let panels:Panel[],screens:Screen[],sharedCases:CaseRules,edits:CaseRules,onrules:(v:CaseRules)=>void;
  let feedback='',saving=false;
- $: rules={sizes:{...sharedCases.sizes,...edits.sizes},links:{...sharedCases.links,...edits.links}};
+ $: rules={sizes:{...defaultSizes(panels,boxes),...sharedCases.sizes,...edits.sizes},links:{...sharedCases.links,...edits.links}};
  function size(key:string,n:number|null){
   feedback='';onrules({...edits,sizes:{...edits.sizes,[key]:n}});
  }
