@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {cargoLibrary} from '../src/lib/server/cargo-library.ts';
-import {vehicles,validBox,pack} from '../src/lib/transport.ts';
+import {vehicles,validBox,pack,cargoName} from '../src/lib/transport.ts';
 const boxes=cargoLibrary();
 assert.equal(boxes.length,19);
 assert.equal(boxes.filter(b=>b.kg!==null).length,7);
@@ -15,3 +15,20 @@ for(const vehicle of [5,10])for(const box of boxes){
  const plan={vehicle,lines:[{...box,qty:1,stack:false}]};
  assert.equal(pack(plan).placed.length,1);
 }
+
+const labels=[
+ ['P3 0.5','P3 Vidinis 0.5',114,58,73,null],
+ ['P3 I 0.5','P3 Infiled 0.5',125,63,81,null],
+ ['P3 i 1.0','P3 Infiled 1.0',113,77,80,null],
+ ['P3 1x0.5','P3 Vidinis 1x0.5',114,84,75,115],
+ ['P3 1.0','P3 Vidinis 1.0',115,86,74,null]
+];
+for(const [legacy,name,l,w,h,kg] of labels){
+ assert.equal(cargoName(legacy),name);
+ assert.equal(cargoName(name),name);
+ assert.deepEqual(boxes.find(b=>b.name===name),{name,l,w,h,kg});
+ const updated=cargoLibrary([{name:legacy,l,w,h,kg:92}]);
+ assert.equal(updated.length,19);
+ assert.equal(updated.find(b=>b.name===name).kg,92);
+}
+assert.equal(cargoName('P3 lauko'),'P3 lauko');

@@ -1,6 +1,6 @@
 import {validMapSettings,validScreenMap,type MapSettings,type ScreenMap} from './map-layout.ts';
 import {validBridle,type Bridle} from './bridle.ts';
-import {validPlan,type Plan} from './transport.ts';
+import {cargoName,validPlan,type Plan} from './transport.ts';
 import {validateMounting,equipmentKeys,type Mounting,type EquipmentWeights} from './mounting.ts';
 import {validateSignalSettings,type SignalSettings} from './signal.ts';
 import {validatePowerSettings,type PowerSettings} from './power.ts';
@@ -74,6 +74,7 @@ export function parseProject(value:unknown,catalog:Panel[]=[]):Project {
  if(s.removed.some(k=>typeof k!=='string'||!/^\d+,\d+$/.test(k)||Number(k.split(',')[0])>=s.cols||Number(k.split(',')[1])>=s.rows)||new Set(s.removed).size!==s.removed.length)throw Error('Netinkamas panelių išdėstymas.');
  }
  const project=structuredClone(p);
+ for(const line of project.transport?.lines??[])line.name=cargoName(line.name);
  if(project.revision!==undefined)project.revision=getProjectRevision(project);
  project.screens=project.screens.map(screen=>({...screen,panel:resolvePanelDepth(screen.panel,catalog),
   ...(screen.mixed?{mixed:{...screen.mixed,large:resolvePanelDepth(screen.mixed.large,catalog)}}:{})}));

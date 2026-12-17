@@ -6,6 +6,11 @@ export const vehicles = [
  ['Standard semitrailer 33 EP',1360,245,270,24000], ['Mega semitrailer 33 EP',1360,250,300,24000]
 ] as const;
 export type Box={name:string;l:number;w:number;h:number;kg:number|null};
+// Normalize legacy case labels without changing LED panel model names.
+export function cargoName(name:string){
+ return name.replace(/^P3 i(?= (?:0\.5|1\.0)$|$)/i,'P3 Infiled')
+  .replace(/^P3(?= (?:0\.5|1\.0|1x0\.5)$|$)/i,'P3 Vidinis');
+}
 export type Line=Box & {qty:number;stack:boolean;rotate?:boolean;maxLevel?:number};
 export type Place={key:string;x:number;y:number;z:number;l:number;w:number;h:number;level:number;line:number};
 export type Plan={vehicle:number;order?:Order;limitWeight?:boolean;lines:Line[];positions?:Place[]};
