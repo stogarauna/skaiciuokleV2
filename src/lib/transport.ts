@@ -11,7 +11,22 @@ export function cargoName(name:string){
  return name.replace(/^P3 i(?= (?:0\.5|1\.0)$|$)/i,'P3 Infiled')
   .replace(/^P3(?= (?:0\.5|1\.0|1x0\.5)$|$)/i,'P3 Vidinis');
 }
-export type Line=Box & {qty:number;stack:boolean;rotate?:boolean;maxLevel?:number};
+export type Line=Box & {qty:number;stack:boolean;screenCase?:boolean;rotate?:boolean;maxLevel?:number};
+export function isScreenCase(b:Box & {screenCase?:boolean}){
+ return b.screenCase===true||/^(?:P\d+(?:[.,]\d+)?(?:[- /]|$)|TRANSPARENT(?: |$))/i.test(b.name.trim());
+}
+export function maxFloor(b:Line){
+ return Math.min(b.maxLevel??500,isScreenCase(b)?3:500);
+}
+export function newLine(box:Box,qty:number,screenCase=isScreenCase(box)):Line{
+ return screenCase?{...box,qty,screenCase:true,stack:true,maxLevel:3}:{...box,qty,stack:false};
+}
+export function normalizeScreenLine(line:Line,manual=false):Line{
+ if(!isScreenCase(line))return line;
+ // Old automatic plans had stacking disabled without a level setting.
+ const stack=line.stack||(!manual&&line.maxLevel===undefined&&line.screenCase===undefined);
+ return {...line,screenCase:true,stack,maxLevel:maxFloor(line)};
+}
 export type Place={key:string;x:number;y:number;z:number;l:number;w:number;h:number;level:number;line:number};
 export type Plan={vehicle:number;order?:Order;limitWeight?:boolean;lines:Line[];positions?:Place[]};
 export const orders={area:'Pagal pagrindo plotą',compact:'Taupyti ilgį',list:'Pagal sąrašą',volume:'Didžiausias tūris pirmiausia',weight:'Sunkiausios pirmiausia'};
@@ -23,7 +38,7 @@ export function validBox(b:Box){
 }
 export function validPlan(v:Plan){
  return v && (v.order===undefined||Object.hasOwn(orders,v.order)) && (v.limitWeight===undefined||typeof v.limitWeight==='boolean') && Number.isInteger(v.vehicle)&&!!vehicles[v.vehicle]&&Array.isArray(v.lines)&&v.lines.length<=100 &&
- v.lines.every(l=>validBox(l)&&Number.isInteger(l.qty)&&l.qty>0&&l.qty<=250&&typeof l.stack==='boolean' &&
+ v.lines.every(l=>validBox(l)&&Number.isInteger(l.qty)&&l.qty>0&&l.qty<=250&&typeof l.stack==='boolean' && (l.screenCase===undefined||typeof l.screenCase==='boolean') &&
  (l.rotate===undefined||typeof l.rotate==='boolean') && (l.maxLevel===undefined||(Number.isInteger(l.maxLevel)&&l.maxLevel>=1&&l.maxLevel<=500))) &&
  v.lines.reduce((n,l)=>n+l.qty,0)<=500 && (v.positions===undefined||(Array.isArray(v.positions)&&v.positions.length<=500&&v.positions.every(p=>p&&typeof p.key==='string'&&[p.x,p.y,p.z,p.l,p.w,p.h,p.level,p.line].every(Number.isFinite))));
 }
@@ -36,16 +51,16 @@ export function supports(a:Place,b:Place){
 export function fits(p:Place,others:Place[],plan:Plan){
  const [,l,w,h]=vehicles[plan.vehicle];
  const line=plan.lines[p.line];
- if(!line||p.level>(line.maxLevel??500)||(line.rotate===false&&(p.l!==line.l||p.w!==line.w)))return false;
+ if(!line||p.level>maxFloor(line)||(line.rotate===false&&(p.l!==line.l||p.w!==line.w)))return false;
  return p.x>=0&&p.y>=0&&p.z>=0&&p.x+p.l<=l&&p.y+p.w<=w&&p.z+p.h<=h&&
- !others.some(b=>overlaps(p,b)) && (p.z===0||others.some(b=>plan.lines[b.line].stack&&b.level<(plan.lines[b.line].maxLevel??500)&&b.level+1===p.level&&supports(b,p)));
+ !others.some(b=>overlaps(p,b)) && (p.z===0||others.some(b=>plan.lines[b.line].stack&&b.level<maxFloor(plan.lines[b.line])&&b.level+1===p.level&&supports(b,p)));
 }
 // Compare longitudinal lanes in both orientations. Keep old projects and
 // manually positioned layouts on their original packing strategy.
 function lanes(plan:Plan, count:number){
  const [,length,width,height]=vehicles[plan.vehicle];
  const b=plan.lines[0];
- const levels=b.stack?Math.min(b.maxLevel??500,Math.floor(height/b.h)):1;
+ const levels=b.stack?Math.min(maxFloor(b),Math.floor(height/b.h)):1;
  if(!levels||height<b.h)return [];
  const stacks=Math.ceil(count/levels);
  let best=Infinity,normal=0,turned=0;
@@ -90,7 +105,7 @@ function occupy(free:Area[],slot:Area,p:Place,line:Line,roof:number){
  const keep=next.filter((a,i)=>a.surface!==slot.surface||!next.some((b,j)=>
   a.surface===b.surface&&b.x<=a.x&&b.y<=a.y&&b.x+b.l>=a.x+a.l&&b.y+b.w>=a.y+a.w&&
   (j<i||b.l*b.w>a.l*a.w)));
- if(line.stack&&p.level<(line.maxLevel??500)&&p.z+p.h<roof)
+ if(line.stack&&p.level<maxFloor(line)&&p.z+p.h<roof)
   keep.push({x:p.x,y:p.y,l:p.l,w:p.w,z:p.z+p.h,level:p.level+1,surface:p.key});
  return keep;
 }
@@ -116,7 +131,7 @@ function mixed(plan:Plan,baseline:Layout){
      if(plan.limitWeight&&(b.kg??0)>remaining+1e-8){overweight[i]=b.qty-n;break;}
      let cost=Infinity,slot:Area|undefined,l=0,w=0;
      for(const a of free){
-      if(a.level>(b.maxLevel??500)||a.z+b.h>roof)continue;
+      if(a.level>maxFloor(b)||a.z+b.h>roof)continue;
       for(const [dx,dy] of sizes){
        if(dx>a.l||dy>a.w)continue;
        const end=a.x+dx,gap=a.w-dy;
@@ -169,7 +184,7 @@ function initial(plan:Plan):Layout{
   const p=best;placed.push(p);remaining-=b.kg??0;
   const k=corners.findIndex(c=>c.x===p.x&&c.y===p.y&&c.z===p.z);corners.splice(k,1);
   corners.push({x:p.x+p.l,y:p.y,z:p.z,level:p.level},{x:p.x,y:p.y+p.w,z:p.z,level:p.level});
-  if(b.stack&&p.level<(b.maxLevel??500))corners.push({x:p.x,y:p.y,z:p.z+p.h,level:p.level+1});
+  if(b.stack&&p.level<maxFloor(b))corners.push({x:p.x,y:p.y,z:p.z+p.h,level:p.level+1});
  }
  if(plan.order==='compact'&&plan.lines.length===1&&plan.lines[0].rotate!==false){
   const count=plan.lines[0].qty-overweight[0];

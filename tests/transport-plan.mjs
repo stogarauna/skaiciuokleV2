@@ -75,3 +75,20 @@ assert.ok(!validFleet({trucks:[loaded,{...rest,vehicle:-1}],active:0}));
 const [under,above]=splitRemainder(small,pack(small));
 assert.equal(above.lines[0].qty,2);
 assert.equal(under.lines[0].qty,1);
+
+import {newLine,normalizeScreenLine} from '../src/lib/transport.ts';
+const led=newLine({...line,name:'TRANSPARENT 1x0.5'},120);
+assert.equal(led.stack,true);
+assert.equal(led.maxLevel,3);
+assert.equal(normalizeScreenLine({...line,stack:false}).stack,true);
+assert.equal(normalizeScreenLine({...line,stack:false},true).stack,false);
+assert.equal(newLine({name:'Variklis',l:60,w:60,h:54,kg:50},5).stack,false);
+for(const order of ['compact','area','list','volume','weight']){
+ const high={vehicle:10,order,lines:[{...led,maxLevel:5,h:50}]};
+ for(const plan of [high,{...high,lines:[...high.lines,{...led,qty:6,name:'P4 YESTECH',h:55}]}]){
+  const placed=pack(plan).placed;
+  assert.equal(Math.max(...placed.map(p=>p.level)),3);
+  assert.ok(!fits({...placed[0],level:4},[],plan));
+ }
+}
+assert.equal(Math.max(...pack({vehicle:6,lines:[{...led,h:81}]}).placed.map(p=>p.level)),2);

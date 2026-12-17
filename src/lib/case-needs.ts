@@ -1,6 +1,6 @@
 import {cabinetCounts} from './mixed-panels.ts';
 import type {Panel,Screen} from './project.ts';
-import {validPlan,type Box,type Plan} from './transport.ts';
+import {newLine,normalizeScreenLine,validPlan,type Box,type Plan} from './transport.ts';
 
 export type CaseRules={sizes:Record<string,number|null>;links:Record<string,string>};
 export const emptyRules=():CaseRules=>({sizes:{},links:{}});
@@ -86,11 +86,11 @@ export function addCases(plan:Plan,needs:ReturnType<typeof requirements>['needs'
   const i=lines.findIndex(l=>caseKey(l)===caseKey(box)&&l.kg===box.kg&&l.qty<250);
   if(i>=0){
    const extra=Math.min(250-lines[i].qty,count);
-   lines[i]={...lines[i],qty:lines[i].qty+extra};count-=extra;room-=extra;
+   lines[i]=normalizeScreenLine({...lines[i],screenCase:true,qty:lines[i].qty+extra});count-=extra;room-=extra;
   }
   while(count&&lines.length<100){
    const qty=Math.min(250,count);
-   lines.push({...box,qty,stack:false});room-=qty;count-=qty;
+   lines.push(newLine(box,qty,true));room-=qty;count-=qty;
   }
  }
  const next={...plan,lines,positions:undefined,order:plan.order??'compact' as const};

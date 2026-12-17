@@ -49,3 +49,5 @@ assert.equal(shared.needs.length,1);
 assert.equal(shared.missing,8);
 const loaded=addCases(plan,shared.needs);
 assert.equal(requirements([all[9],all[11]],boxes,seeded,[loaded]).missing,0);
+
+assert.ok(next.lines.slice(1).every(l=>l.stack&&l.maxLevel===3));

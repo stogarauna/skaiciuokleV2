@@ -4,7 +4,7 @@
  import Transport3D from './Transport3D.svelte';
  let three=true;
  export let onsplit:(current:Plan,next:Plan)=>void;
- import {splitRemainder,vehicles,orders,totals,validBox,validPlan,type Order,type Line,pack,fits,supports,type Box,type Plan,type Place} from './transport';
+ import {isScreenCase,newLine,splitRemainder,vehicles,orders,totals,validBox,validPlan,type Order,type Line,pack,fits,supports,type Box,type Plan,type Place} from './transport';
  export let boxes:Box[],admin:boolean,plan:Plan,onchange:(p:Plan)=>void;
  let choice=0,qty=1,level=1,selected='',notice='',raw='',busy=false,svg:SVGSVGElement;
  let drag:{p:Place;dx:number;dy:number}|null=null,preview:Place|null=null;
@@ -33,7 +33,7 @@
   if(!validBox(box)||!Number.isInteger(units)||units<1||units>250){
    notice='Įrašykite pavadinimą, matmenis (1–2000 cm) ir kiekį (1–250). Nežinomą svorį palikite tuščią.';return;
   }
-  update([...plan.lines,{...box,qty:units,stack:false}]);
+  update([...plan.lines,newLine(box,units)]);
  }
  function example(){
   if(plan.lines.length)return;
@@ -43,7 +43,7 @@
  function add(){
   if(!boxes[choice]||!Number.isInteger(qty)||qty<1)return;
   const box=boxes[choice],lines=[...plan.lines],i=lines.findIndex(b=>b.name===box.name&&b.l===box.l&&b.w===box.w&&b.h===box.h&&b.kg===box.kg);
-  if(i<0)lines.push({...box,qty,stack:false});else lines[i]={...lines[i],qty:lines[i].qty+qty};
+  if(i<0)lines.push(newLine(box,qty));else lines[i]={...lines[i],qty:lines[i].qty+qty};
   update(lines);
  }
  function move(p:Place){
@@ -125,11 +125,12 @@
  <text x={b.x+b.l/2} y={b.y+b.w/2} text-anchor="middle" dominant-baseline="central" font-size={Math.min(13,b.l/(plan.lines[b.line].name.length*.65))} fill="white">{plan.lines[b.line].name}</text></g>
  {/each}</svg>{/if}
  {#if notice}<p role="status">{notice}</p>{/if}
+ {#if plan.lines.some(isScreenCase)}<small>Ekranų dėžės kraunamos iki 3 aukštų, jei pakanka kėbulo aukščio. Galite sumažinti ribą.</small>{/if}
  {#each plan.lines as line,i}<div class="line"><strong><i style:background={'hsl('+((i*59+170)%360)+' 45% 45%)'}></i>{line.name}<small>{line.l} × {line.w} × {line.h} cm · {line.kg===null?'Svoris nežinomas':f(line.kg)+' kg'}</small></strong><label>Vnt. <input type="number" min="1" max="250" value={line.qty} on:change={e=>{const q=e.currentTarget.valueAsNumber;if(Number.isInteger(q)&&q>0)update(plan.lines.map((b,j)=>i===j?{...b,qty:q}:b));}}></label><label><input type="checkbox" checked={line.stack} on:change={e=>update(plan.lines.map((b,j)=>i===j?{...b,stack:e.currentTarget.checked}:b))}> Galima krauti ant viršaus</label>
  <label><input type="checkbox" checked={line.rotate!==false} on:change={e=>patch(i,{rotate:e.currentTarget.checked})}> Sukti 90°</label>
- <label>Iki aukšto <input aria-label={line.name+' – aukščiausias leidžiamas sluoksnis'} type="number" placeholder="Auto" min="1" max="500" value={line.maxLevel??''} on:change={e=>{
+ <label>Iki aukšto <input aria-label={line.name+' – aukščiausias leidžiamas sluoksnis'} type="number" placeholder="Auto" min="1" max={isScreenCase(line)?3:500} value={line.maxLevel??''} on:change={e=>{
   const el=e.currentTarget;
-  if(el.validity.valid)patch(i,{maxLevel:el.value?el.valueAsNumber:undefined});
+  if(el.validity.valid)patch(i,{maxLevel:el.value?el.valueAsNumber:isScreenCase(line)?3:undefined});
   else el.value=String(line.maxLevel??'');
  }}></label>
  {#if result.overweight[i]}<b class="warn">Dėl svorio nepakrauta {result.overweight[i]} vnt.</b>{/if}

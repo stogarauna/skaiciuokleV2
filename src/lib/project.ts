@@ -1,7 +1,7 @@
 import {validRules,type CaseRules} from './case-needs.ts';
 import {validMapSettings,validScreenMap,type MapSettings,type ScreenMap} from './map-layout.ts';
 import {validBridle,type Bridle} from './bridle.ts';
-import {cargoName,validFleet,trucksOf,type Fleet} from './transport.ts';
+import {normalizeScreenLine,cargoName,validFleet,trucksOf,type Fleet} from './transport.ts';
 import {validateMounting,equipmentKeys,type Mounting,type EquipmentWeights} from './mounting.ts';
 import {validateSignalSettings,type SignalSettings} from './signal.ts';
 import {validatePowerSettings,type PowerSettings} from './power.ts';
@@ -76,7 +76,7 @@ export function parseProject(value:unknown,catalog:Panel[]=[]):Project {
  if(s.removed.some(k=>typeof k!=='string'||!/^\d+,\d+$/.test(k)||Number(k.split(',')[0])>=s.cols||Number(k.split(',')[1])>=s.rows)||new Set(s.removed).size!==s.removed.length)throw Error('Netinkamas panelių išdėstymas.');
  }
  const project=structuredClone(p);
- if(project.transport)for(const truck of trucksOf(project.transport))for(const line of truck.lines)line.name=cargoName(line.name);
+ if(project.transport)for(const truck of trucksOf(project.transport))truck.lines=truck.lines.map(line=>normalizeScreenLine({...line,name:cargoName(line.name)},!!truck.positions?.length));
  if(project.revision!==undefined)project.revision=getProjectRevision(project);
  project.screens=project.screens.map(screen=>({...screen,panel:resolvePanelDepth(screen.panel,catalog),
   ...(screen.mixed?{mixed:{...screen.mixed,large:resolvePanelDepth(screen.mixed.large,catalog)}}:{})}));
