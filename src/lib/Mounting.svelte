@@ -10,9 +10,8 @@
  import SupportLoads from './SupportLoads.svelte';
  import type {Screen} from './project';
  import {configuredTruss,defaultMounting,catalogWeights,hangingPlan,mountingInfo,mountingSummary,trussSourceLabels,type Mounting,type EquipmentWeights} from './mounting';
- import {readVwxScene} from './drawing-files';
- import {mountingPanelOwners,mountingDrawingReader,readMountView,mountingOverviewObjects,trussParts,vwxMounting} from './vwx-mounting';
- import {projectTrusses,projectHangingWeight,type ReportTruss} from './rigging-summary';
+ import {mountingPanelOwners,type mountingDrawingReader,readMountView,mountingOverviewObjects,trussParts,vwxMounting} from './vwx-mounting';
+ import {type mountingRows,projectHangingWeight,type ReportTruss} from './rigging-summary';
  import type {Rig} from './rigs';
  import MountingFront from './MountingFront.svelte';
  import VwxTrusses from './VwxTrusses.svelte';
@@ -27,24 +26,13 @@
  export let onmark:(hash:string,id:string)=>void;
  export let onselect:(id:string)=>void;
  export let ondrawings:()=>void;
- const readDrawing=mountingDrawingReader(readVwxScene);
- let report=new Map<string,ReportTruss>();
- let resolving=false,failed=false,request=0;
- async function resolve(items:Screen[],files:DrawingProject|undefined,runs:Rig[]|undefined){
-  const token=++request;
-  resolving=true;
-  try{
-   const next=await projectTrusses({screens:items,drawings:files,rigs:runs},readDrawing);
-   if(token===request){report=next;failed=false;}
-  }catch{
-   if(token===request){report=new Map();failed=true;}
-  }finally{if(token===request)resolving=false;}
- }
- $: void resolve(screens,drawings,rigs);
- $: rows=screens.map(s=>{
-  const truss:ReportTruss=report.get(s.id)??configuredTruss(s);
-  return {screen:s,truss,info:mountingInfo(s,truss),plan:hangingPlan(s)};
- });
+ export let readDrawing:ReturnType<typeof mountingDrawingReader>;
+ export let report:ReadonlyMap<string,ReportTruss>;
+ export let resolving:boolean;
+ export let failed:boolean;
+ export let rows:ReturnType<typeof mountingRows>;
+ export let oncreate:(s:Screen)=>void;
+ export let onrig:(id:string)=>void;
  $: result=projectHangingWeight({screens,drawings,rigs},weights,report);
  $: pointTotal=rows.reduce((n,r)=>n+(r.info.mode==='hanging'?r.info.points:0),0);
  let scroller:HTMLDivElement;
@@ -71,7 +59,7 @@
   expanded=expanded===id?'':id;
   if(expanded)void showSelection(scroller,id);
  }
- function pickScreen(id:string){
+ export function pickScreen(id:string){
   onselect(id);
   void showSelection(scroller,id,true);
  }
@@ -94,7 +82,7 @@
    if(request===revision)view=next;
   }finally{if(request===revision)loading=false;}
  }
- onDestroy(()=>{revision++;request++;});
+ onDestroy(()=>{revision++;});
  let m:Mounting;
  $: m={source:'manual',...screen.mounting??defaultMounting()};
  $: linked=mountScreen(screen);
@@ -126,21 +114,23 @@
   <table aria-label="Kabinimas pagal ekranus" aria-busy={resolving}>
    <thead><tr>
     <th scope="col">Ekranas</th><th scope="col">Montavimas</th><th scope="col">Taškai</th>
-    <th scope="col">Santvara</th><th scope="col">Ilgis, m</th>
-    <th scope="col">Stropai, m</th><th scope="col">Stropai, vnt.</th><th scope="col">Šekeliai, vnt.</th>
+    <th scope="col">Santvara</th><th scope="col" title="Santvaros ilgis">Ilgis, m</th>
+    <th scope="col">Stropai, m</th><th scope="col">Stropai, vnt.</th>
+    <th scope="col" title="Po vieną šekelį stropui">Šekeliai, vnt.</th>
+    <th scope="col" title="Pakabinimo rėmų kiekis ir ilgis">Rėmai</th>
    </tr></thead>
    <tbody>
     {#each rows as row (row.screen.id)}
      <MountSource {...row} {drawings} {rigs} active={screen.id===row.screen.id} open={expanded===row.screen.id}
       view={screen.id===row.screen.id?view:undefined} {loading}
-      {onselect} ontoggle={()=>toggleRow(row.screen.id)}
+      {onselect} {oncreate} {onrig} ontoggle={()=>toggleRow(row.screen.id)}
       onchange={next=>onchange(row.screen.id,next)} {onbeam} {ondrawings}/>
     {/each}
    </tbody>
   </table>
  </div>
  {#if screens.length>1}
-  <p class="help">Bendri taškai įskaičiuoti prie kiekvieno ekrano. Paspauskite ekraną vaizde, kad pasirinktumėte jo eilutę.</p>
+  <p class="help">Paspaudus ekraną vaizde, pažymima jo eilutė. Bendri taškai įskaičiuoti prie kiekvieno ekrano.</p>
  {/if}
  <div class="selected-info">
   <strong>{screen.name}</strong>
@@ -154,9 +144,12 @@
  {#if !loading&&!failed}
   {#if info.mode==='hanging'}
    {#if truss.shared}
-    <p class="help">Ekrano taškai skaičiuojami atskirai. Santvaros „{truss.shared.name}“ motorų kiekį keiskite riggingo skiltyje.</p>
+    <p class="help">Ekrano taškai ir santvaros motorai skaičiuojami atskirai.</p>
    {:else if info.points<2||info.points>8}
     <p class="warning">{info.points?'Kiekis įtrauktas į suvestinę.':'Įveskite taškų kiekį arba pažymėkite taškus plane.'} Vienodų tarpų apkrovų modelis taikomas tik 2–8 taškams.</p>
+   {/if}
+   {#if m.shackleCount!==undefined&&m.shackleCount!==plan.shackleCount}
+    <p class="warning">Anksčiau įvestas šekelių kiekis ({m.shackleCount} vnt.) nebetaikomas. Kiekį lemia ekrano stropai.</p>
    {/if}
    {#if m.source==='drawing'&&m.drawingSupportCount!==undefined}<p class="help">Pakeistas taškų kiekis. Jų vietos brėžinyje nekeičiamos.</p>{/if}
   {/if}
@@ -176,11 +169,6 @@
   {#if view?.model&&!view.scene}<p class="warning">Nepavyko perskaityti „{view.model.name}“. Įkelkite brėžinį iš naujo.</p>{/if}
   <ModelViewBar title={'Vaizdas iš priekio · '+(overview?'Visas modelis':screen.name)} {overview} {ontoggle}/>
   <ScreenElevation screens={overview?screens:[screen]} selected={screen.id} onselect={pickScreen}/>
- {/if}
- {#if info.mode==='hanging'}
-  <details><summary>Pakabinimo komplektacija <small>{plan.slingCount} strop. · {plan.shackleCount} šek.</small></summary>
-   <dl class="spec-list"><div><dt>Ekrano plotis</dt><dd>{f(plan.width)} m</dd></div><div><dt>Pakabinimo rėmai</dt><dd>{[plan.fullFrames && `${plan.fullFrames} × 1 m`,plan.halfFrames && `${plan.halfFrames} × 0,5 m`].filter(Boolean).join(' + ')||'—'}</dd></div></dl>
-  </details>
  {/if}
  <details><summary>Svorio suvestinė · {screen.name} <small>{estimatedScreen?'≈ ':''}{f(summary.total)} kg{summary.incomplete?' · nepilna suma':''}</small></summary>
   <dl class="spec-list">{#each summary.lines as line}<div><dt>{line.name} · {f(line.quantity)} {line.unit}</dt><dd>{line.kg===null?'Svoris nenurodytas':f(line.quantity*line.kg)+' kg'}</dd></div>{/each}</dl>
@@ -210,7 +198,7 @@
  {/if}
 </section>
 <style>
- .mounting{background:#1b222c;border:1px solid #354352;border-radius:10px;padding:clamp(14px,2vw,22px);margin-bottom:20px}
+ .mounting{background:#1b222c;border:1px solid #354352;border-radius:10px;padding:clamp(14px,2vw,22px);margin-bottom:0}
  h2{margin:0;font-size:1.04rem}
  .table-title,.selected-info{display:flex;align-items:center;gap:.45rem 1rem;flex-wrap:wrap}
  .table-title{margin:0 0 .7rem}.table-title strong{margin-left:auto;font-variant-numeric:tabular-nums}
@@ -218,12 +206,12 @@
  .selected-info strong{color:#fff0a3;overflow-wrap:anywhere;font-size:.92rem}.selected-info b{color:#edf4fa}
  .selected-info button{margin-left:auto;padding:.45rem .7rem}
  .scroll{overflow:auto;max-height:24rem;border:1px solid #354352;border-radius:.5rem;scrollbar-color:#556b80 #141c25;scroll-padding:3.5rem 0 0 8rem;container-type:inline-size}
- table{width:100%;font-size:.83rem;border-collapse:separate;border-spacing:0;table-layout:fixed;min-width:43.5rem}
+ table{width:100%;font-size:.83rem;border-collapse:separate;border-spacing:0;table-layout:fixed;min-width:45rem}
  thead{position:sticky;top:0;background:#222e3b;z-index:3}
  th{text-align:left;padding:.65rem .38rem;color:#bdcfde;font-size:.76rem;vertical-align:bottom;background:#222e3b}
- th:first-child{width:18%;position:sticky;left:0;padding-left:.8rem}th:nth-child(2){width:16%}
- th:nth-child(3){width:9%}th:nth-child(4){width:19%}
- th:nth-child(n+5){width:9.5%}
+ th:first-child{width:15%;position:sticky;left:0;padding-left:.8rem}th:nth-child(2){width:15%}
+ th:nth-child(3){width:8%}th:nth-child(4){width:17%}
+ th:nth-child(n+5){width:8.5%;text-align:center}th:last-child{width:11%}th:nth-child(3){text-align:center}
  @container (max-width:840px){th{font-size:.73rem;padding-inline:.25rem}}
  dt,.help,small{font-size:.79rem;color:#b1c0cd}.help{margin:.5rem 0 0}
  p.warning{margin:.4rem 0;line-height:1.55}

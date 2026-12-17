@@ -116,27 +116,32 @@ test('new manual screens start with 0.5 m slings of unknown mass, migrated scree
  const restored=restoreMountSources({version:1,name:'Test',screens:[previous],drawings:{...emptyDrawings(),vwxModels:[{name:'T',hash:'H'}]}});
  assert.equal(mountingInfo(restored.screens[0],configuredTruss(restored.screens[0])).sling,2);
 });
-test('manual screen hardware counts persist across width and source changes without changing frame geometry',()=>{
+test('one screen shackle follows each sling across source and width changes, even with a legacy override',()=>{
  const s=make(8);
  s.mounting={...s.mounting,source:'manual',slingCount:3,shackleCount:5};
  const project={version:1,name:'Test',screens:[s]};
  const saved=parseProject(JSON.parse(JSON.stringify(project))).screens[0];
+ assert.equal(saved.mounting?.shackleCount,5);
  const t=configuredTruss(saved);
  const manual=mountingSummary(saved);
  const drawing=withMountSource(saved,'drawing','H');
  const auto=mountingSummary(drawing,undefined,{...t,drawing:mountingInfo(saved,t)});
  for(const sum of [manual,auto]){
   assert.equal(sum.lines.find(l=>l.group==='slings')?.quantity,3);
-  assert.equal(sum.lines.find(l=>l.group==='shackles')?.quantity,5);
+  assert.equal(sum.lines.find(l=>l.group==='shackles')?.quantity,3);
   assert.equal(sum.lines.find(l=>l.group==='frames')?.quantity,4);
-  assert.ok(Math.abs(sum.total-(40*6.7+4*3.3+5*.6+3*1.1+4*4.2))<1e-8);
+  assert.ok(Math.abs(sum.total-(40*6.7+4*3.3+3*.6+3*1.1+4*4.2))<1e-8);
  }
  s.cols=12;
  assert.equal(hangingPlan(s).attachments,12);
  assert.equal(hangingPlan(s).slingCount,3);
+ assert.equal(hangingPlan(s).shackleCount,3);
+ assert.equal(hangingPlan(s).fullFrames,6);
  delete s.mounting.slingCount;
  assert.equal(hangingPlan(s).slingCount,12);
  s.mounting.shackleCount=0;
+ assert.equal(mountingSummary(s).lines.find(l=>l.group==='shackles')?.quantity,12);
+ s.mounting.slingCount=0;
  assert.equal(mountingSummary(s).lines.some(l=>l.group==='shackles'),false);
  for(const key of ['shackleCount','slingCount'])for(const n of [-1,1.2,10001,NaN,null,'3'])
   assert.throws(()=>parseProject({...project,screens:[{...s,mounting:{...s.mounting,[key]:n}}]}));

@@ -2,7 +2,7 @@
  import type {Screen} from './project';
  import type {DrawingProject} from './drawing-project';
  import type {ReportTruss} from './rigging-summary';
- import type {Rig} from './rigs';
+ import {rigLimit,type Rig} from './rigs';
  import {defaultMounting,enteredSlingWeight,equipmentFields,withSupportCount,type DrawingMount,type Mounting,type hangingPlan} from './mounting';
  import {mountScreen,withMountSource} from './drawing-mount';
  import type {readMountView} from './vwx-mounting';
@@ -23,6 +23,8 @@
  export let onselect:(id:string)=>void;
  export let ontoggle:()=>void;
  export let ondrawings:()=>void;
+ export let oncreate:(s:Screen)=>void;
+ export let onrig:(id:string)=>void;
  const f=(n:number)=>n.toLocaleString('lt-LT',{maximumFractionDigits:3});
  $: m=screen.mounting??defaultMounting();
  $: fromDrawing=m.source==='drawing';
@@ -91,12 +93,11 @@
    onchange({...m,source:'manual',truss:match??m.truss,customTruss:match?undefined:model,customTrussKg:undefined});
   }
  }
- const quantities=[['slingCount','Stropų kiekis, vnt.'],['shackleCount','Šekelių kiekis, vnt.']] as const;
- function setCount(input:HTMLInputElement,key:'slingCount'|'shackleCount'){
-  if(!input.reportValidity()){input.value=String(plan[key]);return;}
-  const value=input.value===''?undefined:input.valueAsNumber;
-  if(value===undefined)input.value=plan.supported?String(plan.attachments):'';
-  if(m[key]!==value)onchange({...m,[key]:value});
+ function setCount(input:HTMLInputElement){
+  if(!input.reportValidity()){input.value=String(plan.slingCount);return;}
+  const slingCount=input.value===''?undefined:input.valueAsNumber;
+  if(slingCount===undefined)input.value=plan.supported?String(plan.attachments):'';
+  if(m.slingCount!==slingCount)onchange({...m,slingCount});
  }
  function commitOnEnter(e:KeyboardEvent&{currentTarget:HTMLInputElement}){
   if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur();}
@@ -123,7 +124,7 @@
     value={info.trussName} title={shared?'Keičiama visiems santvaros „'+shared.name+'“ ekranams':info.trussName}
     on:keydown={commitOnEnter} on:change={e=>setTruss(e.currentTarget.value)}/>
    {#if shared}
-    <button class="more" type="button" on:click={details} title="Pakeitimai galioja visiems šios santvaros ekranams">{shared.name} · bendra</button>
+    <button class="more" type="button" on:click={()=>shared&&onrig(shared.id)} title="Rodyti santvarą ir jos motorus">{shared.name} ↓</button>
    {:else if fromDrawing&&m.drawingTrussName}
     <button class="more" type="button" aria-label={'Grąžinti santvaros tipą iš brėžinio'+suffix} on:click={()=>setTruss('')}>↶ Iš brėžinio</button>
    {/if}
@@ -150,24 +151,32 @@
      on:click={()=>onchange({...m,drawingHash:hash,drawingSlingM:info.proposedSling??.5})}>+ {f(info.proposedSling??.5)} m</button>
    {/if}
   </td>
-  {#each quantities as [key,label]}
-   <td>
-    <input type="number" aria-label={label+suffix} inputmode="numeric" min="0" max="10000" step="1" placeholder="?"
-     value={plan.supported||m[key]!==undefined?plan[key]:''} on:change={e=>setCount(e.currentTarget,key)} on:keydown={commitOnEnter}/>
-    {#if m[key]!==undefined}
-     <button type="button" class="more" aria-label={'Grąžinti automatinį kiekį · '+label+suffix} on:click={()=>onchange({...m,[key]:undefined})}>↶ {plan.supported?plan.attachments:'Valyti'}</button>
-    {/if}
-   </td>
-  {/each}
+  <td>
+   <input type="number" aria-label={'Stropų kiekis, vnt.'+suffix} inputmode="numeric" min="0" max="10000" step="1" placeholder="?"
+    value={plan.supported||m.slingCount!==undefined?plan.slingCount:''} on:change={e=>setCount(e.currentTarget)} on:keydown={commitOnEnter}/>
+   {#if m.slingCount!==undefined}
+    <button type="button" class="more" aria-label={'Grąžinti automatinį stropų kiekį'+suffix} on:click={()=>onchange({...m,slingCount:undefined})}>↶ {plan.supported?plan.attachments:'Valyti'}</button>
+   {/if}
+  </td>
+  <td class="auto">
+   <output aria-label={'Šekelių kiekis, vnt.'+suffix} title="Vienas šekelis kiekvienam ekrano stropui">{plan.supported||m.slingCount!==undefined?plan.shackleCount:'—'}</output>
+  </td>
+  <td class="auto">
+   <output class="frames" aria-label={'Pakabinimo rėmai'+suffix} title={'Ekrano plotis · '+f(plan.width)+' m'}>
+    {#if plan.fullFrames}<span>{plan.fullFrames} × 1 m</span>{/if}
+    {#if plan.halfFrames}<span>{plan.halfFrames} × 0,5 m</span>{/if}
+    {#if !plan.supported}<small>Tikslinti</small>{:else if !plan.attachments}—{/if}
+   </output>
+  </td>
  {:else}
-  <td colspan="6" class="empty">
+  <td colspan="7" class="empty">
    {#if info.mode==='standing'}Statomam ekranui kabinimo įrangos nereikia.
    {:else}<button type="button" class="more" on:click={details}>Patikslinti brėžinį</button> arba pasirinkite montavimo būdą.{/if}
   </td>
  {/if}
 </tr>
 {#if open&&active}
- <tr class="extra"><td colspan="8">
+ <tr class="extra"><td colspan="9">
   <div class="controls">
    {#if fromDrawing}
     {#if sources.length}
@@ -184,12 +193,15 @@
     {/if}
     <button class="secondary" type="button" on:click={ondrawings}>{sources.length?'Brėžiniai':'Įkelti brėžinį'}</button>
    {/if}
-   {#if info.mode==='hanging'}
+   {#if info.mode!=='standing'}
     {#if rigs?.length}
      <label>Projekto santvara<select value={m.rigId??''} on:change={e=>onchange({...m,rigId:e.currentTarget.value||undefined})}>
       <option value="">{fromDrawing?'Pagal brėžinį':'Atskira santvara'}</option>
       {#each rigs as r}<option value={r.id}>{r.name} · {r.model}</option>{/each}
      </select></label>
+    {/if}
+    {#if info.mode==='hanging'&&!shared&&(rigs?.length??0)<rigLimit}
+     <button type="button" class="secondary" on:click={()=>oncreate(screen)}>Kurti santvarą iš ekrano</button>
     {/if}
     {#if !fromDrawing&&!shared&&m.customTruss!==undefined}
      <label>Santvaros svoris, kg/m<input type="number" min="0.001" max="1000" step="any" value={m.customTrussKg??''} on:keydown={commitOnEnter} on:change={e=>setLength(e.currentTarget,'customTrussKg')}/></label>
@@ -208,7 +220,7 @@
    {/if}
   {/if}
   {#if info.mode==='hanging'&&plan.supported}
-   <p>Stropai ir šekeliai skaičiuojami kas 0,5 m. Išvalius kiekio lauką vėl bus taikomas apskaičiuotas kiekis ({plan.attachments} vnt.).</p>
+   <p>Rėmai parinkti pagal {f(plan.width)} m ekrano plotį. Stropai skaičiuojami kas 0,5 m, kiekvienam stropui priskiriamas vienas šekelis.</p>
   {/if}
  </td></tr>
 {/if}
@@ -220,6 +232,9 @@
  .active th{box-shadow:inset 3px 0 #fff0a3}.active .name{color:#fff0a3}
  input,select{height:2rem;font-size:.84rem;padding:.28rem .4rem;min-width:0;font-variant-numeric:tabular-nums}
  input[type=number]{text-align:center}
+ .auto{text-align:center;background:#66ddc805}
+ output{display:flex;flex-direction:column;justify-content:center;min-height:2rem;color:#a6e9de;line-height:1.35;font-weight:600;font-variant-numeric:tabular-nums}
+ .frames{font-size:.79rem;white-space:nowrap}
  .estimate{position:relative}.estimate span{position:absolute;top:.47rem;left:.35rem;color:#c5d5e0;pointer-events:none}
  .estimate input{padding-left:1rem;padding-right:.15rem}
  input:read-only{color:#b5c6d4}
@@ -239,6 +254,6 @@
  @container (max-width:840px){
   input,select{font-size:.78rem;padding-inline:.3rem}
   th,td{padding-inline:.25rem}
-  .name{font-size:.8rem}
+  .name{font-size:.8rem}.frames{font-size:.73rem}
  }
 </style>

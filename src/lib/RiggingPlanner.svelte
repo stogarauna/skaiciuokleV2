@@ -1,42 +1,70 @@
 <script lang="ts">
- import {onDestroy} from 'svelte';
+ import {onDestroy,tick} from 'svelte';
  import type {Project,Screen} from './project';
  import {readVwxScene} from './drawing-files';
- import {configuredTruss,defaultMounting,hangingPlan,mountingInfo} from './mounting';
+ import {defaultMounting,type EquipmentWeights,type Mounting as MountSettings} from './mounting';
  import {mountingDrawingReader} from './vwx-mounting';
- import {projectTrusses,type ReportTruss} from './rigging-summary';
+ import {mountingRows,projectTrusses,type ReportTruss} from './rigging-summary';
  import {rigInventory} from './rigging-inventory';
  import {newRig,rigLimit,validRigs,type Rig,type RigOrigin} from './rigs';
+ import Mounting from './Mounting.svelte';
  import RigEditor from './RigEditor.svelte';
  import RigSource from './RigSource.svelte';
 
  export let project:Project;
+ export let screen:Screen|undefined;
+ export let weights:EquipmentWeights;
+ export let overview:boolean;
+ export let ontoggle:()=>void;
+ export let onmounting:(id:string,m:MountSettings)=>void;
+ export let onbeam:(id:string,patch:{model:string}|{length:number|null})=>void;
+ export let onmark:(hash:string,id:string)=>void;
  export let onchange:(p:Project)=>void;
  export let onselect:(id:string)=>void;
  export let ondrawings:()=>void;
  const readDrawing=mountingDrawingReader(readVwxScene);
  const f=(n:number)=>n.toLocaleString('lt-LT',{maximumFractionDigits:3});
  let focus='',error='',failure='',oursOnly=false;
+ let lastScreen:string|undefined,lastLinkedRig:string|undefined;
  let trusses=new Map<string,ReportTruss>();
- let request=0;
+ let request=0,resolving=false;
+ let table:Mounting|undefined,source:RigSource|undefined;
+ let rigStart:HTMLDivElement,stock:HTMLElement;
+ export function showRigs(fromDrawing=false){
+  if(fromDrawing)source?.expand();
+  if(screen)rigStart?.scrollIntoView({block:'start'});
+ }
+ function showRig(id:string){
+  focus=id;
+  showRigs();
+ }
+
  async function resolve(p:Project){
   const revision=++request;
+  resolving=true;
   try{
    const next=await projectTrusses(p,readDrawing);
    if(revision===request){trusses=next;failure='';}
-  }catch{if(revision===request)failure='Nepavyko perskaityti kabinimo duomenų. Patikrinkite brėžinį.';}
+  }catch{
+   if(revision===request){trusses=new Map();failure='Nepavyko perskaityti kabinimo duomenų. Patikrinkite brėžinį.';}
+  }finally{if(revision===request)resolving=false;}
  }
  onDestroy(()=>{request++;});
  $: void resolve(project);
  $: rigs=project.rigs??[];
+ // Follow a newly selected screen, while keeping an explicit rig selection
+ // during edits to the same screen or the motor kit.
+ function followScreen(id:string|undefined,linkedId:string|undefined){
+  if(linkedId&&(id!==lastScreen||linkedId!==lastLinkedRig))focus=linkedId;
+  lastScreen=id;
+  lastLinkedRig=linkedId;
+ }
+ $: followScreen(screen?.id,screen&&trusses.get(screen.id)?.shared?.id);
  $: active=rigs.find(r=>r.id===focus)??rigs[0];
  $: inventory=rigInventory(project,trusses);
- $: entries=project.screens.map(s=>{
-  const t:ReportTruss=trusses.get(s.id)??configuredTruss(s);
-  return {s,t,info:mountingInfo(s,t),plan:hangingPlan(s)};
- });
- $: members=active?entries.filter(e=>e.t.shared?.id===active.id&&e.info.mode==='hanging'):[];
- $: free=entries.filter(e=>!e.t.shared&&e.info.mode==='hanging');
+ $: entries=mountingRows(project.screens,trusses);
+ $: members=active?entries.filter(e=>e.truss.shared?.id===active.id&&e.info.mode==='hanging'):[];
+ $: free=entries.filter(e=>!e.truss.shared&&e.info.mode==='hanging');
  function save(next:Rig[],screens=project.screens){
   if(!validRigs(next)){error='Patikrinkite santvaros duomenis. Tas pats segmentas gali priklausyti tik vienai santvarai.';return false;}
   error='';
@@ -50,10 +78,10 @@
   const rig=newRig(rigs,origin);
   if(save([...rigs,rig]))focus=rig.id;
  }
- function createFor(s:Screen){
-  const current=entries.find(e=>e.s===s);
-  if(!current)return;
-  const {info,t}=current;
+ async function createFor(s:Screen){
+  const current=entries.find(e=>e.screen.id===s.id);
+  if(!current||current.truss.shared||current.info.mode!=='hanging'||rigs.length>=rigLimit||resolving)return;
+  const {info,truss:t}=current;
   const rig=newRig(rigs);
   rig.model=info.trussName.slice(0,200);
   rig.length=t.source==='width'?null:t.metres;
@@ -62,7 +90,9 @@
    rig.origin={hash:t.hash,segmentIds:t.segmentIds,pointIds:t.pointIds??[],layer:info.run.slice(0,500),
     model:rig.model,name:rig.name,length:rig.length,motors:rig.motors,estimated:t.source==='bounds'};
   }
-  if(save([...rigs,rig],project.screens.map(item=>item===s?linked(s,rig.id):item)))focus=rig.id;
+  if(save([...rigs,rig],project.screens.map(item=>item.id===s.id?linked(item,rig.id):item)))focus=rig.id;
+  await tick();
+  showRigs();
  }
  function change(rig:Rig){
   if(rigs.some(other=>other.id!==rig.id&&other.name===rig.name)){
@@ -74,25 +104,32 @@
   if(!confirm('Pašalinti santvarą „'+rig.name+'“? Ekranai liks projekte su savo kabinimo nustatymais.'))return;
   save(rigs.filter(r=>r.id!==rig.id),project.screens.map(s=>s.mounting?.rigId===rig.id?linked(s,undefined):s));
  }
- function assign(s:Screen,value:string){
-  if(value==='create'){createFor(s);return;}
-  const rig=rigs.find(r=>r.id===value);
-  let replacement=linked(s,rig?.id);
-  if(value==='standing'||value==='hanging'){
-   replacement={...replacement,mounting:{...replacement.mounting,source:'manual',mode:value}};
-  }
-  if(save(rigs,project.screens.map(item=>item===s?replacement:item))&&rig)focus=rig.id;
+ function assign(s:Screen,rig:Rig){
+  save(rigs,project.screens.map(item=>item.id===s.id?linked(item,rig.id):item));
  }
 </script>
 
+<div class="tools">
+ {#if screen}
+  <button class="jump" type="button" on:click={()=>showRigs()}>↓ Santvaros ir motorai</button>
+  <button class="jump" type="button" on:click={()=>stock?.scrollIntoView({block:'start'})}>↓ Komplektacija</button>
+ {/if}
+ <slot/>
+</div>
+{#if screen}
+ <Mounting bind:this={table} {screen} {weights} {overview} {ontoggle} {onbeam} {onselect} {onmark} {ondrawings}
+  {rigs} drawings={project.drawings} screens={project.screens} onchange={onmounting}
+  {readDrawing} report={trusses} rows={entries} {resolving} failed={!!failure} oncreate={createFor} onrig={showRig}/>
+{/if}
 <div class="planner">
- <div class="top">
-  <h2>Santvaros <small>· {rigs.length}</small></h2>
+ <div class="top" bind:this={rigStart}>
+  <h2>Santvaros ir motorai <small>· {rigs.length}</small></h2>
+  {#if screen}<button type="button" class="jump" on:click={()=>screen&&table?.pickScreen(screen.id)}>↑ Ekranai</button>{/if}
   <button type="button" class="secondary" on:click={ondrawings}>{project.drawings?.vwxModels?.length?'Atidaryti brėžinį':'Įkelti brėžinį'}</button>
   <button type="button" class="primary" disabled={rigs.length>=rigLimit} on:click={()=>add()}>＋ Pridėti santvarą</button>
  </div>
  {#if project.drawings?.vwxModels?.length}
-  <RigSource drawings={project.drawings} {rigs} {readDrawing} onadd={add}/>
+  <RigSource bind:this={source} startCollapsed={!!screen} drawings={project.drawings} {rigs} {readDrawing} onadd={add}/>
  {:else if project.drawings?.files.length}
   <p>Plane pažymėtus taškus galite priskirti ekranams skiltyje „Brėžiniai“. Santvaras ir motorus įrašykite ranka.</p>
  {:else if !rigs.length}
@@ -113,11 +150,11 @@
    <RigEditor rig={active} onchange={change} onremove={()=>remove(active)}>
     {#if members.length}
      <div class="walls">
-      {#each members as {s,info,plan} (s.id)}
-       <button type="button" class="wall" title="Atidaryti ekrano kabinimą" on:click={()=>onselect(s.id)}
+      {#each members as {screen:s,info,plan} (s.id)}
+       <button type="button" class="wall" aria-current={screen?.id===s.id?'true':undefined} title="Pažymėti ekraną lentelėje" on:click={()=>table?.pickScreen(s.id)}
         style:--spacing={100/Math.max(1,plan.slingCount)+'%'} class:unmarked={!plan.slingCount||plan.slingCount>32}>
         <strong>{s.name} · {f(plan.width)} m</strong>
-        <span>{plan.slingCount} × {info.sling===null?'?':f(info.sling)} m · {plan.shackleCount} šek.</span>
+        <span>{#if plan.supported||s.mounting?.slingCount!==undefined}{plan.slingCount} × {info.sling===null?'?':f(info.sling)} m · {plan.shackleCount} šek.{:else}Kiekį tikslinti{/if}</span>
        </button>
       {/each}
      </div>
@@ -125,11 +162,11 @@
     <div class="attach">
      {#if free.length}
       <select aria-label={'Priskirti ekraną santvarai '+active.name} value="" on:change={e=>{
-       const item=free.find(row=>row.s.id===e.currentTarget.value);e.currentTarget.value='';
-       if(item)assign(item.s,active.id);
+       const item=free.find(row=>row.screen.id===e.currentTarget.value);e.currentTarget.value='';
+       if(item)assign(item.screen,active);
       }}>
        <option value="" disabled>＋ Priskirti ekraną ({free.length})</option>
-       {#each free as {s}}<option value={s.id}>{s.name} · {s.panel.name}</option>{/each}
+       {#each free as {screen:s}}<option value={s.id}>{s.name} · {s.panel.name}</option>{/each}
       </select>
      {:else if !members.length}<small>Ekranų nepriskirta</small>{/if}
      <small>Schema be mastelio</small>
@@ -137,40 +174,15 @@
    </RigEditor>
   {/key}
  {/if}
- {#if entries.length}
-  <section class="block">
-   <h3>Ekranai <small>· {entries.length}</small></h3>
-   {#each entries as {s,t,info,plan} (s.id)}
-    <div class="screen-line">
-     <button class="screen-name" type="button" on:click={()=>onselect(s.id)}>
-      <strong>{s.name}</strong><small>{s.panel.name} · {f(plan.width)} m</small>
-     </button>
-     <label>
-      <select aria-label={'Santvara arba montavimo būdas · '+s.name} value={info.mode==='standing'?'standing':t.shared?.id??''}
-       on:change={e=>{
-        const choice=e.currentTarget.value;
-        e.currentTarget.value=info.mode==='standing'?'standing':t.shared?.id??'';
-        assign(s,choice);
-       }}>
-       {#if info.mode==='standing'||info.mode==='unknown'}<option value="hanging">Kabinamas rankiniu būdu</option>{/if}
-       <option value="" disabled={info.mode==='standing'||!!(t.shared&&!s.mounting?.rigId)}>{info.mode==='unknown'?'Tikslinti montavimą':s.mounting?.source==='drawing'?'Pagal brėžinį':'Kabinamas · atskira santvara'}</option>
-       {#each rigs as r}<option value={r.id} disabled={info.mode==='standing'}>{r.name}{t.shared?.id===r.id&&!s.mounting?.rigId?' · iš VWX':''}</option>{/each}
-       {#if !t.shared&&info.mode==='hanging'&&rigs.length<rigLimit}<option value="create">＋ Kurti iš ekrano duomenų</option>{/if}
-       <option value="standing">Statomas</option>
-      </select>
-     </label>
-     <button class="secondary" type="button" aria-label={'Patikslinti kabinimą · '+s.name} on:click={()=>onselect(s.id)}>Patikslinti →</button>
-    </div>
-   {/each}
-  </section>
- {/if}
  {#if entries.length||rigs.length}
-  <section class="block">
+  <section class="block" bind:this={stock}>
    <div class="top">
     <h3>Projekto komplektacija</h3>
+    {#if screen}<button type="button" class="jump" on:click={()=>screen&&table?.pickScreen(screen.id)}>↑ Ekranai</button>{/if}
      <label class="filter"><input type="checkbox" bind:checked={oursOnly}/> Tik mūsų įranga</label>
    </div>
    {#if failure}<p>Komplektacija nepasiekiama.</p>
+   {:else if resolving&&!trusses.size&&entries.length}<p role="status">Skaičiuojama komplektacija…</p>
    {:else}
     <div class="scroll"><table aria-label="Projekto komplektacija">
      <thead><tr><th>Įranga</th>
@@ -200,6 +212,11 @@
 </div>
 
 <style>
+ .tools{display:flex;align-items:center;gap:.45rem 1rem;flex-wrap:wrap;margin-bottom:.75rem}
+ .tools :global(.empty-actions){margin-left:auto}
+ .jump{background:none;color:var(--accent);font-size:.8rem;padding:.3rem .1rem}
+ .jump:hover{text-decoration:underline}
+ .block,.top{scroll-margin-top:1rem}
  .planner{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;container-type:inline-size;font-size:.86rem;margin:14px 0 24px}
  .top,.tabs,.attach,.filter{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
  h2,h3{font-size:1rem;margin:0 auto 0 0;font-weight:650}
@@ -215,12 +232,10 @@
  .wall:not(.unmarked):before{content:'';position:absolute;top:-19px;height:18px;left:0;width:100%;background:linear-gradient(to right,transparent calc(50% - 1px),#8eafb4 calc(50% - 1px) calc(50% + 1px),transparent calc(50% + 1px)) left center / var(--spacing) 100%}
  .wall span{font-size:.77rem;color:#b1e0e0}
  .wall:hover{border-color:var(--accent)}
+ .wall[aria-current=true]{border-color:#fff0a3;color:#fff0a3}
  .attach{justify-content:space-between;margin-top:12px}
  .attach select{width:auto;max-width:100%;font-size:.83rem;padding:7px 10px;color:var(--accent);border-color:#406363}
  .block{border:1px solid #334453;background:#18222c;padding:14px 16px;border-radius:9px}
- .screen-line{display:grid;grid-template-columns:1fr minmax(0,1.3fr) auto;align-items:center;gap:12px;margin-top:10px;border-top:1px solid #324250;padding-top:10px}
- .screen-name{background:none;text-align:left;display:grid;justify-content:start;padding:2px 0;font-size:.88rem;overflow-wrap:anywhere;gap:3px}
- .screen-name strong{color:var(--accent)}
  .filter{font-size:.82rem;cursor:pointer}
  .scroll{overflow-x:auto;margin-top:12px}
  table{width:100%;border-collapse:collapse;font-size:.83rem;font-variant-numeric:tabular-nums}
@@ -229,7 +244,6 @@
  tr>:last-child{color:#91ecdb;background:#1a3b3e;font-weight:650}
  .mobile{display:none}
  @container (max-width:590px){
-  .screen-line{grid-template-columns:minmax(0,1fr) auto}.screen-line label{grid-row:2;grid-column:1/-1}
   .block{padding-inline:10px}.walls{padding-inline:0;gap:8px;grid-auto-columns:minmax(min(100%,8.5rem),1fr)}td,th{padding:8px 4px}
   .mobile{display:block;font-size:.73rem;margin-top:3px}.purpose{display:none}
   tbody th{overflow-wrap:anywhere}table{font-size:.79rem}

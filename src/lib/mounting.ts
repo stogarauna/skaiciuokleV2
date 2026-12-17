@@ -25,6 +25,7 @@ export interface Mounting {
  source?:'manual'|'drawing';
  rigId?:string;
  slingCount?:number;
+ // Legacy override retained for reading and round-tripping old project files.
  shackleCount?:number;
  drawingHash?:string;
  drawingWall?:Screen['vwxSource'];
@@ -54,8 +55,9 @@ export function hangingPlan(s:Screen){
  const fullFrames=supported&&!halfOnly?Math.floor(halfUnits/2):0;
  const halfFrames=supported?halfUnits-fullFrames*2:0;
  const attachments=fullFrames*2+halfFrames;
- return {width,fullFrames,halfFrames,attachments,supported,
-  slingCount:s.mounting?.slingCount??attachments,shackleCount:s.mounting?.shackleCount??attachments};
+ const slingCount=s.mounting?.slingCount??attachments;
+ // Screen hardware only. Motor kits are counted once per rig in rigInventory.
+ return {width,fullFrames,halfFrames,attachments,supported,slingCount,shackleCount:slingCount};
 }
 export function selectedSlingLength(m:Mounting):1|2|3{return m.slingLength??(m.sling3>0?3:m.sling2>0?2:1);}
 export function hangingFrameWeight(s:Screen,length:0.5|1){

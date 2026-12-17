@@ -8,9 +8,11 @@
  export let rigs:Rig[];
  export let readDrawing:ReturnType<typeof mountingDrawingReader>;
  export let onadd:(origin:RigOrigin)=>void;
+ export let startCollapsed=false;
  let chosen='',query='',all=false,loaded:VwxDrawing|undefined,request=0,loading=false,error='';
  let candidates:RigCandidate[]=[];
- let collapsed=rigs.some(r=>r.origin?.hash===(drawings.activeVwx??drawings.vwxModels?.[0]?.hash));
+ let collapsed=startCollapsed||rigs.some(r=>r.origin?.hash===(drawings.activeVwx??drawings.vwxModels?.[0]?.hash));
+ export function expand(){collapsed=false;}
  const f=(n:number)=>n.toLocaleString('lt-LT',{maximumFractionDigits:3});
  $: models=drawings.vwxModels??[];
  $: current=models.find(m=>m.hash===chosen)??models.find(m=>m.hash===drawings.activeVwx)??models[0];
@@ -28,7 +30,7 @@
   }catch{if(key===request)error='Nepavyko nuskaityti santvarų. Įkelkite brėžinį iš naujo arba pridėkite santvarą ranka.';}
   finally{if(key===request)loading=false;}
  }
- $: void scan(current);
+ $: if(!collapsed)void scan(current);
  $: claimed=claimedSegments(rigs);
  $: likely=candidates.filter(c=>c.video).length;
  $: shown=candidates.filter(c=>(all||c.video||query.trim())&&
@@ -46,7 +48,7 @@
  <div class="top">
   <button type="button" class="toggle" aria-expanded={!collapsed} on:click={()=>collapsed=!collapsed}>
    <span>{collapsed?'▸':'▾'} Santvaros iš brėžinio</span>
-   {#if !loading&&!error}<small>{likely} vaizdo įrangai · iš viso {candidates.length}</small>{/if}
+   {#if loaded===current&&!loading&&!error}<small>{likely} vaizdo įrangai · iš viso {candidates.length}</small>{/if}
   </button>
   {#if models.length>1}<select aria-label="Santvarų brėžinys" value={current.hash} on:change={e=>{chosen=e.currentTarget.value;collapsed=false;}}>
    {#each models as m}<option value={m.hash}>{m.name}</option>{/each}

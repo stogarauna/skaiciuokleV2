@@ -21,7 +21,6 @@
  import RiggingPlanner from '$lib/RiggingPlanner.svelte';
  import ProjectStart from '$lib/ProjectStart.svelte';
  import {projectTrusses} from '$lib/rigging-summary';
- import Mounting from '$lib/Mounting.svelte';
  import ModelViewBar from '$lib/ModelViewBar.svelte';
  import {resolveEquipmentWeights,type Mounting as MountSettings,type EquipmentWeights} from '$lib/mounting';
  import Power from '$lib/Power.svelte';
@@ -76,18 +75,18 @@
  };
  let mode:WorkspaceMode='screen';let tool:'select'|'edit'|'size'='select';let numbers=true;let dimensions=true;let zoom=100;
  let planImport:PlanImport;
- let riggingView=true;
+ let mountingPlanner:RiggingPlanner|undefined;
  $: mountOverview=sectionViews.mounting??(project.screens.length>1||baseView==='project');
  $: hasRigs=!!project.rigs?.length;
  $: hasDrawings=!!(project.drawings?.files.length||project.drawings?.vwxModels?.length);
  $: starting=!betaTitle&&!project.screens.length&&!hasDrawings&&!hasRigs&&(mode==='screen'||mode==='project');
- function openRigging(){
-  riggingView=true;
+ async function openRigging(){
   mode='mounting';
+  await tick();
+  mountingPlanner?.showRigs(true);
  }
  function openScreenMount(id:string){
   selected=id;
-  riggingView=false;
   mode='mounting';
  }
  function openWithoutScreens(){
@@ -184,17 +183,14 @@
   }catch{failedRestore=project;saveState='Nepavyko atkurti projekto';message='Nepavyko atkurti išsaugoto projekto. Galite atidaryti projekto JSON.';}
   if(!betaTitle&&location.hash==='#transport')mode='transport';
   else if(!betaTitle&&location.hash==='#rigging')openRigging();
-  else if(!betaTitle&&location.hash==='#kabinimas'&&selected)openScreenMount(selected);
+  else if(!betaTitle&&location.hash==='#kabinimas'&&(selected||project.rigs?.length||project.drawings))openScreenMount(selected);
   else openWithoutScreens();
   ready=true;
   if(!failedRestore)return startDrawingCacheSession(()=>drawingSources(project.drawings));
  });
  $: if(ready&&!betaTitle&&typeof window!=='undefined'){
   if(mode==='transport'&&location.hash!=='#transport')replaceState('#transport',{});
-  else if(mode==='mounting'&&['#rigging','#kabinimas'].includes(location.hash)){
-   const tab=riggingView||!screen?'#rigging':'#kabinimas';
-   if(location.hash!==tab)replaceState(tab,{});
-  }
+  else if(mode==='mounting'&&location.hash==='#rigging')replaceState('#kabinimas',{});
   else if(mode!=='mounting'&&['#rigging','#kabinimas'].includes(location.hash))replaceState(location.pathname+location.search,{});
   else if(mode!=='transport'&&location.hash==='#transport')replaceState(location.pathname+location.search,{});
  }
@@ -387,7 +383,7 @@
   checkpoint();
   const {drawings,...rest}=project;
   if(drawings)retireDrawingImages(drawingSources(drawings));
-  if(includeScreens){openBase('screen');riggingView=true;}
+  if(includeScreens)openBase('screen');
   const clearedRigs=includeScreens&&hasRigs;
   replaceProject(includeScreens?{...rest,screens:[],rigs:undefined}:rest);
   if(!project.screens.length)openWithoutScreens();
@@ -700,22 +696,15 @@
       onundo={undoStack.length?undo:undefined} onredo={redoStack.length?redo:undefined}/>
     {/key}
    {:else if mode==='mounting'}
-    <div class="mounting-tabs">
-     <div class="segmented" role="group" aria-label="Kabinimo skiltys">
-      <button type="button" class:chosen={riggingView||!screen} aria-pressed={riggingView||!screen} on:click={openRigging}>Riggingas ir komplektacija</button>
-      <button type="button" class:chosen={!riggingView&&!!screen} aria-pressed={!riggingView&&!!screen} disabled={!screen} on:click={()=>riggingView=false}>Ekrano kabinimas</button>
-     </div>
+    <RiggingPlanner bind:this={mountingPlanner} {project} {screen} weights={equipmentWeights}
+     overview={mountOverview} ontoggle={()=>sectionViews={...sectionViews,mounting:!mountOverview}}
+     onchange={changeProject} onmounting={changeMounting} onbeam={changeBeam}
+     onselect={id=>selected=id} onmark={markScreenPoints} ondrawings={()=>mode='importPlan'}>
      <div class="empty-actions">
-       <button class="secondary" type="button" disabled={!undoStack.length} on:click={undo}>↶ Atšaukti</button>
-       <button class="secondary" type="button" disabled={!redoStack.length} on:click={redo}>↷ Pakartoti</button>
+      <button class="secondary" type="button" disabled={!undoStack.length} on:click={undo}>↶ Atšaukti</button>
+      <button class="secondary" type="button" disabled={!redoStack.length} on:click={redo}>↷ Pakartoti</button>
      </div>
-    </div>
-    {#if riggingView||!screen}
-     <RiggingPlanner {project} onchange={changeProject} onselect={openScreenMount} ondrawings={()=>mode='importPlan'}/>
-    {:else}
-     <Mounting {screen} rigs={project.rigs} overview={mountOverview} ontoggle={()=>sectionViews={...sectionViews,mounting:!mountOverview}} screens={project.screens} drawings={project.drawings} weights={equipmentWeights} onchange={changeMounting}
-      onbeam={changeBeam} onmark={markScreenPoints} onselect={id=>selected=id} ondrawings={()=>mode='importPlan'} />
-    {/if}
+    </RiggingPlanner>
    {:else if !screen}
     <div class="canvas-frame empty-project">
      <p>Projekte nėra ekranų.</p>
@@ -843,10 +832,6 @@
  .empty-project{min-height:240px;display:grid;align-content:center;justify-items:center;gap:14px;padding:20px}
  .empty-project p{margin:0;color:#afbdcc}
  .empty-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
- .mounting-tabs{display:flex;align-items:center;gap:.6rem;justify-content:space-between;flex-wrap:wrap;margin-bottom:1rem}
- .mounting-tabs .segmented{flex-wrap:wrap}
- .mounting-tabs button{font-size:.77rem}
- .mounting-tabs .chosen{color:#b9faed;background:#20403e}
  .workspace.without-screens:not(.beta-workspace){grid-template-columns:clamp(220px,19%,290px) minmax(0,1fr)}
  .without-screens>.inspector{display:none}
  .editor-heading{flex-wrap:wrap;gap:12px}

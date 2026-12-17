@@ -4,7 +4,7 @@ import {makeScreen,parseProject,type Project,type Screen} from '../src/lib/proje
 import {newRig,linkedTruss,type RigOrigin} from '../src/lib/rigs.ts';
 import {catalogWeights,newMounting} from '../src/lib/mounting.ts';
 import {rigInventory} from '../src/lib/rigging-inventory.ts';
-import {projectHangingWeight,projectTrusses,riggingRows,trussStockRows} from '../src/lib/rigging-summary.ts';
+import {mountingRows,projectHangingWeight,projectTrusses,riggingRows,trussStockRows} from '../src/lib/rigging-summary.ts';
 import {mountingDrawingReader} from '../src/lib/vwx-mounting.ts';
 import {supportLoads} from '../src/lib/support-loads.ts';
 
@@ -40,11 +40,50 @@ test('Standing screens do not consume hanging hardware. Zero and custom counts a
  Object.assign(p.screens[1].mounting!,{slingCount:0,shackleCount:5});
  const trusses=await projectTrusses(p,read);
  const rows=rigInventory(p,trusses).rows;
- assert.equal(rows.find(r=>r.name==='Šekeliai')?.total,17);
+ assert.equal(rows.find(r=>r.name==='Šekeliai')?.total,12);
+ assert.equal(rows.find(r=>r.name==='Šekeliai')?.screens,0);
  assert.equal(rows.find(r=>r.name==='Stropai 2 m')?.total,8);
  assert.equal(rows.find(r=>r.name.includes('rėmai'))?.total,4);
  assert.equal(rows.some(r=>r.name==='Stropai 0,5 m'),false);
- assert.deepEqual(riggingRows(p,trusses).map(r=>r.slice(3,5)),[['0 × 2 m','5 vnt.']]);
+ assert.deepEqual(riggingRows(p,trusses).map(r=>r.slice(3,5)),[['0 × 2 m','0 vnt.']]);
+});
+test('the unified screen table, inventory, weight and PDF agree when lengths or quantities change',async()=>{
+ const p=structuredClone(project);
+ const a=p.screens[0];
+ a.cols=7;
+ p.rigs![0].length=14;
+ Object.assign(a.mounting!,{customSlingM:1.5,slingCount:6,shackleCount:9});
+ const trusses=await projectTrusses(p,read);
+ const [row]=mountingRows(p.screens,trusses);
+ assert.equal(row.truss.metres,14);
+ assert.equal(row.info.sling,1.5);
+ assert.deepEqual([row.plan.shackleCount,row.plan.fullFrames,row.plan.halfFrames],[6,3,1]);
+ const {rows}=rigInventory(p,trusses);
+ assert.deepEqual(rows.find(r=>r.name==='Šekeliai'),{name:'Šekeliai',unit:'vnt.',rigging:12,screens:14,total:26,ours:14,others:12});
+ assert.equal(rows.find(r=>r.name.includes('rėmai 1 m'))?.total,7);
+ assert.equal(rows.find(r=>r.name.includes('rėmai 0,5 m'))?.total,1);
+ assert.ok(Math.abs(projectHangingWeight(p,catalogWeights(),trusses).groups.shackles-14*.6)<1e-8);
+ assert.deepEqual(riggingRows(p,trusses)[0].slice(2,5),['3 × 1 m + 1 × 0,5 m','6 × 1,5 m','6 vnt.']);
+ delete a.mounting!.slingCount;
+ assert.equal(mountingRows(p.screens,trusses)[0].plan.shackleCount,7);
+ assert.equal(rigInventory(p,trusses).rows.find(r=>r.name==='Šekeliai')?.screens,15);
+});
+test('an unsupported width does not invent a frame count or reuse a legacy shackle count',async()=>{
+ const p=structuredClone(project);
+ const s=p.screens[0];
+ s.panel.widthM=.6;
+ s.mounting!.shackleCount=88;
+ const trusses=await projectTrusses(p,read);
+ assert.deepEqual(riggingRows(p,trusses)[0].slice(2,5),['Tikslinti','Tikslinti','Tikslinti']);
+ assert.equal(rigInventory(p,trusses).rows.find(r=>r.name==='Šekeliai')?.screens,8);
+ assert.equal(mountingRows(p.screens,trusses)[0].plan.supported,false);
+});
+test('a missing sling length leaves automatic screen quantities visible on the report',async()=>{
+ const p=structuredClone(project);
+ const screen=p.screens[0];
+ screen.mounting!.source='drawing';
+ const trusses=await projectTrusses(p,read);
+ assert.deepEqual(riggingRows(p,trusses)[0].slice(2,5),['4 × 1 m','8 vnt. (ilgį tikslinti)','8 vnt.']);
 });
 test('Rig-only projects round trip with separate supplier settings and no implicit motors',()=>{
  const one={...rig,slingsPerMotor:1,shacklesPerMotor:2,supply:{...rig.supply,kit:true,truss:false}};

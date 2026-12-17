@@ -9,6 +9,13 @@ type Segment={key:string;metres:number|null;estimated:boolean;identity?:ReturnTy
 export type ReportTruss=TrussLength & {segments?:Segment[];pointIds?:string[];segmentIds?:string[];hash?:string;overlap?:boolean};
 const f=(value:number)=>value.toLocaleString('lt-LT',{maximumFractionDigits:3});
 
+export function mountingRows(screens:Project['screens'],report:ReadonlyMap<string,ReportTruss>){
+ return screens.map(screen=>{
+  const truss:ReportTruss=report.get(screen.id)??configuredTruss(screen);
+  return {screen,truss,info:mountingInfo(screen,truss),plan:hangingPlan(screen)};
+ });
+}
+
 export async function projectTrusses(project:RiggingProject,readDrawing:ReturnType<typeof mountingDrawingReader>){
  const trusses=new Map<string,ReportTruss>();
  for(const screen of project.screens){
@@ -103,9 +110,10 @@ export function riggingRows(project:Project,trusses:ReadonlyMap<string,ReportTru
    t.drawing||screen.mounting?.source==='manual'?[info.trussName||'Tipą tikslinti',info.run,partsList(t.segments??[])].filter(Boolean).join(' · '):partsList(t.segments??[]);
   const points=!info.points?'Tikslinti':t.drawing&&info.points!==t.drawing.points
    ?info.points+' (plane '+t.drawing.points+')':String(info.points);
-  const hardware=[plan.supported?frames||'—':'Tikslinti',
-   (plan.supported||screen.mounting?.slingCount!==undefined)&&info.sling!==null?plan.slingCount+' × '+f(info.sling)+' m':'Tikslinti',
-   plan.supported||screen.mounting?.shackleCount!==undefined?plan.shackleCount+' vnt.':'Tikslinti',beam||'—',total,points];
+  const known=plan.supported||screen.mounting?.slingCount!==undefined;
+  const slings=info.sling===null?plan.slingCount+' vnt.'+(plan.slingCount?' (ilgį tikslinti)':''):plan.slingCount+' × '+f(info.sling)+' m';
+  const hardware=[plan.supported?frames||'—':'Tikslinti',known?slings:'Tikslinti',
+   known?plan.shackleCount+' vnt.':'Tikslinti',beam||'—',total,points];
   if(!groupByConfiguration){
    rows.push([screen.name,f(plan.width)+' m',...hardware]);
    continue;
