@@ -2,7 +2,8 @@ import {frameWeights} from './legacy-equipment.ts';
 import {stats,type Screen} from './project.ts';
 import {cabinetCounts} from './mixed-panels.ts';
 import {validRigSettings,type Rig,type RigSettings} from './rigs.ts';
-export const equipmentKeys=['truss30','trussF45','shackle','sling1','sling2','sling3'] as const;
+export const trussKeys=['truss30','trussF45'] as const;
+export const equipmentKeys=[...trussKeys,'shackle','sling1','sling2','sling3'] as const;
 export const equipmentFields={
  truss30:{name:'Prolyte H30V',unit:'kg/m'},
  trussF45:{name:'Global Truss F45',unit:'kg/m'},
@@ -40,7 +41,7 @@ export interface Mounting {
  customTrussKg?:number;
  customSlingKg?:number;
  vwxSegmentMetres?:Record<string,Record<string,number>>;manualTrussM?:number;vwxTrusses?:Record<string,string[]>;
- mode:'standing'|'hanging';truss:'truss30'|'trussF45';length:number;shackles:number;sling1:number;sling2:number;sling3:number;
+ mode:'standing'|'hanging';truss:typeof trussKeys[number];length:number;shackles:number;sling1:number;sling2:number;sling3:number;
  frames:number;frameKg:number|null;frameLength?:0.5|1;slingLength?:1|2|3;frame1Kg?:number|null;frameHalfKg?:number|null;
  supportCount?:number;drawingSupportCount?:number;supportOffset?:0.5|1;
 }
@@ -113,6 +114,24 @@ export function mountingInfo(s:Screen,t:TrussLength):DrawingMount{
 export function trussUnitWeight(s:Screen,info:DrawingMount,weights:EquipmentWeights){
  return info.trussKey?weights[info.trussKey]:s.mounting?.source==='manual'&&!info.shared&&!s.mounting.rigId?s.mounting.customTrussKg??null:null;
 }
+// Only exact catalogue labels carry a catalogue rate in manual mode. Switching
+// models must never copy the previous custom weight to the new selection.
+export function withManualTruss(m:Mounting,model:string):Mounting{
+ const key=trussKeys.find(k=>equipmentFields[k].name===model);
+ return {...m,source:'manual',truss:key??m.truss,customTruss:key?undefined:model,
+  customTrussKg:!key&&model===m.customTruss?m.customTrussKg:undefined};
+}
+// Warn about the original defaults without replacing the rate saved for a
+// project. Manufacturer averages are for comparison, not per-piece weights.
+function trussWeightNotice(info:DrawingMount,weights:EquipmentWeights){
+ if(info.mode!=='hanging'||!info.trussKey)return;
+ // Prolyte X/H30 User Manual Part 2, Table 3. Global Truss F45 static calculation §1.4.
+ const kg=weights[info.trussKey];
+ if(info.trussKey==='truss30'&&kg===3.3)
+  return 'Prolyte H30V · projekte 3,3 kg/m, gamintojo vidurkis 6,3 kg/m. Patikrinkite santvaros svorį.';
+ if(info.trussKey==='trussF45'&&kg===14.22)
+  return 'Global Truss F45 · projekte 14,22 kg/m, gamintojo skaičiavimuose apie 15 kg/m. Patikrinkite santvaros svorį.';
+}
 export const trussSourceLabels={width:'Įvertis pagal ekrano plotį',manual:'Įvesta ranka',vwx:'Pagal VWX segmentus',confirmed:'VWX segmentai su įvestais ilgiais',bounds:'Pagal VWX geometriją (apytiksliai)'};
 export function configuredTruss(s:Screen,hasVwx=false):TrussLength{
  if(s.mounting?.source==='drawing')return {metres:null,source:'vwx',drawing:unresolvedMount('Brėžinys nepasiekiamas. Patikrinkite šaltinį arba įveskite duomenis ranka.')};
@@ -141,7 +160,7 @@ export function mountingSummary(s:Screen,weights:EquipmentWeights=catalogWeights
  const slingKg=sling===1||sling===2||sling===3?weights[`sling${sling}`]:enteredSlingWeight(s.mounting,sling);
  if(plan.slingCount&&sling===null)issues.push(m.slingNote||'Nežinomas stropų ilgis.');
  if(!m.trussName)issues.push('Nenustatytas santvaros tipas.');
- else if(!m.trussKey&&trussUnitWeight(s,m,weights)===null)issues.push('Šios santvaros svoris nenurodytas.');
+ else if(trussUnitWeight(s,m,weights)===null)issues.push('Šios santvaros svoris nenurodytas.');
  if(plan.slingCount&&sling!==null&&slingKg===null)issues.push('Šio ilgio stropų svoris nenurodytas.');
  if(truss.issue)issues.push(truss.issue);
  if(!plan.supported)issues.push('Ekrano plotis nesidalija iš 0,5 m. Reikia patikslinti pakabinimo rėmų komplektaciją.');
@@ -153,7 +172,8 @@ export function mountingSummary(s:Screen,weights:EquipmentWeights=catalogWeights
  {group:'frames',name:'Pakabinimo rėmai 0,5 m',quantity:plan.halfFrames,unit:'vnt.',kg:hangingFrameWeight(s,.5)});
  }
  const active=lines.filter(l=>l.quantity>0);
- return {lines:active,total:active.reduce((sum,l)=>sum+l.quantity*(l.kg??0),0),incomplete:issues.length>0||active.some(l=>l.kg===null),mode:m.mode,issues,framesSupported:plan.supported};
+ return {lines:active,total:active.reduce((sum,l)=>sum+l.quantity*(l.kg??0),0),incomplete:issues.length>0||active.some(l=>l.kg===null),
+  mode:m.mode,issues,weightNotice:trussWeightNotice(m,weights),framesSupported:plan.supported};
 }
 export function validateMounting(m:Mounting){
  const isRecord=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);

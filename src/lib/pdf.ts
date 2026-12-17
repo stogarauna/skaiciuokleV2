@@ -78,7 +78,7 @@ function drawEquipment(doc:jsPDF,project:Project,trusses:ReadonlyMap<string,Repo
    const name=screen.mixed?line.name:'LED panelės · '+screen.panel.name;
    panels.set(name,(panels.get(name)??0)+line.quantity);
   }
-  for(const issue of summary.issues){
+  for(const issue of summary.weightNotice?[summary.weightNotice,...summary.issues]:summary.issues){
    if(!mountingIssues.has(issue))mountingIssues.set(issue,[]);
    mountingIssues.get(issue)!.push(numbered?String(index+1):screen.name);
   }

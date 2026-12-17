@@ -3,7 +3,8 @@
  import type {DrawingProject} from './drawing-project';
  import type {ReportTruss} from './rigging-summary';
  import {rigEdited,rigLimit,type Rig} from './rigs';
- import {defaultMounting,enteredSlingWeight,equipmentFields,withSupportCount,type DrawingMount,type Mounting,type hangingPlan} from './mounting';
+ import {defaultMounting,enteredSlingWeight,withManualTruss,withSupportCount,type DrawingMount,type Mounting,type hangingPlan} from './mounting';
+ import TrussPicker from './TrussPicker.svelte';
  import {mountScreen,withMountSource} from './drawing-mount';
  import type {readMountView} from './vwx-mounting';
  import {detectVwxScreens} from './vwx-screens';
@@ -11,6 +12,7 @@
  export let screen:Screen;
  export let drawings:DrawingProject|undefined;
  export let rigs:Rig[]|undefined;
+ export let projectModels:string[];
  export let truss:ReportTruss;
  export let view:Awaited<ReturnType<typeof readMountView>>;
  export let info:DrawingMount;
@@ -105,10 +107,7 @@
   const model=value.trim();
   if(shared)onbeam(shared.id,{model});
   else if(fromDrawing)onchange({...m,drawingHash:hash,drawingTrussName:model||undefined});
-  else{
-   const match=(['truss30','trussF45'] as const).find(k=>equipmentFields[k].name===model);
-   onchange({...m,source:'manual',truss:match??m.truss,customTruss:match?undefined:model,customTrussKg:undefined});
-  }
+  else onchange(withManualTruss(m,model));
  }
  function setCount(input:HTMLInputElement){
   if(!input.reportValidity()){input.value=String(plan.slingCount);return;}
@@ -137,9 +136,9 @@
  {#if info.mode==='hanging'}
   <td><SupportCount compact {screen} {info} detected={truss.drawing?.points} onchange={n=>onchange(withSupportCount(screen,n,hash))}/></td>
   <td>
-   <input aria-label={'Santvaros tipas'+suffix} type="text" list="beam-models" maxlength={shared?200:100} placeholder="Tikslinti"
+   <TrussPicker label={'Santvaros tipas'+suffix} {projectModels} maxlength={shared?200:100}
     value={info.trussName} title={shared?'Keičiama visiems santvaros „'+shared.name+'“ ekranams':info.trussName}
-    on:keydown={commitOnEnter} on:change={e=>setTruss(e.currentTarget.value)}/>
+    onchange={setTruss}/>
    {#if shared}
     <button class="more" type="button" on:click={details} aria-expanded={open&&active} title="Santvaros nustatymai">{open&&active?'▾':'▸'} {shared.name}</button>
    {:else if fromDrawing&&m.drawingTrussName}

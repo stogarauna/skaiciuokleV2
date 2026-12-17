@@ -1,18 +1,20 @@
 <script lang="ts">
  import {rigEdited,type Rig} from './rigs';
  import MotorSettings from './MotorSettings.svelte';
+ import TrussPicker from './TrussPicker.svelte';
 
  export let rig:Rig;
+ export let projectModels:string[];
  export let onchange:(rig:Rig)=>void;
  export let onremove:()=>void;
  $: edited=rigEdited(rig);
  $: origin=rig.origin;
  $: length=rig.length===null?'':origin?.estimated&&rig.length===origin.length?Number(rig.length.toFixed(3)):rig.length;
  function update(values:Partial<Rig>){onchange({...rig,...values});}
- function text(field:'name'|'model',input:HTMLInputElement){
+ function rename(input:HTMLInputElement){
   const value=input.value.trim();
-  if(value||field==='model')update({[field]:value});
-  else input.value=rig[field];
+  if(value)update({name:value});
+  else input.value=rig.name;
  }
  function changeLength(input:HTMLInputElement){
   if(!input.reportValidity()){input.value=String(length);return;}
@@ -30,9 +32,9 @@
   <button type="button" class="link remove" on:click={onremove}>Pašalinti santvarą</button>
  </div>
  <div class="fields">
-  <label>Pavadinimas<input maxlength="100" value={rig.name} on:keydown={enter} on:change={e=>text('name',e.currentTarget)}/></label>
-  <label>Tipas<input list="rig-models" maxlength="200" value={rig.model} placeholder="Įrašykite modelį" on:keydown={enter} on:change={e=>text('model',e.currentTarget)}/></label>
-  <datalist id="rig-models"><option>Global Truss F45</option><option>Prolyte H30V</option><option>Global Truss F44P</option></datalist>
+  <label>Pavadinimas<input maxlength="100" value={rig.name} on:keydown={enter} on:change={e=>rename(e.currentTarget)}/></label>
+  <div class="model">Tipas<TrussPicker label={'Santvaros tipas · '+rig.name} {projectModels} maxlength={200}
+   value={rig.model} onchange={model=>update({model})}/></div>
   <label>Ilgis, m{origin?.estimated&&rig.length===origin.length?' (≈)':''}<input aria-label="Santvaros ilgis, m" type="number" step="any" min="0.001" max="10000" value={length} placeholder="Tikslinti" on:keydown={enter} on:change={e=>changeLength(e.currentTarget)}/></label>
   <slot/>
  </div>
@@ -46,4 +48,5 @@
  small,.fields{font-size:.8rem;color:#bacbdb}
  .fields{display:grid;align-items:end;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:10px}
  input{margin-top:5px;height:2.4rem;font-size:.88rem}
+ .model{display:grid;gap:5px;min-width:0;--picker-height:2.4rem}
 </style>

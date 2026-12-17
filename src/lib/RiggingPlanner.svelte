@@ -49,6 +49,8 @@
  $: inventory=rigInventory(project,trusses);
  $: entries=mountingRows(project.screens,trusses);
  $: hanging=entries.filter(e=>e.info.mode==='hanging');
+ $: projectModels=[...new Set([...rigs.map(r=>r.model),...hanging.map(e=>e.info.trussName)])]
+  .filter(name=>name.trim()&&!name.includes(' / '));
  $: linkedIds=new Set(hanging.map(e=>e.truss.shared?.id));
  $: standalone=rigs.filter(r=>!linkedIds.has(r.id));
  $: active=standalone.find(r=>r.id===focus)??standalone[0];
@@ -135,7 +137,7 @@
    </div>
   {/if}
   {#key active.id}
-   <RigEditor rig={active} onchange={change} onremove={()=>remove(active)}>
+   <RigEditor rig={active} {projectModels} onchange={change} onremove={()=>remove(active)}>
     {#if free.length}
      <label class="attach">Susieti su ekranu
       <select aria-label={'Priskirti ekraną santvarai '+active.name} value="" on:change={e=>{
@@ -154,7 +156,7 @@
 {/if}
 {#if screen}
  <Mounting bind:this={table} {screen} {weights} {overview} {ontoggle} {onbeam} {onselect} {onmark} {ondrawings}
-  {rigs} drawings={project.drawings} screens={project.screens} onchange={onmounting}
+  {rigs} {projectModels} drawings={project.drawings} screens={project.screens} onchange={onmounting}
   {readDrawing} report={trusses} rows={entries} {resolving} failed={!!failure} oncreate={createFor} onrig={change} onremove={remove}/>
 {/if}
 <div class="planner">

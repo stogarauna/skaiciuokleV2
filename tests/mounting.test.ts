@@ -1,12 +1,37 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {makeScreen,parseProject,type Screen} from '../src/lib/project.ts';
-import {configuredTruss,defaultMounting,emptyWeights,mountingInfo,mountingSummary,frameWeight,catalogWeights,hangingPlan,resolveEquipmentWeights,type Mounting} from '../src/lib/mounting.ts';
+import {configuredTruss,defaultMounting,emptyWeights,mountingInfo,mountingSummary,frameWeight,catalogWeights,hangingPlan,resolveEquipmentWeights,withManualTruss,type Mounting} from '../src/lib/mounting.ts';
 import {withMountSource,restoreMountSources} from '../src/lib/drawing-mount.ts';
 import {emptyDrawings} from '../src/lib/drawing-project.ts';
 import {linkedTruss,newRig} from '../src/lib/rigs.ts';
 import {supportLoads} from '../src/lib/support-loads.ts';
 const make=(cols:number):Screen & {mounting:Mounting}=>({...makeScreen({name:'P2 YESTECH',resX:192,resY:192,widthM:.5,heightM:.5,power:145,weightKg:6.7}),cols,mounting:{...defaultMounting(),mode:'hanging' as const,truss:'truss30',slingLength:1}});
+test('switching truss models keeps the length, clears unrelated manual weights and uses the selected catalogue key',()=>{
+ const s=make(8);
+ s.mounting={...s.mounting,source:'manual',manualTrussM:6.5,customTruss:'ABC',customTrussKg:9,supportCount:3};
+ assert.equal(withManualTruss(s.mounting,'ABC').customTrussKg,9);
+ for(const name of ['Global Truss F34','Global Truss F44','Global Truss F44P','Prolyte H40V']){
+  s.mounting=withManualTruss(s.mounting,name);
+  const summary=mountingSummary(s);
+  assert.equal(summary.lines.find(l=>l.group==='trusses')?.kg,null);
+  assert.equal(summary.incomplete,true);
+  assert.equal(summary.weightNotice,undefined);
+  assert.equal(s.mounting.customTrussKg,undefined);
+ }
+ for(const [name,key] of [['Global Truss F45','trussF45'],['Prolyte H30V','truss30']] as const){
+  s.mounting=withManualTruss(s.mounting,name);
+  assert.equal(s.mounting.truss,key);
+  assert.equal(s.mounting.customTruss,undefined);
+  assert.equal(s.mounting.supportCount,3);
+  assert.equal(configuredTruss(s).metres,6.5);
+  const weights={...catalogWeights(),[key]:8};
+  assert.equal(mountingSummary(s,weights).lines.find(l=>l.group==='trusses')?.kg,8);
+  assert.equal(mountingSummary(s,weights).weightNotice,undefined);
+  assert.ok(mountingSummary(s).weightNotice?.includes(name));
+  assert.ok(mountingSummary(s,emptyWeights()).issues.includes('Šios santvaros svoris nenurodytas.'));
+ }
+});
 test('3m and 3.5m screens follow confirmed hanging rules',()=>{
  const a=make(6),b=make(7);
  assert.deepEqual(hangingPlan(a),{width:3,fullFrames:3,halfFrames:0,attachments:6,supported:true,slingCount:6,shackleCount:6});

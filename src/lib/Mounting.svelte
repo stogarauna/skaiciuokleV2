@@ -30,6 +30,7 @@
  export let resolving:boolean;
  export let failed:boolean;
  export let rows:ReturnType<typeof mountingRows>;
+ export let projectModels:string[];
  export let oncreate:(s:Screen)=>void;
  export let onrig:(rig:Rig)=>void;
  export let onremove:(rig:Rig)=>void;
@@ -116,7 +117,6 @@
    <strong>{pointTotal} tšk.</strong>
   {/if}
  </div>
- <datalist id="beam-models"><option>Global Truss F45</option><option>Prolyte H30V</option><option>Global Truss F44P</option></datalist>
  <div class="scroll" bind:this={scroller}>
   <table aria-label="Kabinimas pagal ekranus" aria-busy={resolving}>
    <thead><tr>
@@ -128,7 +128,7 @@
    </tr></thead>
    <tbody>
     {#each rows as row (row.screen.id)}
-     <MountSource {...row} {drawings} {rigs} active={screen.id===row.screen.id} open={expanded===row.screen.id}
+     <MountSource {...row} {drawings} {rigs} {projectModels} active={screen.id===row.screen.id} open={expanded===row.screen.id}
       view={screen.id===row.screen.id?view:undefined} {loading}
       {onselect} {oncreate} {onrig} {onremove} ontoggle={()=>toggleRow(row.screen.id)}
       onchange={next=>onchange(row.screen.id,next)} {onbeam} {ondrawings}/>
@@ -164,6 +164,7 @@
    {/if}
    {#if m.source==='drawing'&&m.drawingSupportCount!==undefined}<p class="help">Pakeistas taškų kiekis. Jų vietos brėžinyje nekeičiamos.</p>{/if}
   {/if}
+  {#if summary.weightNotice}<p class="warning">{summary.weightNotice}</p>{/if}
   {#if summary.issues.length}<p class="warning">{summary.issues.join(' ')}</p>{/if}
  {/if}
  {#key screen.id}
