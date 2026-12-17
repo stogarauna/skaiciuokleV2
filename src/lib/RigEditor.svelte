@@ -38,6 +38,7 @@
   <label>Ilgis, m{origin?.estimated&&rig.length===origin.length?' (≈)':''}<input aria-label="Santvaros ilgis, m" type="number" step="any" min="0.001" max="10000" value={length} placeholder="Tikslinti" on:keydown={enter} on:change={e=>changeLength(e.currentTarget)}/></label>
   <slot/>
  </div>
+ <TrussPicker quick label={rig.name} {projectModels} maxlength={200} value={rig.model} onchange={model=>update({model})}/>
  <MotorSettings settings={rig} onchange={update}/>
 </section>
 <style>

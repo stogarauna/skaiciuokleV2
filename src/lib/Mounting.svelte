@@ -2,12 +2,13 @@
  export let overview=false;
  export let ontoggle:()=>void=()=>overview=!overview;
  import MountSource from './MountSource.svelte';
+ import TrussPicker from './TrussPicker.svelte';
  import {mountScreen} from './drawing-mount';
  import {onDestroy,tick} from 'svelte';
  import ScreenElevation from './ScreenElevation.svelte';
  import ModelViewBar from './ModelViewBar.svelte';
  import type {Screen} from './project';
- import {configuredTruss,defaultMounting,catalogWeights,hangingPlan,mountingInfo,mountingSummary,trussSourceLabels,type Mounting,type EquipmentWeights} from './mounting';
+ import {configuredTruss,defaultMounting,catalogWeights,hangingPlan,mountingInfo,mountingSummary,trussSourceLabels,withManualTruss,type Mounting,type EquipmentWeights} from './mounting';
  import {mountingPanelOwners,type mountingDrawingReader,readMountView,mountingOverviewObjects,trussParts,vwxMounting} from './vwx-mounting';
  import {drawingMotorCount,type mountingRows,projectHangingWeight,type ReportTruss} from './rigging-summary';
  import {defaultRigSettings,type Rig,type RigSettings} from './rigs';
@@ -101,6 +102,17 @@
  }
  $: owners=view?.scene?mountingPanelOwners(view.scene.panels,screens,view.model.hash,report):new Map<string,string>();
  $: info=mountingInfo(screen,truss);
+ function setTruss(target:Screen,beam:ReportTruss,value:string){
+  const model=value.trim();
+  const settings=target.mounting??defaultMounting();
+  if(beam.shared){
+   onbeam(beam.shared.id,{model});
+  }else if(settings.source==='drawing'){
+   const current=target.id===screen.id?view:undefined;
+   const drawingHash=settings.drawingHash??beam.hash??beam.drawing?.hash??current?.model?.hash??(current?.plan?drawings?.plan:undefined);
+   onchange(target.id,{...settings,drawingHash,drawingTrussName:model||undefined});
+  }else onchange(target.id,withManualTruss(settings,model));
+ }
  $: plan=hangingPlan(screen);
  $: summary=mountingSummary(screen,weights,truss);
  $: estimatedScreen=info.mode==='hanging'&&(truss.source==='bounds'||truss.source==='width');
@@ -131,11 +143,18 @@
      <MountSource {...row} {drawings} {rigs} {projectModels} active={screen.id===row.screen.id} open={expanded===row.screen.id}
       view={screen.id===row.screen.id?view:undefined} {loading}
       {onselect} {oncreate} {onrig} {onremove} ontoggle={()=>toggleRow(row.screen.id)}
-      onchange={next=>onchange(row.screen.id,next)} {onbeam} {ondrawings}/>
+      onchange={next=>onchange(row.screen.id,next)} ontruss={model=>setTruss(row.screen,row.truss,model)} {onbeam} {ondrawings}/>
     {/each}
    </tbody>
   </table>
  </div>
+ {#if info.mode==='hanging'}
+  {#key screen.id}
+   <TrussPicker quick label={screen.name} {projectModels} maxlength={truss.shared?200:100} value={info.trussName}
+    title={truss.shared?'Keičiama visiems santvaros „'+truss.shared.name+'“ ekranams':''}
+    onchange={model=>setTruss(screen,truss,model)}/>
+  {/key}
+ {/if}
  {#if screens.length>1}
   <p class="help">Paspaudus ekraną vaizde, pažymima jo eilutė. Bendri taškai įskaičiuoti prie kiekvieno ekrano.</p>
  {/if}
@@ -219,6 +238,9 @@
  th:first-child{width:15%;position:sticky;left:0;padding-left:.8rem}th:nth-child(2){width:15%}
  th:nth-child(3){width:8%}th:nth-child(4){width:17%}
  th:nth-child(n+5){width:8.5%;text-align:center}th:last-child{width:11%}th:nth-child(3){text-align:center}
+ @container (max-width:900px){
+  th:first-child{width:13.5%}th:nth-child(3){width:7.5%}th:nth-child(4){width:20.5%}th:last-child{width:9.5%}
+ }
  @container (max-width:840px){th{font-size:.73rem;padding-inline:.25rem}}
  dt,.help,small{font-size:.79rem;color:#b1c0cd}.help{margin:.5rem 0 0}
  p.warning{margin:.4rem 0;line-height:1.55}

@@ -3,7 +3,7 @@
  import type {DrawingProject} from './drawing-project';
  import type {ReportTruss} from './rigging-summary';
  import {rigEdited,rigLimit,type Rig} from './rigs';
- import {defaultMounting,enteredSlingWeight,withManualTruss,withSupportCount,type DrawingMount,type Mounting,type hangingPlan} from './mounting';
+ import {defaultMounting,enteredSlingWeight,withSupportCount,type DrawingMount,type Mounting,type hangingPlan} from './mounting';
  import TrussPicker from './TrussPicker.svelte';
  import {mountScreen,withMountSource} from './drawing-mount';
  import type {readMountView} from './vwx-mounting';
@@ -21,6 +21,7 @@
  export let open:boolean;
  export let loading:boolean;
  export let onchange:(m:Mounting)=>void;
+ export let ontruss:(model:string)=>void;
  export let onbeam:(id:string,patch:{model:string}|{length:number|null})=>void;
  export let onselect:(id:string)=>void;
  export let ontoggle:()=>void;
@@ -103,12 +104,6 @@
   if(fromDrawing)onchange({...m,drawingHash:hash,drawingSlingWeight:kg?{metres:info.sling,kg}:undefined});
   else onchange({...m,source:'manual',customSlingKg:kg});
  }
- function setTruss(value:string){
-  const model=value.trim();
-  if(shared)onbeam(shared.id,{model});
-  else if(fromDrawing)onchange({...m,drawingHash:hash,drawingTrussName:model||undefined});
-  else onchange(withManualTruss(m,model));
- }
  function setCount(input:HTMLInputElement){
   if(!input.reportValidity()){input.value=String(plan.slingCount);return;}
   const slingCount=input.value===''?undefined:input.valueAsNumber;
@@ -138,11 +133,11 @@
   <td>
    <TrussPicker label={'Santvaros tipas'+suffix} {projectModels} maxlength={shared?200:100}
     value={info.trussName} title={shared?'Keičiama visiems santvaros „'+shared.name+'“ ekranams':info.trussName}
-    onopen={select} onchange={setTruss}/>
+    onchange={ontruss}/>
    {#if shared}
     <button class="more" type="button" on:click={details} aria-expanded={open&&active} title="Santvaros nustatymai">{open&&active?'▾':'▸'} {shared.name}</button>
    {:else if fromDrawing&&m.drawingTrussName}
-    <button class="more" type="button" aria-label={'Grąžinti santvaros tipą iš brėžinio'+suffix} on:click={()=>setTruss('')}>↶ Iš brėžinio</button>
+    <button class="more" type="button" aria-label={'Grąžinti santvaros tipą iš brėžinio'+suffix} on:click={()=>ontruss('')}>↶ Iš brėžinio</button>
    {/if}
   </td>
   <td>
