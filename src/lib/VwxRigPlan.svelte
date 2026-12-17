@@ -24,6 +24,13 @@
  export let pointLabels:Record<string,string>={};
  export let pointRoles:ReadonlyMap<string,VwxRigPointRole>|undefined=undefined;
  export let screens:Screen[]=[];
+ export let countsByScreen:Map<string,number>=new Map();
+ let tools:HTMLDivElement;
+ export function startMarking(id:string){
+  if(!screens.some(s=>s.id===id))return;
+  screenId=id;removeMark=false;sheetVisible=true;selectMode('mark');
+  tools?.scrollIntoView({block:'start'});
+ }
  export let manualPoints:RigManualPoint[]=[];
  export let pointOwners:Record<string,string>={};
  export let onmark:(id:string|undefined,p:RigXY,screenId:string,remove:boolean)=>void=()=>{};
@@ -271,7 +278,7 @@
 </script>
 
 <section aria-label="2D kabinimo planas" class="rig-plan">
- <div class="tools">
+ <div class="tools" bind:this={tools}>
   <button type="button" aria-pressed={mode==='mark'} on:click={()=>selectMode('mark')}>Kabinimo taškai</button>
   <button type="button" aria-pressed={mode==='datum'} on:click={()=>selectMode('datum')}>Matmenys nuo ašies</button>
   <button type="button" aria-pressed={mode==='measure'} on:click={()=>selectMode('measure')}>Matuoti</button>
@@ -280,9 +287,9 @@
  </div>
  <div class="tools" hidden={!sheetVisible}>
   {#if mode==='mark'}
-   <label>Ekranas <select bind:value={screenId} disabled={!screens.length}><option value="" disabled>Pasirinkite ekraną</option>{#each screens as screen (screen.id)}<option value={screen.id}>{screen.name}</option>{/each}</select></label>
+   <label>Priskirta ekranui <select aria-label="Taškų priskyrimas ekranui" bind:value={screenId} disabled={!screens.length}><option value="" disabled>Pasirinkite ekraną</option>{#each screens as screen (screen.id)}<option value={screen.id}>{screen.name} · {countsByScreen.get(screen.id)??0} tšk.</option>{/each}</select></label>
    <label><input type="checkbox" bind:checked={removeMark}/> Trinti taškus</label>
-   <small>{removeMark?'Spustelėkite šalinamą tašką.':!screens.length?'Spustelėkite planą, kad pridėtumėte tašką.':'Spustelėkite tašką, kad jį priskirtumėte ekranui. Tuščioje vietoje pridėsite tašką.'}</small>
+   <small>{removeMark?'Spustelėkite šalinamą tašką.':!screens.length?'Spustelėkite planą, kad pridėtumėte tašką.':'Spustelėkite tašką, kad priskirtumėte jį ekranui. Spustelėję dar kartą panaikinsite priskyrimą. Tuščioje vietoje pridėsite tašką.'}</small>
   {/if}
   {#if mode==='measure'}<label>Matmuo <select bind:value={axis}>{#each buttons as opt}<option value={opt.id}>{opt.label}</option>{/each}</select></label>
    <span>Matavimas {activeName} · {activeName}{nextPoint}</span>

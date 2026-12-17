@@ -46,11 +46,11 @@ test('unknown and unsupported loads never become apparently complete kilograms',
  s.mounting.slingLength=3;assert.equal(supportLoads(s,weights).ready,false);
  s.mounting.mode='standing';assert.equal(supportLoads(s,weights).ready,false);
 });
-test('support count is optional for old projects, persists and rejects unsupported imports',()=>{
+test('support count is optional for old projects, persists and rejects invalid quantities',()=>{
  const s=screen(),p={version:1,name:'Test',screens:[s]};
  assert.equal(supportLoads(s,weights).count,2);
  s.mounting.supportCount=7;s.mounting.supportOffset=1;assert.deepEqual(parseProject(JSON.parse(JSON.stringify(p))),p);
- for(const n of [0,1,9,2.5,null,'3',NaN])assert.throws(()=>parseProject({...p,screens:[{...s,mounting:{...s.mounting,supportCount:n}}]}));
+ for(const n of [0,-1,10001,2.5,null,'3',NaN])assert.throws(()=>parseProject({...p,screens:[{...s,mounting:{...s.mounting,supportCount:n}}]}));
 });
 
 test('offset validation rejects unsupported values',()=>{const s=screen();for(const v of [0,-1,.25,2,null,'1',NaN])assert.throws(()=>parseProject({version:1,name:'X',screens:[{...s,mounting:{...s.mounting,supportOffset:v}}]}));});
@@ -81,5 +81,19 @@ test('overhang solver agrees with independent finite-element assembly for every 
  for(let i=0;i<count;i++)assert.ok(Math.abs(shares[i]-independent[i])<1e-8,`${width}m, ${offset}m, ${count} points, T${i+1}`);
  assert.ok(Math.abs(shares.reduce((a,b)=>a+b,0)-1)<1e-10);
  assert.ok(Math.abs(shares.reduce((a,b,i)=>a+b*(offset+(width-2*offset)*i/(count-1)),0)-width/2)<1e-9);
+ }
+});
+
+test('one and more than eight assigned points persist without inventing calculated loads',()=>{
+ for(const n of [1,9,12,24]){
+  const s=screen();
+  s.mounting.supportCount=n;
+  const saved=parseProject(JSON.parse(JSON.stringify({version:1,name:'Test',screens:[s]})));
+  const load=supportLoads(saved.screens[0],weights);
+  assert.equal(load.count,n);
+  assert.equal(load.ready,false);
+  assert.equal(load.peak,null);
+  assert.deepEqual(load.points,[]);
+  assert.match(load.issues.join(' '),/2–8/);
  }
 });

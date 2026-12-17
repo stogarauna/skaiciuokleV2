@@ -1,4 +1,4 @@
-import {configuredTruss,hangingPlan,mountingSummary,type EquipmentWeights} from './mounting.ts';
+import {configuredTruss,hangingPlan,mountingInfo,mountingSummary,type EquipmentWeights} from './mounting.ts';
 import type {Screen} from './project.ts';
 import {cabinetPositions} from './mixed-panels.ts';
 // DashMaster.xlsx, “15. Beam Even Load Distribution”, K7:R19.
@@ -31,12 +31,11 @@ export function continuousBeamShares(width:number,count:number,offset:number):nu
  return reactions;
 }
 export function supportLoads(screen:Screen,weights?:EquipmentWeights,truss=configuredTruss(screen)){
- const detected=truss.drawing?.points;
- const count=detected!==undefined?(supportShares[detected]?detected:0):screen.mounting?.supportCount??2,offset=screen.mounting?.supportOffset??0.5;
- if(detected===undefined&&!supportShares[count])throw Error('Pasirinkite nuo 2 iki 8 kabinimo taškų.');
+ const count=mountingInfo(screen,truss).points,offset=screen.mounting?.supportOffset??0.5;
+ const supported=!!supportShares[count];
  const summary=mountingSummary(screen,weights,truss),screenWidth=hangingPlan(screen).width,width=truss.metres??0;
  const issues:string[]=[];
- if(!count)issues.push('Vienodų tarpų modeliui reikia nuo 2 iki 8 brėžinyje priskirtų taškų.');
+ if(!supported)issues.push('Vienodų tarpų apkrovų modelis taikomas tik 2–8 taškams.');
  if(truss.pointIssue)issues.push(truss.pointIssue);
  if(summary.mode!=='hanging')issues.push('Pasirinkite kabinamą ekraną.');
  if(screenWidth<=0)issues.push('Ekrane nėra aktyvių panelių.');
@@ -57,11 +56,11 @@ export function supportLoads(screen:Screen,weights?:EquipmentWeights,truss=confi
  if(screen.curvature?.angleDeg)issues.push('Šis tiesios santvaros modelis netaikomas lenktam ekranui.');
  const geometryValid=Number.isFinite(offset)&&offset>=0&&width>2*offset;
  if(truss.metres!==null&&!geometryValid)issues.push('Santvara per trumpa pasirinktam atstumui nuo kraštų. Sumažinkite atstumą arba padidinkite plotį.');
- const shares=geometryValid&&count&&!folded&&!screen.curvature?.angleDeg?continuousBeamShares(width,count,offset):[];
+ const shares=geometryValid&&supported&&!folded&&!screen.curvature?.angleDeg?continuousBeamShares(width,count,offset):[];
  if(shares.some(v=>v<=1e-10))issues.push('Šiai schemai reikia neigiamos arba nulinės taško reakcijos: ne visi pakabinimo taškai liktų įtempti. Keiskite taškų skaičių arba atstumą nuo kraštų.');
  const ready=issues.length===0,total=ready?summary.total:null;
  const points=shares.map((share,i)=>({name:`T${i+1}`,x:offset+(width-2*offset)*i/(count-1),share,kg:total===null?null:total*share}));
- return {count:detected??count,width,offset,total,ready,issues,points,peak:total===null?null:total*Math.max(...shares),spacing:shares.length?(width-2*offset)/(count-1):null};
+ return {count,width,offset,total,ready,issues,points,peak:total===null?null:total*Math.max(...shares),spacing:shares.length?(width-2*offset)/(count-1):null};
 }
 export const supportModelNote='Ištisinės sijos modelis (trijų momentų lygtis): tiesi vienodo standumo santvara, tolygi apkrova per visą ilgį ir abi iškyšas, vienodo aukščio taškai vienodais tarpais, vienodas kraštinių taškų atstumas nuo galų.';
 export const supportScopeNote='Apskaičiuotos statinės apkrovos pagal nurodytą komplektaciją. Variklių, grandinių, kabelių ir kitos neįrašytos įrangos svoris bei dinaminės apkrovos neįtraukti. Tai nėra leistinos apkrovos patikra.';

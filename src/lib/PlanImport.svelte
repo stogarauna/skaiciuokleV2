@@ -33,6 +33,7 @@
  import {withDrawingSupportCount} from './vwx-rig-assignments';
  export let screens:Screen[],catalog:Panel[],apply:(items:Screen[],action:'create'|'mounting',drawings:DrawingProject,images:Partial<Record<'front'|'plan',HTMLImageElement>>,merged?:Map<string,string>)=>void;
  export let selectedScreen:Screen|undefined=undefined;
+ export let pointRequest:{hash:string;screenId:string}|undefined=undefined;
  export let revision:string|undefined=undefined;
  export let initial:DrawingProject|undefined;
  export let onchange:(drawings:DrawingProject,replacedModels?:ReadonlyMap<string,string>)=>void;
@@ -148,6 +149,26 @@
  let selectedFields=draft.selectedFields,exportFormat=draft.exportFormat;
  let showFront=draft.showFront,showPlan=draft.showPlan,infoOpen=draft.infoOpen,measureOpen=draft.measureOpen;
  let frontExpanded=false,planExpanded=false;
+ let lastPointRequest:typeof pointRequest;
+ $: if(pointRequest&&pointRequest!==lastPointRequest){
+  lastPointRequest=pointRequest;
+  openPoints(pointRequest);
+ }
+ function openPoints(request:{hash:string;screenId:string}){
+  if(models.some(model=>model.hash===request.hash)){
+   activeVwx=request.hash;
+   selectWorkspace('vwx');
+  }else if(request.hash===planHash){
+   selectWorkspace('image');
+   const row=rows.find(r=>r.target===request.screenId&&r.include);
+   if(row)selectRow(row.id);
+   showPlan=true;mode='mark';deleteMode=false;
+  }
+ }
+ $: if(pointRequest&&plan?.hash===pointRequest.hash&&planEditor&&visible){
+  const element=planEditor;
+  void tick().then(()=>element.scrollIntoView({block:'start'}));
+ }
  let drawing:DrawingProject;
  $: drawing={files:sources,...(models.length?{vwxModels:models,activeVwx,exportPlanSource,workspaceSource}:{}),front:frontHash,plan:planHash,rows,marks,active:savedActive,pins,mode,reference,known,scale,
   ...(rigAxes.length?{rigAxes}:{}),...(symbolCounts.blue||symbolCounts.red?{rigColors}:{}),
@@ -998,7 +1019,7 @@
   </div>
   {#key currentModel.hash}
    {@render scopeBar()}
-   <VwxDrawingView {focusScreen} bind:this={modelView} onscene={(hash,scene)=>loadedModel={hash,scene}} source={currentModel} {catalog} {screens} onsettings={saveVwxSettings} onmounting={items=>apply(items,'mounting',drawing,{})} oncreate={(items,merged)=>apply(items,'create',drawing,{},merged)}/>
+   <VwxDrawingView {focusScreen} markFor={pointRequest?.hash===currentModel.hash?pointRequest.screenId:''} bind:this={modelView} onscene={(hash,scene)=>loadedModel={hash,scene}} source={currentModel} {catalog} {screens} onsettings={saveVwxSettings} onmounting={items=>apply(items,'mounting',drawing,{})} oncreate={(items,merged)=>apply(items,'create',drawing,{},merged)}/>
   {/key}
  </section>
  {/if}

@@ -8,6 +8,7 @@
  import ScreenElevation from './ScreenElevation.svelte';
  import ModelViewBar from './ModelViewBar.svelte';
  import SupportLoads from './SupportLoads.svelte';
+ import SupportCount from './SupportCount.svelte';
  import type {Screen} from './project';
  import {configuredTruss,defaultMounting,catalogWeights,hangingPlan,mountingInfo,mountingSummary,trussSourceLabels,type Mounting,type EquipmentWeights} from './mounting';
  import {readVwxScene} from './drawing-files';
@@ -20,6 +21,8 @@
  export let screens:Screen[];
  export let weights:EquipmentWeights=catalogWeights();
  export let onchange:(m:Mounting)=>void;
+ export let onpoints:(id:string,n:number|undefined,hash?:string)=>void;
+ export let onmark:(hash:string)=>void;
  const readDrawing=mountingDrawingReader(readVwxScene);
  let view:Awaited<ReturnType<typeof readMountView>>,revision=0,loading=false;
  let lastFiles:DrawingProject|undefined,lastKey='';
@@ -41,7 +44,6 @@
  onDestroy(()=>{revision++;});
  let m:Mounting;
  $: m={source:'manual',...screen.mounting??defaultMounting()};
- $: fromDrawing=m.source==='drawing';
  $: linked=mountScreen(screen);
  $: void restore(drawings,screen);
  $: parts=view?.scene?trussParts(view.scene):[];
@@ -56,12 +58,16 @@
  let showProjectWeight=false;
  export let onselect:(id:string)=>void=()=>{};
  export let ondrawings:()=>void=()=>{};
- let showScreens=false;
+ let showScreens=true;
  async function projectWeight(items:Screen[],files:DrawingProject|undefined,equipment:EquipmentWeights){
   const project={screens:items,drawings:files};
   const trusses=await projectTrusses(project,readDrawing);
-  return {...projectHangingWeight(project,equipment,trusses),
-   rows:items.map(s=>({screen:s,info:mountingInfo(s,trusses.get(s.id)??configuredTruss(s))}))};
+  const rows=items.map(s=>{
+   const t=trusses.get(s.id)??configuredTruss(s);
+   return {screen:s,info:mountingInfo(s,t),detected:t.drawing?.points};
+  });
+  const pointTotal=rows.reduce((n,r)=>n+(r.info.mode==='hanging'?r.info.points:0),0);
+  return {...projectHangingWeight(project,equipment,trusses),rows,pointTotal};
  }
  $: weight=projectWeight(screens,drawings,weights);
  const f=(n:number)=>new Intl.NumberFormat('lt-LT',{maximumFractionDigits:3}).format(n);
@@ -70,6 +76,25 @@
  {#key screen.id}
  <h2>{screen.name}</h2>
  <MountSource {screen} {m} {drawings} {view} {loading} {info} {onchange} {ondrawings}/>
+ {#if info.mode==='hanging'}
+  <div class="point-field">
+   <div>
+    <h3>Pakabinimo taškų skaičius</h3>
+    <SupportCount {screen} {info} detected={truss.drawing?.points} onchange={n=>onpoints(screen.id,n,info.hash)}/>
+   </div>
+   {#if info.hash&&(view?.scene||view?.plan)}
+    <button class="secondary" type="button" on:click={()=>info.hash&&onmark(info.hash)}>Žymėti taškus plane</button>
+   {/if}
+  </div>
+  {#if m.source==='drawing'&&m.drawingSupportCount!==undefined}
+   <p class="help">Įvestas kiekis naudojamas suvestinėje ir vienodų tarpų modelyje. Taškų vietos brėžinyje nekeičiamos.</p>
+  {/if}
+  {#if info.points<2||info.points>8}
+   <p class="warning">{info.points?'Kiekis įtrauktas į suvestinę.':'Taškų nerasta. Įveskite kiekį arba pažymėkite taškus plane.'} Vienodų tarpų apkrovų modelis taikomas tik 2–8 taškams.</p>
+  {/if}
+ {:else if info.mode==='unknown'&&info.hash&&(view?.scene||view?.plan)}
+  <button class="secondary" type="button" on:click={()=>info.hash&&onmark(info.hash)}>Žymėti taškus plane</button>
+ {/if}
  <dl class="metrics">
   {#if info.mode==='hanging'}
    <div><dt>Santvaros ilgis</dt><dd>{truss.metres===null?'—':(truss.source==='bounds'?'≈ ':'')+f(truss.metres)+' m'}</dd><small>{trussSourceLabels[truss.source]}</small></div>
@@ -79,6 +104,36 @@
  {#if !loading}
   {#each summary.issues as issue}{#if issue!==info.slingNote}<p class="warning">{issue}</p>{/if}{/each}
  {/if}
+ {/key}
+ {#if screens.length>1}
+  <details class="point-table" bind:open={showScreens}>
+   <summary>Kabinimas pagal ekranus
+    {#await weight then result}<small>{result.count} kab. · {screens.length-result.count-result.unknown} stat.{#if result.unknown} · Tikslinti {result.unknown}{/if}</small>
+     <strong>{result.pointTotal} tšk.</strong>
+    {:catch}<small>Duomenų nėra</small>{/await}
+   </summary>
+   {#await weight}
+    <p role="status">Skaitomi ekranų duomenys…</p>
+   {:then result}
+    <div class="scroll"><table aria-label="Pakabinimo taškai pagal ekraną">
+     <thead><tr><th>Ekranas</th><th>Taškai</th><th>Montavimas</th><th>Santvara</th><th>Stropai</th></tr></thead>
+     <tbody>{#each result.rows as row (row.screen.id)}
+      <tr class:active={screen.id===row.screen.id}>
+       <td><button type="button" class="secondary" on:click={()=>onselect(row.screen.id)}>{row.screen.name}</button></td>
+       <td>{#if row.info.mode==='hanging'}
+        <SupportCount compact screen={row.screen} info={row.info} detected={row.detected} onchange={n=>onpoints(row.screen.id,n,row.info.hash)}/>
+       {:else}—{/if}</td>
+       <td>{row.info.mode==='standing'?'Statomas':row.info.mode==='hanging'?'Kabinamas':'Tikslinti'}<br/><small>{row.screen.mounting?.source==='drawing'?'Brėžinys':'Rankinis'}</small></td>
+       <td>{row.info.mode==='hanging'?row.info.trussName||'Tikslinti':'—'}{#if row.info.mode==='hanging'&&row.info.run}<br/><small>{row.info.run}</small>{/if}</td>
+       <td>{row.info.mode==='hanging'?row.info.sling===null?'Tikslinti':f(row.info.sling)+' m':'—'}</td>
+      </tr>
+     {/each}</tbody>
+    </table></div>
+    <p class="help">Sudedami ekranams priskirti kiekiai. Jei ekranai dalijasi tuo pačiu tašku, jis įtraukiamas prie kiekvieno ekrano.</p>
+   {:catch}<p class="warning">Nepavyko nuskaityti taškų.</p>{/await}
+  </details>
+ {/if}
+ {#key screen.id}
  {#if loading}<p role="status">Skaitomas VWX brėžinys…</p>
  {:else if view?.scene&&view.model&&rig}<VwxTrusses {overview} {ontoggle} screen={linked} model={view.model} scene={view.scene} {rig} mounting={m} {onchange}
   loadOverview={mountingOverviewObjects.bind(null,screens,drawings,view.model,readDrawing)}/>
@@ -98,30 +153,13 @@
  </details>
  {#if info.mode==='hanging'}
   <details><summary>Taškų apkrovos · vienodų tarpų modelis <small>{load.peak===null?'Apkrovos neskaičiuojamos':'Didžiausia '+f(load.peak)+' kg'}</small></summary>
-   <SupportLoads {load} {fromDrawing} onchange={supportCount=>onchange({...m,supportCount})} onoffset={supportOffset=>onchange({...m,supportOffset})}/>
+   <SupportLoads {load} onoffset={supportOffset=>onchange({...m,supportOffset})}/>
   </details>
  {/if}
  {/key}
  {#await weight}
   <p role="status">Skaičiuojamas viso projekto kabinamas svoris…</p>
  {:then result}
-  {#if screens.length>1}
-   <details bind:open={showScreens}>
-    <summary>Kabinimas pagal ekranus <small>Kabinami · {result.count} &nbsp; Statomi · {screens.length-result.count-result.unknown} &nbsp; Tikslinti · {result.unknown}</small></summary>
-    <div class="scroll"><table>
-     <thead><tr><th>Ekranas</th><th>Šaltinis</th><th>Montavimas</th><th>Santvara</th><th>Stropai</th></tr></thead>
-     <tbody>{#each result.rows as row}
-      <tr class:active={screen.id===row.screen.id}>
-       <td><button type="button" class="secondary" on:click={()=>onselect(row.screen.id)}>{row.screen.name}</button></td>
-       <td>{row.screen.mounting?.source==='drawing'?'Brėžinys':'Rankinis'}</td>
-       <td>{row.info.mode==='standing'?'Statomas':row.info.mode==='hanging'?'Kabinamas':'Tikslinti'}</td>
-       <td>{row.info.mode==='hanging'?row.info.trussName||'Tikslinti':'—'}{#if row.info.mode==='hanging'&&row.info.run}<br/><small>{row.info.run}</small>{/if}</td>
-       <td>{row.info.mode==='hanging'?row.info.sling===null?'Tikslinti':f(row.info.sling)+' m':'—'}</td>
-      </tr>
-     {/each}</tbody>
-    </table></div>
-   </details>
-  {/if}
   {#if result.unknown}<p class="warning">Į kabinamą svorį neįtraukti ekranai, kurių montavimo būdą reikia patikslinti ({result.unknown}).</p>{/if}
   <details class="project-weight"  bind:open={showProjectWeight}>
    <summary>Viso projekto kabinamas svoris <strong>{(result.unknown||result.missing.size)&&result.total===0?'Svoris nenustatytas':(result.estimated?'≈ ':'')+f(result.total)+' kg'}</strong>{#if result.unknown||result.missing.size}<small class="warning">Nepilna suma</small>{/if}</summary>
@@ -142,7 +180,12 @@
  .mounting{background:#1b222c;border:1px solid #354352;border-radius:10px;padding:clamp(14px,2vw,22px);margin-bottom:20px}
  h2{margin:0 0 1rem;font-size:1.15rem}
  .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.65rem 1rem}
- .scroll{overflow-x:auto;margin-bottom:.75rem}
+ .point-field{display:flex;align-items:center;justify-content:space-between;gap:.5rem 1rem;margin-top:1rem;flex-wrap:wrap}
+ .point-field h3{margin:0 0 .4rem;font-size:.86rem;color:#cddbe6;font-weight:600}
+ .point-table{margin-bottom:1rem;border-bottom:1px solid #354352}
+ .point-table strong{color:#ebf9f8;float:right;font-variant-numeric:tabular-nums}
+ .scroll{overflow:auto;max-height:20rem;margin-bottom:.75rem}
+ thead{position:sticky;top:0;background:#1b222c;z-index:1}
  table{width:100%;font-size:.83rem;border-collapse:collapse}
  th,td{text-align:left;padding:.45rem .7rem;border-bottom:1px solid #354352}
  th{color:#b9c6d3}.active{background:#263743}

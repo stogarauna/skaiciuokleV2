@@ -3,11 +3,18 @@
  import {withDrawingSupportCount} from './vwx-rig-assignments';
 
  export let modelHash:string;
+ export let markFor='';
  export let screens:Screen[]=[];
  export let counts:Map<string,number>=new Map();
  export let onmounting:(items:Screen[])=>void;
 
  let skipped:string[]=[],error='';
+ let previousTarget='';
+ // When editing from one screen, don't replace other screens' entered counts.
+ $: if(previousTarget!==markFor){
+  previousTarget=markFor;
+  skipped=markFor?screens.filter(s=>s.id!==markFor&&counts.has(s.id)).map(s=>s.id):[];
+ }
  $: assigned=screens.filter(screen=>counts.has(screen.id));
  $: selected=assigned.filter(screen=>!skipped.includes(screen.id));
  $: ready=selected.length>0 && selected.every(screen=>counts.get(screen.id)!>0);
@@ -36,7 +43,7 @@
     {#if count<2||count>8}<small>Vienodų tarpų modelis taikomas 2–8 taškams.</small>{/if}
    </label>
   {/each}</div>
-  <p class="model">Pažymėti ekranai „Kabinime“ naudos šio brėžinio duomenis. Apkrovų modelyje atstumai tarp taškų vienodi.</p>
+  <p class="model">Patvirtinus pažymėtiems ekranams bus skaičiuojami tik plane priskirti taškai. Anksčiau įvestas kiekis bus pakeistas.</p>
   <button type="button" disabled={!ready} on:click={transfer}>Patvirtinti ir perkelti į kabinimą</button>
   {#if error}<p role="alert">{error}</p>{/if}
  </details>

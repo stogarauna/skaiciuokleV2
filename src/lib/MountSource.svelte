@@ -32,7 +32,7 @@
   const selections={...m.vwxTrusses};
   delete selections[hash];
   onchange({...m,drawingHash:hash,drawingWall:g?{layerId:g.layerId,wallIds:g.wallIds,folded:g.folded}:undefined,
-   vwxTrusses:selections,drawingSlingM:undefined});
+   vwxTrusses:selections,drawingSlingM:undefined,drawingSupportCount:undefined});
  }
  function setLength(input:HTMLInputElement,key:'manualTrussM'|'customTrussKg'|'customSlingKg'|'drawingSlingM'|'customSlingM'){
   if(!input.reportValidity())return;
@@ -81,7 +81,6 @@
      <div><dt>Santvara</dt><dd>{info.trussName||'Tikslinti'}</dd><small>{info.run}</small></div>
      <div><dt>Stropų ilgis</dt><dd>{info.sling!==null?f(info.sling)+' m':'Tikslinti'}</dd>
       {#if m.drawingSlingM}<small>Patvirtinta ranka</small>{:else if info.sling!==null}<small>Pagal brėžinį</small>{:else if info.slingNote}<small class="note">{info.slingNote}</small>{/if}</div>
-     {#if view.plan}<div><dt>Kabinimo taškai</dt><dd>{info.points}</dd></div>{/if}
     {/if}
    </dl>
    {#if info.mode==='hanging'}

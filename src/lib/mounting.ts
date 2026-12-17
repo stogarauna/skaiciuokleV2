@@ -32,7 +32,7 @@ export interface Mounting {
  vwxSegmentMetres?:Record<string,Record<string,number>>;manualTrussM?:number;vwxTrusses?:Record<string,string[]>;
  mode:'standing'|'hanging';truss:'truss30'|'trussF45';length:number;shackles:number;sling1:number;sling2:number;sling3:number;
  frames:number;frameKg:number|null;frameLength?:0.5|1;slingLength?:1|2|3;frame1Kg?:number|null;frameHalfKg?:number|null;
- supportCount?:number;supportOffset?:0.5|1;
+ supportCount?:number;drawingSupportCount?:number;supportOffset?:0.5|1;
 }
 export const catalogWeights=():EquipmentWeights=>({truss30:3.3,trussF45:14.22,shackle:.6,sling1:1.1,sling2:1.8,sling3:null});
 export function frameWeight(name:string,length:0.5|1){return frameWeights[name]?.[length===.5?0:1]??null;}
@@ -57,6 +57,7 @@ export function hangingFrameWeight(s:Screen,length:0.5|1){
 }
 export type DrawingMount={
  mode:Mounting['mode']|'unknown';reason:string;points:number;run:string;
+ hash?:string;
  trussName:string;trussKey:Mounting['truss']|null;sling:number|null;
  slingNote?:string;proposedSling?:number;
 };
@@ -64,11 +65,23 @@ export type TrussLength={metres:number|null;source:'width'|'manual'|'vwx'|'confi
 export function unresolvedMount(reason:string):DrawingMount{
  return {mode:'unknown',reason,points:0,run:'',trussName:'',trussKey:null,sling:null};
 }
+// The planned quantity is independent of the range supported by the beam model.
+export const validSupportCount=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=1&&n<=10000;
+export function withSupportCount(s:Screen,count:number|undefined,hash?:string):Mounting{
+ if(count!==undefined&&!validSupportCount(count))throw Error('Įveskite teigiamą sveikąjį taškų skaičių.');
+ const m=s.mounting??defaultMounting();
+ return m.source==='drawing'
+  ?{...m,drawingHash:hash??m.drawingHash,drawingSupportCount:count}
+  :{...m,source:'manual',supportCount:count};
+}
 // Manual values remain separate even while the live drawing is selected.
 export function mountingInfo(s:Screen,t:TrussLength):DrawingMount{
  const m=s.mounting??defaultMounting();
- if(m.source==='drawing')return t.drawing??unresolvedMount('Nėra susieto brėžinio duomenų.');
- return {mode:m.mode,reason:'',points:m.supportCount??2,run:'',
+ if(m.source==='drawing'){
+  const drawing=t.drawing??unresolvedMount('Nėra susieto brėžinio duomenų.');
+  return drawing.mode==='hanging'&&m.drawingSupportCount!==undefined?{...drawing,points:m.drawingSupportCount}:drawing;
+ }
+ return {mode:m.mode,reason:'',points:m.mode==='hanging'?m.supportCount??2:0,run:'',
   trussName:m.customTruss??equipmentFields[m.truss].name,trussKey:m.customTruss===undefined?m.truss:null,
   sling:m.customSlingM??selectedSlingLength(m)};
 }
@@ -127,5 +140,5 @@ export function validateMounting(m:Mounting){
  const overrides=m?.vwxSegmentMetres;
  if(overrides!==undefined&&(!isRecord(overrides)||!Object.values(overrides).every(row=>isRecord(row)&&Object.values(row).every(validLength))))return false;
  const optionalWeight=(v:unknown)=>v===undefined||v===null||(typeof v==='number'&&Number.isFinite(v)&&v>=0);
- return !!m&&(m.manualTrussM===undefined||validLength(m.manualTrussM))&&(m.vwxTrusses===undefined||(m.vwxTrusses!==null&&typeof m.vwxTrusses==="object"&&!Array.isArray(m.vwxTrusses)&&Object.values(m.vwxTrusses).every(ids=>Array.isArray(ids)&&ids.every(id=>typeof id==="string"))))&&(m.supportOffset===undefined||m.supportOffset===0.5||m.supportOffset===1)&&(m.supportCount===undefined||(Number.isInteger(m.supportCount)&&m.supportCount>=2&&m.supportCount<=8))&&(m.slingLength===undefined||[1,2,3].includes(m.slingLength))&&optionalWeight(m.frame1Kg)&&optionalWeight(m.frameHalfKg)&&(m.frameLength===undefined||m.frameLength===.5||m.frameLength===1)&&['standing','hanging'].includes(m.mode)&&['truss30','trussF45'].includes(m.truss)&&Number.isFinite(m.length)&&m.length>=0&&m.length<=1000&&[m.shackles,m.sling1,m.sling2,m.sling3,m.frames].every(n=>Number.isInteger(n)&&n>=0&&n<=10000)&&(m.frameKg===null||(Number.isFinite(m.frameKg)&&m.frameKg>=0));
+ return !!m&&(m.manualTrussM===undefined||validLength(m.manualTrussM))&&(m.vwxTrusses===undefined||(m.vwxTrusses!==null&&typeof m.vwxTrusses==="object"&&!Array.isArray(m.vwxTrusses)&&Object.values(m.vwxTrusses).every(ids=>Array.isArray(ids)&&ids.every(id=>typeof id==="string"))))&&(m.supportOffset===undefined||m.supportOffset===0.5||m.supportOffset===1)&&(m.supportCount===undefined||validSupportCount(m.supportCount))&&(m.drawingSupportCount===undefined||validSupportCount(m.drawingSupportCount))&&(m.slingLength===undefined||[1,2,3].includes(m.slingLength))&&optionalWeight(m.frame1Kg)&&optionalWeight(m.frameHalfKg)&&(m.frameLength===undefined||m.frameLength===.5||m.frameLength===1)&&['standing','hanging'].includes(m.mode)&&['truss30','trussF45'].includes(m.truss)&&Number.isFinite(m.length)&&m.length>=0&&m.length<=1000&&[m.shackles,m.sling1,m.sling2,m.sling3,m.frames].every(n=>Number.isInteger(n)&&n>=0&&n<=10000)&&(m.frameKg===null||(Number.isFinite(m.frameKg)&&m.frameKg>=0));
 }

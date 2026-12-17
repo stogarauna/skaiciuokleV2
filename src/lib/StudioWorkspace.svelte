@@ -21,7 +21,7 @@
  import {projectTrusses} from '$lib/rigging-summary';
  import Mounting from '$lib/Mounting.svelte';
  import ModelViewBar from '$lib/ModelViewBar.svelte';
- import {resolveEquipmentWeights,type EquipmentWeights} from '$lib/mounting';
+ import {resolveEquipmentWeights,withSupportCount,type EquipmentWeights} from '$lib/mounting';
  import Power from '$lib/Power.svelte';
  import {defaultPowerSettings,type powerPlan,type PowerSettings} from '$lib/power';
  import type {PowerCircuitSelectionChange} from '$lib/manual-power';
@@ -101,7 +101,20 @@
  }
  let drawingsVisited=false,drawingBusy=false,drawingRevision=0,fileBusy=false,opening=false,openRequest=0;
  let layoutBusy=false;
- $: if(mode==='importPlan')drawingsVisited=true;
+ let pointRequest:{hash:string;screenId:string}|undefined;
+ $: if(mode==='importPlan')drawingsVisited=true;else pointRequest=undefined;
+ function markScreenPoints(hash:string){
+  pointRequest={hash,screenId:selected};
+  sectionViews={...sectionViews,importPlan:false};
+  mode='importPlan';
+ }
+ function changePointCount(id:string,count:number|undefined,hash?:string){
+  const target=project.screens.find(s=>s.id===id);
+  if(!target)return;
+  const mounting=withSupportCount(target,count,hash);
+  changeProject({...project,equipmentWeights:project.equipmentWeights??structuredClone(data.equipmentWeights),
+   screens:project.screens.map(s=>s.id===id?{...s,mounting}:s)});
+ }
  let pending:{id:string;c:number;r:number}|null=null;
  let specSize:'small'|'large'='small';
  let units:'panels'|'meters'='panels';let targetW=4;let targetH=2.5;
@@ -370,7 +383,7 @@
   if(event.defaultPrevented||event.isComposing||event.altKey||!(event.ctrlKey||event.metaKey)||event.key.toLowerCase()!=='z')return;
   const target=event.target;
   if(target instanceof Element && (target.closest('input,textarea,dialog,[role="dialog"]') || (target instanceof HTMLElement && target.isContentEditable)))return;
-  if((mode==='transport'||mode==='pixelMap'||signalMap)&&!showCatalog&&!betaTitle){
+  if((mode==='mounting'||mode==='transport'||mode==='pixelMap'||signalMap)&&!showCatalog&&!betaTitle){
    event.preventDefault();
    if(event.shiftKey)redo();else undo();
    return;
@@ -606,7 +619,7 @@
    {#if ready&&drawingsVisited}
     <div hidden={mode!=='importPlan'}>
     {#key drawingRevision}
-    <PlanImport revision={project.revision} selectedScreen={screen} overview={sectionOverview('importPlan',sectionViews,baseView)} ontoggle={()=>toggleSection('importPlan')} visible={mode==='importPlan'} initial={project.drawings} onchange={saveDrawings} onclear={()=>clearProjectContent(false)} clearDisabled={fileBusy||opening} bind:busy={drawingBusy} screens={project.screens} {catalog} apply={applyDrawingScreens}/>
+    <PlanImport {pointRequest} revision={project.revision} selectedScreen={screen} overview={sectionOverview('importPlan',sectionViews,baseView)} ontoggle={()=>toggleSection('importPlan')} visible={mode==='importPlan'} initial={project.drawings} onchange={saveDrawings} onclear={()=>clearProjectContent(false)} clearDisabled={fileBusy||opening} bind:busy={drawingBusy} screens={project.screens} {catalog} apply={applyDrawingScreens}/>
     {/key}
     </div>
    {/if}
@@ -650,7 +663,7 @@
     {#key screen.id}<Geometry {screen} screens={project.screens} projectName={project.name} revision={project.revision} overview={sectionOverview('geometry',sectionViews,baseView)} ontoggle={()=>toggleSection('geometry')} {catalog} onchange={angle=>update({curvature:{angleDeg:angle}})} />{/key}
    {:else if mode==='mounting'}
     <Mounting {screen} overview={sectionOverview('mounting',sectionViews,baseView)} ontoggle={()=>toggleSection('mounting')} screens={project.screens} drawings={project.drawings} weights={equipmentWeights} onchange={mounting=>update({mounting})}
-     onselect={id=>selected=id} ondrawings={()=>mode='importPlan'} />
+     onpoints={changePointCount} onmark={markScreenPoints} onselect={id=>selected=id} ondrawings={()=>mode='importPlan'} />
    {:else}
    <div class="canvas-frame">
     <div class="canvas-toolbar"><div class="tool-group"><button title="Pasirinkti ir perkelti ekraną" aria-label="Pasirinkti" class:tool-active={tool==='select'} on:click={()=>tool='select'}>↖</button><button title="Įjungti arba išjungti paneles" aria-label="Redaguoti paneles" class:tool-active={tool==='edit'} on:click={()=>tool='edit'}>▧</button>

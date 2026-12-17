@@ -6,7 +6,7 @@ import type {VwxObject,VwxScene} from './vwx-types.ts';
 export function withMountSource(screen:Screen,source:Mounting['source'],drawingHash?:string):Screen{
  const m=screen.mounting??defaultMounting();
  const changed=drawingHash!==undefined && drawingHash!==m.drawingHash;
- return {...screen,mounting:{...m,source,...(changed?{drawingHash,drawingWall:undefined,drawingSlingM:undefined}:{})}};
+ return {...screen,mounting:{...m,source,...(changed?{drawingHash,drawingWall:undefined,drawingSlingM:undefined,drawingSupportCount:undefined}:{})}};
 }
 
 // Keep previously entered values available when opening an old project.
@@ -31,6 +31,7 @@ export function planMount(screen:Screen,files:DrawingProject):TrussLength{
  const rows=new Set(files.rows.filter(r=>r.target===screen.id&&r.include).map(r=>r.id));
  const points=visibleRigMarks(files.marks,files.rigColors).filter(p=>rows.has(p.owner)).length;
  const drawing=unresolvedMount('Plane šiam ekranui nepriskirta kabinimo taškų.');
+ if(rows.size)drawing.hash=files.plan;
  if(points)Object.assign(drawing,{mode:'hanging',points,reason:'Plane ekranui priskirti kabinimo taškai.',
   sling:screen.mounting?.drawingSlingM??null,slingNote:'Plane stropų ilgis nenurodytas.'});
  return {source:'vwx',metres:null,drawing,issue:'Iš plano taškų santvaros modelio ir ilgio nustatyti negalima.'};

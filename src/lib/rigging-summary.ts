@@ -41,7 +41,7 @@ function partsList(parts:Segment[]){
  }
  return Array.from(counts,([text,count])=>count===1?text:count+' × '+text).join(' + ');
 }
-export const riggingColumns=['Ekranas','Ekrano plotis','Pakabinimo rėmai','Stropai','Šekeliai','Santvara ir segmentai','Santvaros ilgis'];
+export const riggingColumns=['Ekranas','Ekrano plotis','Pakabinimo rėmai','Stropai','Šekeliai','Santvara ir segmentai','Santvaros ilgis','Pakabinimo taškai'];
 export function riggingRows(project:Project,trusses:ReadonlyMap<string,ReportTruss>,groupByConfiguration=false){
  const rows:string[][]=[];
  const grouped=new Map<string,string[]>();
@@ -51,7 +51,7 @@ export function riggingRows(project:Project,trusses:ReadonlyMap<string,ReportTru
   if(info.mode==='standing')continue;
   const plan=hangingPlan(screen);
   if(info.mode==='unknown'){
-   rows.push([...(groupByConfiguration?[String(index+1)]:[screen.name,f(plan.width)+' m']),'Tikslinti montavimą','—','—','—','—']);
+   rows.push([...(groupByConfiguration?[String(index+1)]:[screen.name,f(plan.width)+' m']),'Tikslinti montavimą','—','—','—','—','—']);
    continue;
   }
   const frames=[plan.fullFrames&&plan.fullFrames+' × 1 m',plan.halfFrames&&plan.halfFrames+' × 0,5 m'].filter(Boolean).join(' + ');
@@ -61,9 +61,11 @@ export function riggingRows(project:Project,trusses:ReadonlyMap<string,ReportTru
   if(t.source==='width')total+=' (pagal plotį)';
   if(measured)total+=' (įvesta ranka)';
   const beam=t.drawing||screen.mounting?.source==='manual'?[info.trussName||'Tipą tikslinti',info.run,partsList(t.segments??[])].filter(Boolean).join(' · '):partsList(t.segments??[]);
+  const points=!info.points?'Tikslinti':t.drawing&&info.points!==t.drawing.points
+   ?info.points+' (plane '+t.drawing.points+')':String(info.points);
   const hardware=[plan.supported?frames||'—':'Tikslinti',
    plan.supported&&info.sling!==null?plan.attachments+' × '+f(info.sling)+' m':'Tikslinti',
-   plan.supported?plan.attachments+' vnt.':'Tikslinti',beam||'—',total];
+   plan.supported?plan.attachments+' vnt.':'Tikslinti',beam||'—',total,points];
   if(!groupByConfiguration){
    rows.push([screen.name,f(plan.width)+' m',...hardware]);
    continue;

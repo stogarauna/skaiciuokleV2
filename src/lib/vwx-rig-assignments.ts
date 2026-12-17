@@ -46,7 +46,9 @@ export function rigCountsByScreen(settings:VwxViewSettings,nativeHoists:readonly
 export function withDrawingSupportCount(screen:Screen,count:number,hash?:string):Screen {
  if(hash){
   if(!Number.isInteger(count)||count<1)throw Error(screen.name+' – plane nepriskirta kabinimo taškų.');
-  return withMountSource(screen,'drawing',hash);
+  const linked=withMountSource(screen,'drawing',hash);
+  // An explicit transfer replaces a typed estimate, even for the same file.
+  return {...linked,mounting:{...linked.mounting!,drawingSupportCount:undefined}};
  }
  if(!Number.isInteger(count)||count<2||count>8)throw Error(screen.name+' – kabinimui reikia 2–8 patvirtintų taškų.');
  return {...screen,mounting:{...(screen.mounting??defaultMounting()),mode:'hanging',supportCount:count}};

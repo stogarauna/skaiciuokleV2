@@ -196,7 +196,7 @@ export function createProjectPDF(project:Project,fontBase64:string,date=new Date
   const load=supportLoads(screen,project.equipmentWeights,truss);
   doc.setFont('OpenSans');doc.setFontSize(7);
   const notes=doc.splitTextToSize([...load.issues,'Modelis: tiesi vienodo standumo santvara, tolygi apkrova, vienodo aukščio taškai vienodais tarpais.',supportScopeNote].join(' '),273) as string[];
-  const title=doc.splitTextToSize(`${screen.name} · Kabinimo suvestinė`,273).slice(0,2) as string[];
+  const title=doc.splitTextToSize(`${screen.name} · Kabinimo suvestinė · ${load.count?load.count+' tšk.':'Taškus tikslinti'}`,273).slice(0,2) as string[];
   const topOffset=title.length*5;
   const noteOffset=load.ready?28:6;
   const blockHeight=topOffset+noteOffset+notes.length*3.5;

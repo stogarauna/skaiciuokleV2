@@ -123,7 +123,7 @@ export function vwxMounting(screen:Screen,model:VwxDrawing,scene:VwxScene,catalo
  else truss={source:chosen.some(p=>p.estimated)?'bounds':chosen.some(p=>p.entered!==undefined)?'confirmed':'vwx',metres:chosen.reduce((sum,p)=>sum+p.m!,0)};
  if(chosen.length&&detected.uncovered.length)truss.pointIssue='Patikrinkite taškų padėtį ant pasirinktų segmentų: '+detected.uncovered.join(', ')+'.';
  else if(chosen.length&&detected.pointIds.length<2)truss.pointIssue='VWX plane reikia bent dviejų šiam ekranui priskirtų kabinimo taškų.';
- if(drawing)truss.drawing=drawing;
+ if(drawing)truss.drawing={...drawing,hash:model.hash};
  return {manual,detected,selected,chosen,parts,truss,isF45};
 }
 export type VwxMounting=ReturnType<typeof vwxMounting>;

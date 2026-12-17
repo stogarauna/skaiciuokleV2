@@ -72,7 +72,7 @@ test('F45 reports and weighs individual stock lengths for VWX symbols with extra
  const trusses=await projectTrusses(project,mountingDrawingReader(async()=>drawing));
  const truss=trusses.get(wall.id)!;
  assert.equal(truss.source,'vwx');
- assert.deepEqual(riggingRows(project,trusses)[0].slice(-2),['2 × 2 m + 1 m','5 m']);
+ assert.deepEqual(riggingRows(project,trusses)[0].slice(-3),['2 × 2 m + 1 m','5 m','2']);
  assert.deepEqual(trussStockRows(project,trusses),[['Global Truss F45 · 2 m','2 vnt.'],['Global Truss F45 · 1 m','1 vnt.']]);
  const beam=mountingSummary(wall,undefined,truss).lines.find(line=>line.unit==='m')!;
  assert.ok(Math.abs(beam.quantity*beam.kg!-71.1)<1e-9);
@@ -129,8 +129,8 @@ test('report keeps hardware tied to width and groups actual VWX segments by leng
  const project={version:1 as const,name:'Test',screens:[screen,second],drawings};
  const map=await projectTrusses(project,mountingDrawingReader(async()=>scene));
  assert.deepEqual(riggingRows(project,map),[
-  [screen.name,'3,5 m','3 × 1 m + 1 × 0,5 m','7 × 2 m','7 vnt.','2 × 2 m','4 m'],
-  ['DJ','1 m','1 × 1 m','2 × 2 m','2 vnt.','2 m','2 m']
+  [screen.name,'3,5 m','3 × 1 m + 1 × 0,5 m','7 × 2 m','7 vnt.','2 × 2 m','4 m','2'],
+  ['DJ','1 m','1 × 1 m','2 × 2 m','2 vnt.','2 m','2 m','2']
  ]);
  assert.deepEqual(trussStockRows(project,map),[['Global Truss F45 · 2 m','2 vnt.']]);
 });
@@ -140,7 +140,7 @@ test('a project with a VWX file never substitutes width for missing truss geomet
  for(const read of [async()=>scene,async()=>{throw Error('missing');}]){
   const map=await projectTrusses(project,mountingDrawingReader(read));
   assert.equal(map.get(loose.id)?.metres,null);
-  assert.deepEqual(riggingRows(project,map)[0].slice(2),['7 × 0,5 m','7 × 2 m','7 vnt.','—','Nenustatytas']);
+  assert.deepEqual(riggingRows(project,map)[0].slice(2),['7 × 0,5 m','7 × 2 m','7 vnt.','—','Nenustatytas','2']);
   assert.deepEqual(trussStockRows(project,map),[]);
  }
 });

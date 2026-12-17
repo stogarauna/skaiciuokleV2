@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {makeScreen,parseProject,type Screen} from '../src/lib/project.ts';
-import {catalogWeights,configuredTruss,defaultMounting,mountingInfo,mountingSummary,validateMounting} from '../src/lib/mounting.ts';
+import {catalogWeights,configuredTruss,defaultMounting,mountingInfo,mountingSummary,validateMounting,withSupportCount} from '../src/lib/mounting.ts';
 import {inferMount,mountScreen,restoreMountSources,slingLengths,trussIdentity,withMountSource} from '../src/lib/drawing-mount.ts';
 import {emptyDrawings,remapVwxMounting} from '../src/lib/drawing-project.ts';
 import {mountingDrawingReader,readMountView,vwxMounting} from '../src/lib/vwx-mounting.ts';
@@ -170,4 +170,37 @@ test('numbered VWX segments keep the shared truss class as the name of the run',
  const parts=['T1','T2'].map(name=>({...truss,rigPositionName:undefined,name,classId:'circle'}));
  const ring={...scene,classes:[{id:'circle',name:'4 VP Circle Truss'}]};
  assert.equal(inferMount(screen,ring,parts,2,false,false).run,'4 VP Circle Truss');
+});
+
+test('drawing count overrides preserve both the native points and the separate manual choice',()=>{
+ const truss=vwxMounting(screen,model,scene).truss;
+ const edited={...screen,mounting:withSupportCount(screen,6,truss.drawing?.hash)};
+ const saved=parseProject(JSON.parse(JSON.stringify({version:1,name:'Test',screens:[edited]}))).screens[0];
+ assert.equal(mountingInfo(saved,truss).points,6);
+ assert.equal(supportLoads(saved,undefined,truss).count,6);
+ assert.equal(truss.drawing?.points,2);
+ assert.equal(saved.mounting?.supportCount,3);
+ assert.equal(saved.mounting?.mode,'standing');
+ assert.equal(saved.mounting?.drawingHash,model.hash);
+ assert.equal(riggingRows({...proj,screens:[saved]},new Map([[screen.id,truss]]))[0].at(-1),'6 (plane 2)');
+ const reset={...saved,mounting:withSupportCount(saved,undefined)};
+ assert.equal(mountingInfo(reset,truss).points,2);
+ assert.equal(withMountSource(saved,'drawing','other').mounting?.drawingSupportCount,undefined);
+ const transferred=withDrawingSupportCount(saved,2,model.hash);
+ assert.equal(transferred.mounting?.drawingSupportCount,undefined);
+ assert.equal(transferred.mounting?.supportCount,3);
+ for(const n of [0,-1,1.5,NaN,Infinity,10001]){
+  assert.equal(validateMounting({...edited.mounting,drawingSupportCount:n}),false);
+  assert.throws(()=>withSupportCount(screen,n));
+ }
+});
+
+test('report groups screens only with the same point count and excludes standing screens',()=>{
+ const copy=(id:string,n:number)=>({...manual,id,mounting:{...withSupportCount(manual,n),mode:'hanging' as const}});
+ const items=[copy('a',4),copy('b',12),copy('c',4),manual];
+ const rows=riggingRows({...proj,screens:items},new Map(),true);
+ assert.deepEqual(rows.map(row=>[row[0],row.at(-1)]),[['1, 3','4'],['2','12']]);
+ const attachments=items.slice(0,2).map(s=>mountingSummary(s).lines.find(l=>l.group==='slings')?.quantity);
+ assert.deepEqual(attachments,[4,4]);
+ assert.equal(mountingInfo(manual,configuredTruss(manual)).points,0);
 });

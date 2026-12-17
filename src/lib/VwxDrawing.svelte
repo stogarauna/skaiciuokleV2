@@ -7,7 +7,8 @@
  import type {Panel,Screen} from './project';
  import VwxViewport from './VwxViewport.svelte';
  import VwxScreenImport from './VwxScreenImport.svelte';
- import {withMountSource} from './drawing-mount';
+ import {mountScreen,withMountSource} from './drawing-mount';
+ export let markFor='';
 
  export let focusScreen:Screen|undefined=undefined;
  export let source:VwxDrawing;
@@ -39,7 +40,7 @@
  {:else if !scene.panels.length}
   <p class="legacy-model">Šiame modelyje LED ekranų neatpažinta. Jei brėžinį įkėlėte ankstesnėje „LED Studijos“ versijoje, dar kartą įkelkite originalų VWX failą.</p>
  {/if}
- <VwxViewport bind:this={viewport} {scene} {focusScreen} modelHash={source.hash} settings={source.settings} {screens}
+ <VwxViewport bind:this={viewport} {scene} {markFor} focusScreen={focusScreen?.mounting?.drawingHash===source.hash?mountScreen(focusScreen):focusScreen} modelHash={source.hash} settings={source.settings} {screens}
   {onmounting} {onsettings}/>
  <VwxScreenImport bind:this={screenImport} {scene} {catalog} {screens}
   oncreate={(items,merged)=>oncreate(items.map(s=>withMountSource(s,'drawing',source.hash)),merged)}/>

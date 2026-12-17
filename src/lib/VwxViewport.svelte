@@ -21,6 +21,13 @@
 
  export let focusScreen:Screen|undefined=undefined;
  export let modelHash='';
+ export let markFor='';
+ $: if(markFor)void startMarking(markFor);
+ async function startMarking(id:string){
+  changeMode('top');
+  await tick();
+  if(id===markFor&&mode==='top')rigPlan?.startMarking(id);
+ }
  export let scene:VwxScene;
  export let screens:Screen[]=[];
  export let onmounting:(items:Screen[])=>void;
@@ -294,14 +301,14 @@
  {/if}
  {#if rigMounted}
  <div class="rig-sheet" hidden={!planOpen}>
-  <VwxRigPlan bind:this={rigPlan} scene={rigScene} {focusId} focusPoints={focused?.points} {screens} {manualPoints} {pointOwners} onmark={markRig}
+  <VwxRigPlan bind:this={rigPlan} scene={rigScene} {focusId} focusPoints={focused?.points} {screens} {manualPoints} {pointOwners} {countsByScreen} onmark={markRig}
    axes={state.rigPlanAxes??[]} onaxeschange={items=>update({...state,rigPlanAxes:items})}
    measurements={state.rigPlanMeasurements??[]} modelMeasurements={state.measurements}
    {pointLabels} {pointRoles} onchange={items=>update({...state,rigPlanMeasurements:items})}/>
  </div>
  {/if}
  {#if planOpen}
-  <VwxRigAssignments {modelHash} {screens} counts={countsByScreen} {onmounting}/>
+  <VwxRigAssignments {markFor} {modelHash} {screens} counts={countsByScreen} {onmounting}/>
  {:else}
  <div class="stage" bind:clientWidth={width} bind:clientHeight={height}>
   <canvas bind:this={canvas} tabindex="0" aria-label={mode==='orbit'?'3D modelis. Rodyklėmis pasukite vaizdą.':'Vaizdas iš priekio. Rodyklėmis pastumkite vaizdą.'}

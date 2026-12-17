@@ -35,10 +35,10 @@
  {#if (rig.truss.drawing?.mode??mounting.mode)==='hanging'}
   <dl class="rig-data">
    <div><dt>Segmentai</dt><dd>{#if chosen.length>1&&chosen.every(p=>p.m===chosen[0].m)&&chosen[0].m!==undefined}{chosen.length} × {chosen[0].estimated?'≈ ':''}{fmt.format(chosen[0].m)} m{:else}{chosen.map(p=>p.m===undefined?'?':fmt.format(p.m)+' m').join(' + ')||'—'}{/if}</dd></div>
-   <div><dt>Kabinimo taškai</dt><dd>{detected.pointIds.length}</dd></div>
+   <div><dt>Taškai VWX plane</dt><dd>{detected.pointIds.length}</dd></div>
    {#if detected.gaps.length&&!screen.vwxSource?.folded}<div><dt>Tarpai tarp taškų plane</dt><dd>{detected.gaps.map(g=>fmt.format(g)+' m').join(' / ')}</dd></div>{/if}
   </dl>
-  {#if detected.pointIds.length<2}<p class="warning">Šiam ekranui reikia bent 2 kabinimo taškų. Patikrinkite planą iš viršaus.</p>{/if}
+  {#if detected.pointIds.length<2}<p class="warning">VWX plane rasta mažiau nei 2 taškai. Patikrinkite planą iš viršaus.</p>{/if}
  {/if}
  {#if detected.uncovered.length}
   <p class="warning" role="status"><strong>Patikrinkite santvaros komplektaciją.</strong> Pasirinktuose segmentuose nerasta atramos šiems taškams: {detected.uncovered.join(', ')}.</p>

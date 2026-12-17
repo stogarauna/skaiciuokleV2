@@ -1,16 +1,13 @@
 <script lang="ts">
  import {supportLoads,supportModelNote,supportScopeNote} from './support-loads';
  export let load:ReturnType<typeof supportLoads>;
- export let fromDrawing=false;
- export let onchange:(count:number)=>void;
  export let onoffset:(offset:0.5|1)=>void;
  $: maximum=Math.max(...load.points.map(p=>p.share));
  const f=(n:number,d=2)=>new Intl.NumberFormat('lt-LT',{maximumFractionDigits:d}).format(n);
 </script>
 <section class="support-loads" aria-label="Santvaros kabinimo taškų apkrovos">
  <div class="heading"><div><div class="section-heading">SANTVAROS KABINIMO TAŠKAI</div><h2>Apkrova kiekviename taške</h2></div>
-  {#if fromDrawing}<span>Brėžinyje · {load.count} tšk.</span>
-  {:else}<label class="field">Kabinimo taškų skaičius<select value={load.count} on:change={e=>onchange(+e.currentTarget.value)}>{#each [2,3,4,5,6,7,8] as n}<option value={n}>{n} taškai</option>{/each}</select></label>{/if}
+  <span>Pasirinkta · {load.count} tšk.</span>
  </div>
  <label class="field edge-offset">Kraštinių taškų atstumas nuo galų<select value={load.offset} on:change={e=>onoffset(+e.currentTarget.value as 0.5|1)}><option value={0.5}>Po 0,5 m nuo abiejų galų</option><option value={1}>Po 1 m nuo abiejų galų</option></select></label>
  <p class="help">Tai viršutiniai santvaros taškai / varikliai. Ekrano stropų ir šekelių kiekiai dėl šio pasirinkimo nesikeičia.</p>
@@ -36,5 +33,5 @@
  <p class="help">{supportScopeNote} Realų kelių taškų pasiskirstymą patvirtina apkrovos davikliai.</p>
 </section>
 <style>
- .edge-offset{max-width:300px}.support-loads{padding-top:8px}.heading{display:flex;justify-content:space-between;align-items:start;gap:20px}.heading h2{font-size:20px;margin:8px 0 16px}.heading .field{min-width:185px}.load-metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:18px 0}.load-metrics span{color:#9aabb8;font-size:12px}.load-metrics strong{display:block;color:#dce8ed;font-size:20px;margin-top:7px}.beam-view{overflow-x:auto;background:#141b24;border:1px solid #354352;border-radius:9px}.beam-view svg{width:100%;min-width:660px;display:block}.point-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px;margin:12px 0 18px}.point-cards div{border:1px solid #354352;border-radius:8px;padding:12px}.point-cards span,.point-cards small{font-size:11px;color:#9aabb8;display:block}.point-cards strong{font-size:16px;display:block;color:#64d7c3;margin:7px 0}.point-cards .peak{border-color:#a47d42}.point-cards .peak strong{color:#f4b85b}.issue{font-size:13px;color:#f4b85b}@media(max-width:700px){.heading{display:block}.load-metrics{grid-template-columns:1fr}.heading .field{max-width:240px}}
+ .edge-offset{max-width:300px}.support-loads{padding-top:8px}.heading{display:flex;justify-content:space-between;align-items:start;gap:20px}.heading h2{font-size:20px;margin:8px 0 16px}.load-metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:18px 0}.load-metrics span{color:#9aabb8;font-size:12px}.load-metrics strong{display:block;color:#dce8ed;font-size:20px;margin-top:7px}.beam-view{overflow-x:auto;background:#141b24;border:1px solid #354352;border-radius:9px}.beam-view svg{width:100%;min-width:660px;display:block}.point-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px;margin:12px 0 18px}.point-cards div{border:1px solid #354352;border-radius:8px;padding:12px}.point-cards span,.point-cards small{font-size:11px;color:#9aabb8;display:block}.point-cards strong{font-size:16px;display:block;color:#64d7c3;margin:7px 0}.point-cards .peak{border-color:#a47d42}.point-cards .peak strong{color:#f4b85b}.issue{font-size:13px;color:#f4b85b}@media(max-width:700px){.heading{display:block}.load-metrics{grid-template-columns:1fr}}
 </style>
