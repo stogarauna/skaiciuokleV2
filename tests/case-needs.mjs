@@ -36,8 +36,16 @@ const counts=requirements(all,boxes,seeded,[plan]);
 assert.deepEqual(counts.rows.map(r=>r.size),[10,10,8,10,6,10,10,6,null,10,null,10,12,5,10]);
 assert.deepEqual(counts.rows.map(r=>r.needed),[4,4,5,4,7,4,4,7,null,4,null,4,4,8,4]);
 assert.equal(counts.total,63);
-assert.equal(counts.missing,47);
+assert.equal(counts.missing,51);
 assert.equal(counts.rows[3].box,undefined);
 assert.equal(validRules(seeded),true);
 seeded.links[panelKey(panels[12])]=caseKey(boxes.find(b=>b.name==='P2 XR'));
 assert.equal(requirements([all[12]],boxes,seeded,[plan]).rows[0].size,12);
+
+assert.equal(counts.rows[1].box,undefined);
+assert.equal(counts.rows[11].box.name,'P4 YESTECH');
+const shared=requirements([all[9],all[11]],boxes,seeded,[plan]);
+assert.equal(shared.needs.length,1);
+assert.equal(shared.missing,8);
+const loaded=addCases(plan,shared.needs);
+assert.equal(requirements([all[9],all[11]],boxes,seeded,[loaded]).missing,0);

@@ -29,6 +29,7 @@ export function suggested(p:Panel,boxes:Box[]){
  const sides=[p.widthM,p.heightM].sort((a,b)=>a-b);
  const size=sides[0]===0.5&&[0.5,1].includes(sides[1])?(sides[1]===1?'1.0':'0.5'):'';
  let label=name==='p1 ledtitgo'?'p1':name;
+ if(name==='p5 yestech')label='p4 yestech';
  if(size&&/^p3 infi(?:led)?\b/.test(name))label='p3 infiled '+size;
  if(size&&name.startsWith('p3 vidinis'))label='p3 vidinis '+size;
  if(size&&name.includes('transparent'))label=size==='1.0'?'transparent 1x0.5':'transparent 0.5x0.5';
