@@ -1,3 +1,4 @@
+import {cargoLibrary} from '$lib/server/cargo-library';
 import {canUseBeta} from '$lib/server/admin-auth';
 import {json} from '@sveltejs/kit';
 import {readCatalog,writeCatalog,CatalogChanged} from '$lib/server/catalog';
@@ -12,6 +13,6 @@ export const POST:RequestHandler=async({request,url,locals,fetch})=>{
   const merged=new Map((catalog.cargo??[]).map(b=>[b.name,b]));
   for(const {name,l,w,h,kg} of boxes)merged.set(name,{name,l,w,h,kg});
   const cargo=[...merged.values()];
-  await writeCatalog({...catalog,cargo},revision,etag);return json(cargo);
+  await writeCatalog({...catalog,cargo},revision,etag);return json(cargoLibrary(cargo));
  }catch(e){return json({}, {status:e instanceof CatalogChanged?409:503});}
 };

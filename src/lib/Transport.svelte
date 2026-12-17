@@ -58,8 +58,17 @@
  }
 </script>
 <div class="transport">
- <div class="row"><label>Transportas<select value={plan.vehicle} on:change={e=>update(plan.lines,+e.currentTarget.value)}>{#each vehicles as v,i}<option value={i}>{v[0]}</option>{/each}</select></label><span>{vehicle[1]} × {vehicle[2]} × {vehicle[3]} cm · {f(vehicle[4])} kg</span></div>
- <div class="row"><label>Dėžė<select bind:value={choice}>{#each boxes as b,i}<option value={i}>{b.name} · {b.l} × {b.w} × {b.h} cm</option>{/each}</select></label><label>Kiekis<input type="number" min="1" max="250" bind:value={qty}></label><button disabled={!boxes.length} on:click={add}>＋ Pridėti</button></div>
+ <div class="row"><label>Transportas<select value={plan.vehicle} on:change={e=>update(plan.lines,+e.currentTarget.value)}><optgroup label="Pagrindiniai">
+ <option value={5}>7,20 m · {vehicles[5][0]}</option>
+ <option value={10}>13,60 m · {vehicles[10][0]}</option>
+ </optgroup><optgroup label="Kiti kėbulai">
+ {#each vehicles as v,i}{#if i!==5&&i!==10}<option value={i}>{v[0]} · {f(v[1]/100)} m</option>{/if}{/each}
+ </optgroup></select></label><span>{vehicle[1]} × {vehicle[2]} × {vehicle[3]} cm · {f(vehicle[4])} kg</span></div>
+ <div class="row"><label>Dėžė<select bind:value={choice}>{#each boxes as b,i}<option value={i}>{b.name} · {b.l} × {b.w} × {b.h} cm · {b.kg===null?'svoris nežinomas':f(b.kg)+' kg'}</option>{/each}</select></label><label>Kiekis<input type="number" min="1" max="250" bind:value={qty}></label><button disabled={!boxes.length} on:click={add}>＋ Pridėti</button></div>
+ <details><summary>Dėžių katalogas ({boxes.length})</summary>
+ <div class="catalog"><table><thead><tr><th>Dėžė</th><th>Ilgis × plotis × aukštis, cm</th><th>kg / vnt.</th></tr></thead>
+ <tbody>{#each boxes as b,i}<tr><td><button on:click={()=>choice=i} aria-pressed={i===choice}>{b.name}</button></td><td>{b.l} × {b.w} × {b.h}</td><td class:warn={b.kg===null}>{b.kg===null?'Nežinoma':f(b.kg)}</td></tr>{/each}</tbody></table></div>
+ </details>
  {#if !count}<div class="row"><button on:click={example}>Išbandyti su 120 „Transparent“ dėžių</button><small>„Mega“ · 3 aukštai · 10 200 kg</small></div>{/if}
  <details>
   <summary>Pridėti atskirą dėžę tik šiam projektui</summary>
@@ -125,4 +134,9 @@
  .line i{display:inline-block;width:.7rem;height:.7rem;border-radius:50%;margin-right:.5rem}
  .line small{display:block;color:#b1c8d6;font-weight:400}
  .row label,.transport select{min-width:0;max-width:100%}
+.catalog{overflow:auto;max-height:22rem;margin-top:.65rem}
+ .catalog table{width:100%;text-align:left;border-collapse:collapse}
+ .catalog th,.catalog td{padding:.35rem .6rem;border-bottom:1px solid #35495a}
+ .catalog th{position:sticky;top:0;background:#1c2935}
+ .catalog td:last-child,.catalog th:last-child{text-align:right}
 </style>

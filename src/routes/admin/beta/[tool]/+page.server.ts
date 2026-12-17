@@ -1,3 +1,4 @@
+import {cargoLibrary} from '$lib/server/cargo-library';
 import {error} from '@sveltejs/kit';
 import {betaTools} from '$lib/beta-tools';
 import {sharedDevices} from '$lib/device-library';
@@ -13,7 +14,7 @@ export const load:PageServerLoad=async ({params,locals,fetch})=>{
  const {catalog,revision,catalogNotice}=await readDisplayCatalog(fetch);
  return {
   ...studioData(catalog,locals.user!), tool,catalogNotice,
-  cargo:tool.id==='transport'?catalog.cargo??[]:[],
+  cargo:tool.id==='transport'?cargoLibrary(catalog.cargo):[],
   deviceLibrary:tool.id==='foh'?{
    folders:catalog.rentmanFolders, devices:sharedDevices(catalog.signalDevices,catalog.wireflowPresetsInstalled),
    revision, writable:!catalogNotice&&canWriteCatalog()
