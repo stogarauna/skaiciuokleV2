@@ -1,7 +1,7 @@
 <script lang="ts">
  import Transport3D from './Transport3D.svelte';
  let three=true;
- import {vehicles,orders,totals,validPlan,type Order,type Line,pack,fits,supports,type Box,type Plan,type Place} from './transport';
+ import {vehicles,orders,totals,validBox,validPlan,type Order,type Line,pack,fits,supports,type Box,type Plan,type Place} from './transport';
  export let boxes:Box[],admin:boolean,plan:Plan,onchange:(p:Plan)=>void;
  let choice=0,qty=1,level=1,selected='',notice='',raw='',busy=false,svg:SVGSVGElement;
  let drag:{p:Place;dx:number;dy:number}|null=null,preview:Place|null=null;
@@ -24,9 +24,22 @@
   if(!validPlan({vehicle,lines})){notice='Patikrinkite matmenis, kiekį ir aukštų skaičių.';return;}
   settings({vehicle,lines,order:plan.order??(plan.lines.length?'area':'compact')});
  }
+ let customName='',lengthCm=120,widthCm=60,heightCm=75,mass:number|undefined,units=1;
+ function customBox(){
+  const box={name:customName.trim(),l:lengthCm,w:widthCm,h:heightCm,kg:mass??null};
+  if(!validBox(box)||!Number.isInteger(units)||units<1||units>250){
+   notice='Įrašykite pavadinimą, matmenis (1–2000 cm) ir kiekį (1–250). Nežinomą svorį palikite tuščią.';return;
+  }
+  update([...plan.lines,{...box,qty:units,stack:false}]);
+ }
+ function example(){
+  if(plan.lines.length)return;
+  settings({vehicle:vehicles.findIndex(v=>v[0]==='Mega semitrailer 33 EP'),order:'compact',limitWeight:true,
+   lines:[{name:'TRANSPARENT 1x0.5',l:110,w:64,h:74,kg:85,qty:120,stack:true,maxLevel:3,rotate:true}]});
+ }
  function add(){
   if(!boxes[choice]||!Number.isInteger(qty)||qty<1)return;
-  const box=boxes[choice],lines=[...plan.lines],i=lines.findIndex(b=>b.name===box.name);
+  const box=boxes[choice],lines=[...plan.lines],i=lines.findIndex(b=>b.name===box.name&&b.l===box.l&&b.w===box.w&&b.h===box.h&&b.kg===box.kg);
   if(i<0)lines.push({...box,qty,stack:false});else lines[i]={...lines[i],qty:lines[i].qty+qty};
   update(lines);
  }
@@ -47,6 +60,19 @@
 <div class="transport">
  <div class="row"><label>Transportas<select value={plan.vehicle} on:change={e=>update(plan.lines,+e.currentTarget.value)}>{#each vehicles as v,i}<option value={i}>{v[0]}</option>{/each}</select></label><span>{vehicle[1]} × {vehicle[2]} × {vehicle[3]} cm · {f(vehicle[4])} kg</span></div>
  <div class="row"><label>Dėžė<select bind:value={choice}>{#each boxes as b,i}<option value={i}>{b.name} · {b.l} × {b.w} × {b.h} cm</option>{/each}</select></label><label>Kiekis<input type="number" min="1" max="250" bind:value={qty}></label><button disabled={!boxes.length} on:click={add}>＋ Pridėti</button></div>
+ {#if !count}<div class="row"><button on:click={example}>Išbandyti su 120 „Transparent“ dėžių</button><small>„Mega“ · 3 aukštai · 10 200 kg</small></div>{/if}
+ <details>
+  <summary>Pridėti atskirą dėžę tik šiam projektui</summary>
+  <div class="row">
+   <label>Pavadinimas<input maxlength="120" bind:value={customName}></label>
+   <label>Ilgis, cm<input type="number" step="any" min="1" bind:value={lengthCm}></label>
+   <label>Plotis, cm<input type="number" step="any" min="1" bind:value={widthCm}></label>
+   <label>Aukštis, cm<input type="number" step="any" min="1" bind:value={heightCm}></label>
+   <label>Vieneto kg<input type="number" step="any" min="0" placeholder="—" bind:value={mass}></label>
+   <label>Vnt.<input type="number" min="1" max="250" bind:value={units}></label>
+   <button on:click={customBox}>Pridėti į planą</button>
+  </div>
+ </details>
  {#if admin}<details><summary>Dėžių bibliotekos importas</summary><label>Pasirink katalogo failą<input type="file" accept=".json" on:change={async e=>{const file=e.currentTarget.files?.[0];if(file)raw=await file.text();}}></label><label>Katalogo JSON<textarea bind:value={raw} rows="3"></textarea></label><button disabled={busy||!raw} on:click={upload}>Įrašyti katalogą</button></details>{/if}
  <div class="row">
   <label>Išdėstymas<select value={plan.order??(plan.lines.length?'area':'compact')} on:change={e=>settings({order:e.currentTarget.value as Order})}>
@@ -54,6 +80,7 @@
   </select></label>
   <label class="check"><input type="checkbox" checked={!!plan.limitWeight} on:change={e=>settings({limitWeight:e.currentTarget.checked})}> Riboti pagal žinomą svorį</label>
  </div>
+ {#if plan.order==='compact'&&plan.lines.length>1}<small>Mišrius krovinius dėliojame pagal pagrindo plotą. Kelių eilių derinius lyginame vieno tipo dėžėms.</small>{/if}
  {#if plan.positions}<small>Pakeitus transportą, sąrašą ar taisykles, dėžės bus išdėstytos iš naujo.</small>{/if}
  <div class="facts" aria-live="polite">
   <b class:warn={result.placed.length<count}>Pakrauta {result.placed.length} / {count}</b>
