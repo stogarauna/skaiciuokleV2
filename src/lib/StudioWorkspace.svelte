@@ -51,6 +51,7 @@
  let ready=false;let savedLocally=false;let saveState='';let message='';let showCatalog=false;let query='';
  let failedRestore:Project|undefined;
  let clearedProject:Project|undefined;
+ let transportRevision=0;
  const viewTabs=[{id:'screen',label:'Ekranas'},{id:'project',label:'Projektas'}] as const;
  const workTabs=[{id:'mounting',label:'Kabinimas'},{id:'geometry',label:'Lenkimas'},{id:'signal',label:'Komutacija'},{id:'power',label:'Maitinimas'},{id:'importPlan',label:'Brėžiniai'},{id:'pixelMap',label:'Pixel Map'},{id:'transport',label:'Transportas'}] as const;
  type BaseView=(typeof viewTabs)[number]['id'];
@@ -79,6 +80,7 @@
  let mountingPlanner:RiggingPlanner|undefined;
  $: mountOverview=sectionViews.mounting??(project.screens.length>1||baseView==='project');
  $: hasRigs=!!project.rigs?.length;
+ $: hasTransport=!!project.transport||!!Object.keys(project.caseRules?.sizes??{}).length||!!Object.keys(project.caseRules?.links??{}).length;
  $: hasDrawings=!!(project.drawings?.files.length||project.drawings?.vwxModels?.length);
  $: starting=!betaTitle&&!project.screens.length&&!hasDrawings&&!hasRigs&&(mode==='screen'||mode==='project');
  async function openRigging(){
@@ -380,6 +382,17 @@
  }
  function add(panel:Panel){if(project.screens.length>=50){message='Projekte leidžiama iki 50 ekranų.';return;}checkpoint();const s=withMountSource(makeScreen(panel,project.screens.length),'manual');if(project.screens.length)s.x=Math.max(0,...project.screens.map(p=>p.x+p.cols*p.panel.widthM))+1;project={...project,screens:[...project.screens,s]};selected=s.id;showCatalog=false;}
  function remove(){if(project.screens.length===1)return;checkpoint();project={...project,screens:project.screens.filter(s=>s.id!==selected)};selected=project.screens[0]?.id??'';}
+ const transportWarning='Bus pašalinti visi šio projekto kroviniai, papildomos transporto priemonės ir dėžių nustatymai. Bendras katalogas nesikeis.';
+ function withoutTransport(p:Project):Project{
+  return {...p,transport:undefined,caseRules:undefined};
+ }
+ function clearTransport(){
+  if(!hasTransport||!window.confirm('Išvalyti transporto planą?\n\n'+transportWarning))return;
+  changeProject(withoutTransport(project));
+  transportRevision++;
+  clearedProject=project;
+  message='Transporto planas išvalytas.';
+ }
  function clearProjectContent(includeScreens:boolean){
   if(!ready||drawingBusy||fileBusy||opening)return;
   const hasScreens=includeScreens&&project.screens.length>0;
@@ -387,16 +400,19 @@
   const question=includeScreens&&hasRigs?'Išvalyti visus projekto ekranus, santvaras, riggingo įrangą ir brėžinius?':project.drawings
    ? hasScreens?'Išvalyti visus šio projekto ekranus, brėžinius ir jų žymėjimus?':'Išvalyti visus šio projekto brėžinius ir jų žymėjimus?'
    :'Išvalyti visus šio projekto ekranus?';
-  if(!window.confirm(question))return;
+  const clearLoad=hasScreens&&hasTransport;
+  if(!window.confirm(clearLoad?question+'\n\n'+transportWarning:question))return;
   checkpoint();
   const {drawings,...rest}=project;
   if(drawings)retireDrawingImages(drawingSources(drawings));
   if(includeScreens)openBase('screen');
   const clearedRigs=includeScreens&&hasRigs;
-  replaceProject(includeScreens?{...rest,screens:[],rigs:undefined}:rest);
+  const next=includeScreens?{...rest,screens:[],rigs:undefined}:rest;
+  replaceProject(clearLoad?withoutTransport(next):next);
   if(!project.screens.length)openWithoutScreens();
   clearedProject=project;
   message=clearedRigs?'Ekranai, riggingas ir brėžiniai išvalyti.':hasScreens?(drawings?'Ekranai ir brėžiniai išvalyti.':'Visi ekranai išvalyti.'):'Brėžiniai išvalyti.';
+  if(clearLoad)message+=' Transporto planas išvalytas.';
  }
  function restoreHistory(entry:HistoryEntry):HistoryEntry|undefined {
   if('project' in entry){
@@ -700,9 +716,11 @@
    {#if betaTitle}
     <slot {project} {updateBeta} {download} {undo} {redo} canUndo={undoStack.length>0} canRedo={redoStack.length>0}/>
    {:else if mode==='transport'}
-    <Transport boxes={data.cargo??[]} bind:sharedCases panels={catalog} screens={project.screens} edits={project.caseRules??emptyRules()}
-     onrules={caseRules=>changeProject({...project,caseRules})} admin={!!data.canManageCargo} plan={project.transport??{vehicle:6,lines:[]}}
-     onchange={(transport,record)=>changeProject({...project,transport},record)}/>
+    {#key transportRevision}
+     <Transport boxes={data.cargo??[]} bind:sharedCases panels={catalog} screens={project.screens} edits={project.caseRules??emptyRules()}
+      onrules={caseRules=>changeProject({...project,caseRules})} admin={!!data.canManageCargo} plan={project.transport??{vehicle:6,lines:[]}}
+      onclear={hasTransport?clearTransport:undefined} onchange={(transport,record)=>changeProject({...project,transport},record)}/>
+    {/key}
    {:else if mode==='pixelMap'||signalMap}
     {#key mode}
      <ProjectPixelMap {project} selected={screen?.id??''} onselect={id=>selected=id} onchange={changeProject} {download}

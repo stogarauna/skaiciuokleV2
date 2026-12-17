@@ -26,6 +26,7 @@
  import Transport from './Transport.svelte';
  import {vehicles,trucksOf,fleetOf,type Box,type Plan,type Fleet} from './transport';
  export let boxes:Box[],admin:boolean,plan:Fleet,onchange:(f:Fleet,record?:boolean)=>void;
+ export let onclear:(()=>void)|undefined=undefined;
  $: trucks=trucksOf(plan);
  $: active='trucks' in plan?plan.active:0;
  $: current=trucks[active];
@@ -56,6 +57,7 @@
  {/each}
  <button class="add" on:click={()=>append({vehicle:current.vehicle,lines:[],order:current.order??'compact',limitWeight:current.limitWeight})}>＋ Pridėti transportą</button>
  {#if trucks.length>1}<button class="remove" on:click={remove}>Pašalinti Nr. {active+1}</button>{/if}
+ {#if onclear}<button type="button" class="clear" disabled={saving} on:click={onclear}>Išvalyti transportą</button>{/if}
 </div>
 <CaseNeeds {screens} {boxes} {trucks} {active} {rules} onchange={change} onlink={link} onsize={size}/>
 {#if Object.keys(edits.sizes).length||Object.keys(edits.links).length}
@@ -74,6 +76,7 @@
  .truck span{font-size:.8rem;color:#bdd1e0}
  .truck[aria-pressed=true]{border-color:#5ed9c8;background:#143a3d;color:#82f3df}
  .add{color:#82f3df;border-style:dashed}
- .remove{margin-left:auto;color:#ffb6ac}
+ .remove,.clear{color:#ffb6ac}
+ .remove,.add+.clear{margin-left:auto}
  button:hover{border-color:currentColor}
 </style>

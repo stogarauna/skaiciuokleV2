@@ -7,6 +7,7 @@
  export let maxlength:number;
  export let projectModels:string[];
  export let quick=false;
+ export let onopen:(()=>void)|undefined=undefined;
  export let onchange:(model:string)=>void;
 
  // Extra model names are suggestions, not new catalogue weights.
@@ -17,6 +18,8 @@
  const known=new Set(families.flatMap(group=>group.models));
  $: other=projectModels.filter(name=>name.length<=maxlength&&!known.has(name));
  $: groups=other.length?[...families,{name:'Projekte',models:other,project:true}]:families;
+ let open=false;
+ let trigger:HTMLButtonElement;
  let editing=false;
  let draft='';
  let input:HTMLInputElement;
@@ -27,14 +30,78 @@
   await tick();
   input?.select();
  }
- function choose(model:string){
+ function close(restoreFocus=false){
+  open=false;
   editing=false;
+  if(restoreFocus)trigger?.focus({preventScroll:true});
+ }
+ function toggle(){
+  if(open){close();return;}
+  onopen?.();
+  open=true;
+ }
+ function choose(model:string){
+  close(!quick);
   if(model!==value)onchange(model);
+ }
+ // The mounting table scrolls in both directions and has sticky headers.
+ // Keep the choices outside its clipping area, anchored to the clicked row.
+ function anchor(panel:HTMLDivElement){
+  if(quick)return;
+  document.body.appendChild(panel);
+  function position(){
+   const rect=trigger.getBoundingClientRect();
+   const gap=6,edge=8;
+   const width=document.documentElement.clientWidth,height=window.innerHeight;
+   const below=height-rect.bottom-gap-edge,above=rect.top-gap-edge;
+   const up=below<panel.scrollHeight&&above>below;
+   panel.style.maxHeight=Math.max(0,up?above:below)+'px';
+   panel.style.left=Math.max(edge,Math.min(rect.left,width-panel.offsetWidth-edge))+'px';
+   panel.style.top=(up?rect.top-gap-panel.offsetHeight:rect.bottom+gap)+'px';
+  }
+  function outside(e:Event){
+   const el=e.target as Node;
+   if(!panel.contains(el)&&!trigger.contains(el))close();
+  }
+  function keyboard(e:KeyboardEvent){
+   if(e.key==='Escape'){e.preventDefault();close(true);return;}
+   if(e.target instanceof HTMLInputElement||!['ArrowDown','ArrowUp'].includes(e.key))return;
+   e.preventDefault();
+   const buttons=Array.from(panel.querySelectorAll('button'));
+   const current=buttons.indexOf(document.activeElement as HTMLButtonElement);
+   buttons[(current+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length]?.focus();
+  }
+  const observer=new ResizeObserver(position);
+  observer.observe(panel);
+  position();
+  const active=panel.querySelector<HTMLButtonElement>('button[aria-pressed=true]')??panel.querySelector('button');
+  active?.focus({preventScroll:true});
+  document.addEventListener('pointerdown',outside,true);
+  document.addEventListener('focusin',outside,true);
+  document.addEventListener('keydown',keyboard);
+  window.addEventListener('resize',position);
+  window.addEventListener('scroll',position,true);
+  return {destroy(){
+   observer.disconnect();
+   document.removeEventListener('pointerdown',outside,true);
+   document.removeEventListener('focusin',outside,true);
+   document.removeEventListener('keydown',keyboard);
+   window.removeEventListener('resize',position);
+   window.removeEventListener('scroll',position,true);
+   panel.remove();
+  }};
  }
 </script>
 
-{#if quick}
- <div class="choices" role="group" aria-label={'Santvaros modeliai · '+label}>
+{#if !quick}
+ <button bind:this={trigger} class="picker" type="button" aria-label={label} aria-expanded={open}
+  title={title||value||'Pasirinkite santvarą'} on:click={toggle}
+  on:keydown={e=>{if(!open&&['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();toggle();}}}>
+  <span>{value||'Pasirinkti'}</span><span class="arrow" aria-hidden="true">{open?'▴':'▾'}</span>
+ </button>
+{/if}
+{#if quick||open}
+ <div class="choices" class:popup={!quick} use:anchor role="group" aria-label={'Santvaros modeliai · '+label}>
   <strong>{label}</strong>
   {#each groups as group}
    <div class="family" class:project={'project' in group}>
@@ -54,25 +121,24 @@
     <button type="submit" class="primary">Taikyti</button>
    </form>
   {/if}
-  {#if title}<small>{title}</small>{/if}
+  {#if title&&title!==value}<small>{title}</small>{/if}
  </div>
-{:else}
- <select aria-label={label} title={title||value||'Pasirinkite santvarą'} {value} on:change={event=>choose(event.currentTarget.value)}>
-  {#if !value}<option value="" disabled>Pasirinkti</option>
-  {:else if !known.has(value)&&!other.includes(value)}<option {value}>{value}</option>{/if}
-  {#each groups as group}
-   <optgroup label={group.name}>
-    {#each group.models as name}<option value={name}>{name}</option>{/each}
-   </optgroup>
-  {/each}
- </select>
 {/if}
 
 <style>
- select{display:block;width:100%;min-width:0;height:var(--picker-height,2rem);font-size:.82rem;padding:.28rem .3rem;cursor:pointer;text-overflow:ellipsis}
- :global(tr.active) select{border-color:#47716e}
+ .picker{display:flex;width:100%;min-width:0;height:var(--picker-height,2rem);font-size:.82rem;font-weight:400;padding:.28rem .4rem;gap:.3rem;justify-content:space-between;color:#dce4ee;border:1px solid #303a48;background:#151b24}
+ .picker span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .arrow{color:#92e6d9}
+ :global(tr.active) .picker{border-color:#47716e}
+ .picker:hover,.picker[aria-expanded=true]{border-color:#83e5d4}
  .choices,.family,form{display:flex;align-items:center;flex-wrap:wrap}
  .choices{margin-top:.6rem;gap:.45rem 1rem;padding:.55rem .7rem;border:1px solid #334956;border-radius:8px;background:#15222c;color:#b9cddd;font-size:.81rem}
+ .choices.popup{position:fixed;z-index:1000;margin:0;width:min(22rem,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow:auto;border-color:#52847e;box-shadow:0 10px 32px #0008;padding:.8rem;gap:.65rem}
+ .popup .family,.popup .family span{flex-basis:100%}
+ .popup .family span{font-size:.76rem}
+ .popup .family button{flex:1 0 auto}
+ .popup .project{max-height:none;overflow:visible}
+ .popup .project button{flex:0 1 auto}
  .choices strong{color:#fff0a3;overflow-wrap:anywhere}
  .family,form{gap:.3rem}
  .family span{margin-right:.2rem;font-weight:600;white-space:nowrap}
@@ -90,5 +156,5 @@
   .family{flex-basis:100%}
   .choices button{min-height:2.2rem;padding-inline:.37rem}
  }
- @container (max-width:840px){select{font-size:.78rem;padding-inline:.23rem}}
+ @container (max-width:840px){.picker{font-size:.78rem;padding-inline:.23rem}}
 </style>
