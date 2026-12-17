@@ -1,4 +1,7 @@
 <script lang="ts">
+ import Transport from '$lib/Transport.svelte';
+ import type {Box as CargoBox} from '$lib/transport';
+ import {replaceState} from '$app/navigation';
  import ProjectPixelMap from '$lib/ProjectPixelMap.svelte';
  import ProjectTextField from '$lib/ProjectTextField.svelte';
  import ReportExportDialog from '$lib/ReportExportDialog.svelte';
@@ -35,7 +38,7 @@
  import {onMount,tick} from 'svelte';
  import {makeScreen,stats,parseProject,resolvePanelDepth,uid,type Panel,type Screen,type Project} from '$lib/project';
  export let betaTitle='';
- export let data:{catalogNotice?:string|null;panels:Panel[];equipmentWeights:EquipmentWeights;user:{username:string;role:'admin'|'user'}};
+ export let data:{cargo?:CargoBox[];canManageCargo?:boolean;catalogNotice?:string|null;panels:Panel[];equipmentWeights:EquipmentWeights;user:{username:string;role:'admin'|'user'}};
  $: catalog=data.panels;
  $: depthCatalog=data.catalogNotice?[]:catalog;
  $: equipmentWeights=resolveEquipmentWeights(project.equipmentWeights,data.equipmentWeights);
@@ -46,7 +49,7 @@
  let failedRestore:Project|undefined;
  let clearedProject:Project|undefined;
  const viewTabs=[{id:'screen',label:'Ekranas'},{id:'project',label:'Projektas'}] as const;
- const workTabs=[{id:'mounting',label:'Kabinimas'},{id:'geometry',label:'Lenkimas'},{id:'signal',label:'Komutacija'},{id:'power',label:'Maitinimas'},{id:'importPlan',label:'Brėžiniai'},{id:'pixelMap',label:'Pixel Map'}] as const;
+ const workTabs=[{id:'mounting',label:'Kabinimas'},{id:'geometry',label:'Lenkimas'},{id:'signal',label:'Komutacija'},{id:'power',label:'Maitinimas'},{id:'importPlan',label:'Brėžiniai'},{id:'pixelMap',label:'Pixel Map'},{id:'transport',label:'Transportas'}] as const;
  type BaseView=(typeof viewTabs)[number]['id'];
  type WorkTab=(typeof workTabs)[number]['id'];
  type WorkspaceMode=BaseView|WorkTab;
@@ -66,7 +69,7 @@
  }
  const modeTitles:Record<WorkspaceMode,string>={
   screen:'Ekrano išklotinė',project:'Projekto vaizdas',signal:'Signalo komutacija',
-  power:'Maitinimo komutacija',geometry:'Forma ir lenkimas',mounting:'Montavimas ir svoris',importPlan:'Brėžiniai',pixelMap:'Pixel Map'
+  power:'Maitinimo komutacija',geometry:'Forma ir lenkimas',mounting:'Montavimas ir svoris',importPlan:'Brėžiniai',pixelMap:'Pixel Map',transport:'Transportas'
  };
  let mode:WorkspaceMode='screen';let tool:'select'|'edit'|'size'='select';let numbers=true;let dimensions=true;let zoom=100;
  $: showRoutingModel=(mode==='signal'||mode==='power')&&sectionOverview(mode,sectionViews,baseView);
@@ -131,7 +134,9 @@
  $: viewBox=drag?drag.viewBox:`${(bounds.minX+bounds.maxX-boxW)/2} ${(bounds.minY+bounds.maxY-boxH)/2} ${boxW} ${boxH}`;
  $: filtered=catalog.filter(p=>p.name.toLowerCase().includes(query.toLowerCase()));
  $: if(ready){persist(project);}
+ let cargo:CargoBox[]=data.cargo??[];
  onMount(()=>{
+  if(!betaTitle&&location.hash==='#transport')mode='transport';
   try{
    const saved=localStorage.getItem('led-studija-project-v1');
    if(saved){project=shareSavedSplits(parseProject(JSON.parse(saved),depthCatalog));selected=project.screens[0]?.id??'';}
@@ -139,6 +144,10 @@
   ready=true;
   if(!failedRestore)return startDrawingCacheSession(()=>drawingSources(project.drawings));
  });
+ $: if(ready&&!betaTitle&&typeof window!=='undefined'){
+  if(mode==='transport'&&location.hash!=='#transport')replaceState('#transport',{});
+  else if(mode!=='transport'&&location.hash==='#transport')replaceState(location.pathname+location.search,{});
+ }
  function focusModal(node:HTMLElement){const previous=document.activeElement as HTMLElement;const get=()=>Array.from(node.querySelectorAll<HTMLElement>('button,input,select,[tabindex="0"]')).filter(e=>!e.hasAttribute('disabled'));get()[0]?.focus();const handler=(e:KeyboardEvent)=>{if(e.key==='Escape'){showCatalog=false;}if(e.key==='Tab'){const items=get();const first=items[0],last=items.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}};node.addEventListener('keydown',handler);return {destroy(){node.removeEventListener('keydown',handler);previous?.focus();}};}
  function persist(p:Project){if(p===failedRestore)return;try{localStorage.setItem('led-studija-project-v1',JSON.stringify(p));saveState='Išsaugota šiame įrenginyje';}catch{saveState='Nepavyko išsaugoti';}}
  function checkpoint(entry:HistoryEntry={project:JSON.stringify(project)}){
@@ -358,7 +367,7 @@
   if(event.defaultPrevented||event.isComposing||event.altKey||!(event.ctrlKey||event.metaKey)||event.key.toLowerCase()!=='z')return;
   const target=event.target;
   if(target instanceof Element && (target.closest('input,textarea,dialog,[role="dialog"]') || (target instanceof HTMLElement && target.isContentEditable)))return;
-  if((mode==='pixelMap'||signalMap)&&!showCatalog&&!betaTitle){
+  if((mode==='transport'||mode==='pixelMap'||signalMap)&&!showCatalog&&!betaTitle){
    event.preventDefault();
    if(event.shiftKey)redo();else undo();
    return;
@@ -530,7 +539,7 @@
   <div class="header-actions"><label class="button secondary">↥ <span>Atidaryti</span><input class="file-input" type="file" accept=".zip,.json,application/zip,application/json" on:change={importJSON} /></label><button class="secondary" disabled={fileBusy||drawingBusy||opening} on:click={exportJSON}>↓ <span>{fileBusy?'Išsaugoma…':'Išsaugoti'}</span></button><button class="primary" aria-label="Suvestinė" aria-haspopup="dialog" on:click={e=>reportDialog.open(e.currentTarget)} disabled={!project.screens.length}>↓ <span>Suvestinė</span></button>{#if data.user.role==='admin'}<a href="/admin" class="button secondary">Administravimas</a>{/if}<form method="POST" action="/logout"><button class="secondary" title={data.user.username}>Atsijungti</button></form></div>
  </header>
  {#if data.catalogNotice}<p class="catalog-notice" role="status">{data.catalogNotice}</p>{/if}
- <div class="workspace" class:beta-workspace={!!betaTitle}>
+ <div class="workspace" class:beta-workspace={!!betaTitle||mode==='transport'}>
   <aside class="sidebar">
    <div class="section-heading"><span>PROJEKTO EKRANAI</span><span class="count">{project.screens.length}</span></div>
    <div class="screen-list">{#each project.screens as s,i}<button class:active={s.id===selected} class="screen-card" on:click={()=>selected=s.id}><span class="screen-icon">▦</span><span><strong>{s.name}</strong><small>{s.mixed?s.panel.name+' + '+f(s.mixed.large.widthM)+' m':s.panel.name+' · '+s.cols+' × '+s.rows}</small></span><span class="screen-index">{String(i+1).padStart(2,'0')}</span></button>{/each}</div>
@@ -597,6 +606,9 @@
    {#if mode!=='importPlan'}
    {#if betaTitle}
     <slot {project} {updateBeta} {download} {undo} {redo} canUndo={undoStack.length>0} canRedo={redoStack.length>0}/>
+   {:else if mode==='transport'}
+    <Transport bind:boxes={cargo} admin={!!data.canManageCargo} plan={project.transport??{vehicle:6,lines:[]}}
+     onchange={transport=>updateBeta({transport})}/>
    {:else if mode==='pixelMap'||signalMap}
     {#key mode}
      <ProjectPixelMap {project} selected={screen?.id??''} onselect={id=>selected=id} onchange={changeProject} {download}
