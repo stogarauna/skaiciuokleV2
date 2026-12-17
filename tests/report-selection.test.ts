@@ -103,7 +103,7 @@ test('a rig-only sheet counts previously excluded equipment without supplier col
  assert.equal(result.length,1);
  const text=result.flat().join(' ');
  assert.match(text,/Riggingo suvestinė/);
- assert.match(text,/Scenos tiltas Global Truss F45 12 m 4 2 × 2 m \+ 3 šek\. —/);
+ assert.match(text,/Scenos tiltas Global Truss F45 12 m apie 180 kg 4 2 × 2 m \+ 3 šek\. —/);
  assert.doesNotMatch(text,/Motorus montuoja|Kitų įranga|Tiekia kiti|Vežamės mes/);
  assert.match(text,/Motorai, vnt\. 4 — 4 Stropai 2 m, vnt\. 8 — 8 Šekeliai, vnt\. 12 — 12 Global Truss F45, m 12 — 12/);
  assert.doesNotMatch(text,/UTP linijos|Stagebox|Maitinimo grandinės|Ekranų išdėstymas/);
@@ -112,7 +112,7 @@ test('a rig with no motor count or length asks for both values without fabricati
  const example=project(0);
  example.rigs=[newRig([])];
  const text=(await pages(example,['equipment'])).flat().join(' ');
- assert.match(text,/T1 Global Truss F45 Tikslinti Tikslinti/);
+ assert.match(text,/T1 Global Truss F45 Tikslinti — Tikslinti/);
  assert.doesNotMatch(text,/Motorai, vnt\.|Šekeliai, vnt\.|Stropai 2 m, vnt\./);
 });
 test('two screens sharing a rig have one shared inventory and no single-screen load diagram',async()=>{
@@ -139,7 +139,7 @@ test('mounting sheets keep point counts and weights without the equal-spacing mo
   const text=(await pages(example,choice)).flat().join(' ');
   assert.match(text,/Pakabinimo taškai/);
   assert.match(text,/Svoris su santvara/);
-  assert.match(text,/56,88 kg 398,48 kg/);
+  assert.match(text,/apie 60 kg apie 401,6 kg/);
   assert.doesNotMatch(text,/taškų apkrov|vienodo standumo|vienodais tarpais|statinės apkrovos|Tiekia kiti|Vežamės mes/i);
  }
 });

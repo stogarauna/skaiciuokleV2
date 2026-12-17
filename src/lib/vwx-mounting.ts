@@ -91,8 +91,10 @@ function nominalLength(name:string){
  // The nominal size in these straight-part codes is in centimetres. Native
  // VWX symbol bounds can include connectors (24 mm extra on some F45-B symbols).
  const symbol=name.trim().replace(/\s+Straight(?: \[[a-z]{2}\])?$/i,'');
- const globalTruss=/^(?:(?:Global Truss|Prolyte) )?(?:FD44|F31|F34P?|F44P?|F45|H30V|HV30)-?(0?50|100|150|200|250|300|400)(?:-B)?$/i.exec(symbol);
+ const globalTruss=/^(?:(?:Global Truss|Prolyte) )?(?:FD44|F31|F34P?|F44P?|F45|H30V|HV30|X30V|H40V)-?L?(0?50|100|150|200|250|300|350|400|450|500)(?:-B)?$/i.exec(symbol);
  if(globalTruss)return Number(globalTruss[1])/100;
+ const suffixP=/^(?:Global Truss )?F(?:34|44)(050|100|150|200|250|300|350|400|450|500)P(?:-B)?$/i.exec(symbol);
+ if(suffixP)return Number(suffixP[1])/100;
  if(/^(?:Prolyte )?B100RV-300$/i.test(symbol))return 3;
  const values=[...name.matchAll(/(?:^|[\s_-])(\d+(?:[.,]\d+)?)\s*(mm|cm|m)(?=$|[\s_/-])/gi)];
  if(values.length!==1)return;

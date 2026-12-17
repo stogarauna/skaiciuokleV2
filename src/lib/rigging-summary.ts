@@ -1,5 +1,5 @@
 import type {Project} from './project.ts';
-import {configuredTruss,hangingPlan,mountingInfo,mountingSummary,trussModelKey,trussUnitWeight,type EquipmentWeights,type Mounting,type TrussLength,type WeightGroup} from './mounting.ts';
+import {configuredTruss,hangingPlan,mountingInfo,mountingSummary,trussModelKey,trussRate,trussUnitWeight,type EquipmentWeights,type Mounting,type TrussLength,type WeightGroup} from './mounting.ts';
 import {claimedSegments,linkedTruss} from './rigs.ts';
 import {mountingDrawingReader,readMountView,vwxMounting} from './vwx-mounting.ts';
 import {trussIdentity} from './drawing-mount.ts';
@@ -185,11 +185,11 @@ export function projectHangingWeight(project:RiggingProject,weights:EquipmentWei
   if(kgPerMetre===null||metres===null){missing.add('trusses');return;}
   groups.trusses+=metres*kgPerMetre;
  }
- for(const {type,part} of pieces.values())addTruss(type?weights[type]:null,part.metres);
+ for(const {type,part} of pieces.values())addTruss(trussRate(type,weights),part.metres);
  for(const {info,truss,screen} of runs)addTruss(trussUnitWeight(screen,info,weights),truss.metres);
  for(const r of project.rigs??[]){
   const type=trussModelKey(r.model);
-  addTruss(type?weights[type]:null,r.length);
+  addTruss(trussRate(type,weights),r.length);
   estimated||=!!r.origin?.estimated&&r.length===r.origin.length;
  }
  return {groups,total:Object.values(groups).reduce((sum,kg)=>sum+kg,0),count,missing,estimated,unknown};

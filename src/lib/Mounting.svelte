@@ -115,7 +115,7 @@
  }
  $: plan=hangingPlan(screen);
  $: summary=mountingSummary(screen,weights,truss);
- $: estimatedScreen=info.mode==='hanging'&&(truss.source==='bounds'||truss.source==='width');
+ $: estimatedScreen=info.mode==='hanging'&&(truss.source==='bounds'||truss.source==='width'||summary.lines.some(line=>line.group==='trusses'&&line.kg!==null));
  const weightGroups=[['panels','LED panelės'],['trusses','Santvaros'],['frames','Pakabinimo rėmai'],['slings','Stropai'],['shackles','Šekeliai']] as const;
  let showProjectWeight=false;
  const f=(n:number)=>new Intl.NumberFormat('lt-LT',{maximumFractionDigits:3}).format(n);
@@ -140,7 +140,7 @@
    </tr></thead>
    <tbody>
     {#each rows as row (row.screen.id)}
-     <MountSource {...row} {drawings} {rigs} {projectModels} active={screen.id===row.screen.id} open={expanded===row.screen.id}
+     <MountSource {...row} {drawings} {rigs} {weights} {projectModels} active={screen.id===row.screen.id} open={expanded===row.screen.id}
       view={screen.id===row.screen.id?view:undefined} {loading}
       {onselect} {oncreate} {onrig} {onremove} ontoggle={()=>toggleRow(row.screen.id)}
       onchange={next=>onchange(row.screen.id,next)} ontruss={model=>setTruss(row.screen,row.truss,model)} {onbeam} {ondrawings}/>
@@ -202,18 +202,21 @@
   <ScreenElevation screens={overview?screens:[screen]} selected={screen.id} onselect={pickScreen}/>
  {/if}
  <details><summary>Svorio suvestinė · {screen.name} <small>{estimatedScreen?'≈ ':''}{f(summary.total)} kg{summary.incomplete?' · nepilna suma':''}</small></summary>
-  <dl class="spec-list">{#each summary.lines as line}<div><dt>{line.name} · {f(line.quantity)} {line.unit}</dt><dd>{line.kg===null?'Svoris nenurodytas':f(line.quantity*line.kg)+' kg'}</dd></div>{/each}</dl>
+  <dl class="spec-list">{#each summary.lines as line}
+    <div><dt>{line.name} · {f(line.quantity)} {line.unit}{#if line.group==='trusses'&&line.kg!==null} × {f(line.kg)} kg/m{/if}</dt>
+     <dd>{line.kg===null?'Svoris nenurodytas':(line.group==='trusses'?'≈ ':'')+f(line.quantity*line.kg)+' kg'}</dd></div>
+   {/each}</dl>
   <p class="help">{info.mode==='hanging'?'Varikliai, grandinės ir kabeliai skaičiuojami atskirai.':info.mode==='standing'?'Statymo atramos ir pagrindo rėmai skaičiuojami atskirai.':'Kol montavimo būdas neaiškus, rodomas tik panelių svoris.'}</p>
  </details>
  {/key}
  {#if !failed}
   {#if result.unknown}<p class="warning">Į kabinamą svorį neįtraukti ekranai, kurių montavimo būdą reikia patikslinti ({result.unknown}).</p>{/if}
   <details class="project-weight"  bind:open={showProjectWeight}>
-   <summary>Viso projekto kabinamas svoris <strong>{(result.unknown||result.missing.size)&&result.total===0?'Svoris nenustatytas':(result.estimated?'≈ ':'')+f(result.total)+' kg'}</strong>{#if result.unknown||result.missing.size}<small class="warning">Nepilna suma</small>{/if}</summary>
+   <summary>Viso projekto kabinamas svoris <strong>{(result.unknown||result.missing.size)&&result.total===0?'Svoris nenustatytas':(result.estimated||result.groups.trusses>0?'≈ ':'')+f(result.total)+' kg'}</strong>{#if result.unknown||result.missing.size}<small class="warning">Nepilna suma</small>{/if}</summary>
    {#if result.count}
     <p class="help">Kabinami ekranai · {result.count}</p>
     <dl class="spec-list">{#each weightGroups as [group,label]}
-     <div><dt>{label}</dt><dd>{#if result.missing.has(group)}{result.groups[group]>0?f(result.groups[group])+' kg · nepilna suma':'Trūksta duomenų'}{:else}{f(result.groups[group])} kg{/if}</dd></div>
+     <div><dt>{label}</dt><dd>{#if result.missing.has(group)}{result.groups[group]>0?f(result.groups[group])+' kg · nepilna suma':'Trūksta duomenų'}{:else}{group==='trusses'&&result.groups.trusses>0?'≈ ':''}{f(result.groups[group])} kg{/if}</dd></div>
     {/each}</dl>
     <p class="help">Variklių, grandinių ir kabelių svoris skaičiuojamas atskirai.</p>
     {#if result.estimated}<p class="help">Dalis santvarų ilgių įvertinta pagal ekrano plotį arba VWX geometriją.</p>{/if}

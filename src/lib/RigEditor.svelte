@@ -2,8 +2,11 @@
  import {rigEdited,type Rig} from './rigs';
  import MotorSettings from './MotorSettings.svelte';
  import TrussPicker from './TrussPicker.svelte';
+ import TrussWeight from './TrussWeight.svelte';
+ import {trussModelKey,trussRate,type EquipmentWeights} from './mounting';
 
  export let rig:Rig;
+ export let weights:EquipmentWeights;
  export let projectModels:string[];
  export let onchange:(rig:Rig)=>void;
  export let onremove:()=>void;
@@ -38,6 +41,7 @@
   <label>Ilgis, m{origin?.estimated&&rig.length===origin.length?' (≈)':''}<input aria-label="Santvaros ilgis, m" type="number" step="any" min="0.001" max="10000" value={length} placeholder="Tikslinti" on:keydown={enter} on:change={e=>changeLength(e.currentTarget)}/></label>
   <slot/>
  </div>
+ <div class="mass"><TrussWeight rate={trussRate(trussModelKey(rig.model),weights)} metres={rig.length}/></div>
  <TrussPicker quick label={rig.name} {projectModels} maxlength={200} value={rig.model} onchange={model=>update({model})}/>
  <MotorSettings settings={rig} onchange={update}/>
 </section>
@@ -49,5 +53,6 @@
  small,.fields{font-size:.8rem;color:#bacbdb}
  .fields{display:grid;align-items:end;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:10px}
  input{margin-top:5px;height:2.4rem;font-size:.88rem}
+ .mass{width:max-content;margin-top:.5rem}
  .model{display:grid;gap:5px;min-width:0;--picker-height:2.4rem}
 </style>

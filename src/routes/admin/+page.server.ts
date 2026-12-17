@@ -57,9 +57,7 @@ async function save(event:RequestEvent,change:(catalog:Catalog,form:FormData)=>v
    if(!storedRevision||equipmentKeys.some(key=>stored.equipmentWeights[key]!==catalog.equipmentWeights[key])){
     return failed(503,'Saugykla nepatvirtino įrangos svorių. Įvestos reikšmės liko formoje.');
    }
-   const sling=stored.equipmentWeights.sling3;
-   const weight=sling===null?'nenurodytas':String(sling).replace('.',',')+' kg/vnt.';
-   return {saved:true,message:`Įrangos svoriai išsaugoti. Stropas 3 m – ${weight}.`};
+   return {saved:true,message:'Montavimo įrangos svoriai išsaugoti.'};
   }
   return {saved:true,message:'Pakeitimai išsaugoti.'};
  }catch(cause){
@@ -112,6 +110,10 @@ export const actions:Actions={
  }),
  equipment:event=>save(event,(catalog,form)=>{
   if(equipmentKeys.some(key=>!form.has(key)))throw new InvalidField('Gauta nepilna įrangos forma. Įrangos svoriai nepakeisti.');
-  catalog.equipmentWeights=Object.fromEntries(equipmentKeys.map(key=>[key,numberField(form,key,equipmentFields[key].name,0,1000)])) as EquipmentWeights;
+  catalog.equipmentWeights=Object.fromEntries(equipmentKeys.map(key=>{
+   const field=equipmentFields[key];
+   const kg=numberField(form,key,field.name,field.unit==='kg/m'?.001:0,1000);
+   return [key,kg??('kgPerMetre' in field?field.kgPerMetre:null)];
+  })) as EquipmentWeights;
  },true)
 };

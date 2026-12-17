@@ -20,6 +20,15 @@ const project:Project={name:'Projektas',screens:[left,right],version:1,rigs:[rig
 const read=mountingDrawingReader(async()=>{throw Error('offline');});
 const origin:RigOrigin={name:'VP',layer:'LED',model:'Global Truss F45',length:12,motors:2,hash:'vwx',segmentIds:['a','b'],pointIds:['1','2'],estimated:false};
 
+test('every catalogue model counts once when two screens share a truss',async()=>{
+ for(const [model,rate] of [['H30V',6.3],['X30V',5.1],['H40V',6.9],['F34',6],['F34P',7],['F44',6.5],['F44P',7.5],['F45',15]] as const){
+  const p={...project,rigs:[{...rig,model}]};
+  const trusses=await projectTrusses(p,read);
+  const result=projectHangingWeight(p,catalogWeights(),trusses);
+  assert.equal(result.groups.trusses,rig.length*rate);
+  assert.equal(result.missing.has('trusses'),false);
+ }
+});
 test('one shared truss and motor kit count once and all legacy exclusions are ignored',async()=>{
  const legacy={...project,rigs:[{...rig,supply:excluded,installMotors:false}]};
  const p=parseProject(legacy);

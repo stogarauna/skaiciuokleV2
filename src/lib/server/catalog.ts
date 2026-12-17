@@ -4,7 +4,7 @@ import {dev} from '$app/environment';
 import {env} from '$env/dynamic/private';
 import {createHash, randomUUID} from 'node:crypto';
 import {existsSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
-import type {EquipmentWeights} from '../mounting';
+import {resolveEquipmentWeights,type EquipmentWeights} from '../mounting';
 import type {Panel} from '../project';
 import type {SavedDevice} from '../foh-diagram';
 import {seedCatalog} from './catalog-seed';
@@ -58,8 +58,10 @@ let lastSharedCatalog: Catalog | undefined;
 export async function readDisplayCatalog(fetch: typeof globalThis.fetch) {
  try {
   const snapshot = await readCatalog(fetch);
-  lastSharedCatalog = snapshot.revision ? snapshot.catalog : undefined;
-  return {...snapshot, catalogNotice: null};
+  // Complete pre-upgrade catalogues for display without changing stored data or its revision.
+  const catalog={...snapshot.catalog,equipmentWeights:resolveEquipmentWeights(undefined,snapshot.catalog.equipmentWeights)};
+  lastSharedCatalog = snapshot.revision ? catalog : undefined;
+  return {...snapshot, catalog, catalogNotice: null};
  } catch (cause) {
   if (!blobToken()) throw cause;
   console.warn('Shared catalog unavailable for display', cause instanceof Error ? cause.name : 'UnknownError');

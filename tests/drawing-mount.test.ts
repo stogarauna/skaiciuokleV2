@@ -47,7 +47,7 @@ test('a linked screen uses the local truss product and hoists even with a second
  assert.match(row[5],/Prolyte H30V · VP 12/);
  const total=projectHangingWeight(proj,catalogWeights(),map);
  assert.equal(total.count,1);
- assert.equal(total.groups.trusses,6.6);
+ assert.equal(total.groups.trusses,12.6);
  assert.ok(total.missing.has('slings'));
  assert.ok(!JSON.stringify(trussStockRows(proj,map)).includes('F45'));
 });
@@ -277,7 +277,7 @@ test('VWX table edits preserve the drawing and replace the independent run in re
  assert.equal(t.drawing?.trussKey,'trussF45');
  assert.deepEqual(t.segmentIds,['seg']);
  assert.equal(t.segments,undefined);
- assert.ok(Math.abs(projectHangingWeight(project,catalogWeights(),result).groups.trusses-2.5*14.22)<1e-8);
+ assert.ok(Math.abs(projectHangingWeight(project,catalogWeights(),result).groups.trusses-2.5*15)<1e-8);
  assert.deepEqual(trussStockRows(project,result),[['Global Truss F45 · įvesta ranka','2,5 m']]);
  const [row]=riggingRows(project,result);
  assert.match(row[5],/Global Truss F45/);
@@ -298,5 +298,5 @@ test('editing the model alone keeps the segment list, with one count for overlap
  assert.equal(result.get('B')?.metres,2);
  assert.match(result.get('B')?.issue??'',/ilgis netaikomas/);
  assert.deepEqual(trussStockRows(project,result),[['Global Truss F45 · 2 m','1 vnt.']]);
- assert.equal(projectHangingWeight(project,catalogWeights(),result).groups.trusses,2*14.22);
+ assert.equal(projectHangingWeight(project,catalogWeights(),result).groups.trusses,2*15);
 });

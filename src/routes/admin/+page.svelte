@@ -34,12 +34,14 @@
   {#key data.revision}
    <section class="card" aria-labelledby="equipment-heading">
     <h2 id="equipment-heading">Montavimo įranga</h2>
+    <p class="help">Tiesių santvarų svoris vertinamas pagal ilgį. Įrašykite savo kg/m arba ištuštinkite santvaros lauką ir išsaugokite, kad būtų taikomas gamintojo vidurkis.</p>
     <form method="POST" action="?/equipment">
      <input type="hidden" name="revision" value={data.revision} />
      <fieldset disabled={!data.writable}>
       <div class="grid">
        {#each equipmentKeys as key}
-        <label class="field">{equipmentFields[key].name}, {equipmentFields[key].unit}<input name={key} inputmode="decimal" value={equipmentDraft?.[key]??String(data.catalog.equipmentWeights[key]??'').replace('.',',')} /></label>
+        {@const field=equipmentFields[key]}
+        <label class="field">{field.name}, {field.unit}<input name={key} inputmode="decimal" placeholder={'kgPerMetre' in field?field.kgPerMetre.toLocaleString('lt-LT'):''} value={equipmentDraft?.[key]??String(data.catalog.equipmentWeights[key]??'').replace('.',',')} /></label>
        {/each}
       </div>
       <button class="primary" type="submit">Išsaugoti įrangą</button>

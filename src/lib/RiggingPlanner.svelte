@@ -59,7 +59,7 @@
  function save(next:Rig[],screens=project.screens){
   if(!validRigs(next)){error='Patikrinkite santvaros duomenis. Tas pats segmentas gali priklausyti tik vienai santvarai.';return false;}
   error='';
-  onchange({...project,rigs:next,screens});
+  onchange({...project,equipmentWeights:project.equipmentWeights??structuredClone(weights),rigs:next,screens});
   return true;
  }
  function linked(s:Screen,id:string|undefined){
@@ -137,7 +137,7 @@
    </div>
   {/if}
   {#key active.id}
-   <RigEditor rig={active} {projectModels} onchange={change} onremove={()=>remove(active)}>
+   <RigEditor rig={active} {weights} {projectModels} onchange={change} onremove={()=>remove(active)}>
     {#if free.length}
      <label class="attach">Susieti su ekranu
       <select aria-label={'Priskirti ekraną santvarai '+active.name} value="" on:change={e=>{

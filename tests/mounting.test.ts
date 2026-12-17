@@ -1,36 +1,67 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {makeScreen,parseProject,type Screen} from '../src/lib/project.ts';
-import {configuredTruss,defaultMounting,emptyWeights,mountingInfo,mountingSummary,frameWeight,catalogWeights,hangingPlan,resolveEquipmentWeights,withManualTruss,type Mounting} from '../src/lib/mounting.ts';
+import {configuredTruss,defaultMounting,emptyWeights,mountingInfo,mountingSummary,frameWeight,catalogWeights,hangingPlan,resolveEquipmentWeights,trussModelKey,withManualTruss,type Mounting} from '../src/lib/mounting.ts';
 import {withMountSource,restoreMountSources} from '../src/lib/drawing-mount.ts';
 import {emptyDrawings} from '../src/lib/drawing-project.ts';
 import {linkedTruss,newRig} from '../src/lib/rigs.ts';
 import {supportLoads} from '../src/lib/support-loads.ts';
 const make=(cols:number):Screen & {mounting:Mounting}=>({...makeScreen({name:'P2 YESTECH',resX:192,resY:192,widthM:.5,heightM:.5,power:145,weightKg:6.7}),cols,mounting:{...defaultMounting(),mode:'hanging' as const,truss:'truss30',slingLength:1}});
-test('switching truss models keeps the length, clears unrelated manual weights and uses the selected catalogue key',()=>{
+test('all straight trusses use their own kg/m, keep the length and round-trip through JSON',()=>{
  const s=make(8);
  s.mounting={...s.mounting,source:'manual',manualTrussM:6.5,customTruss:'ABC',customTrussKg:9,supportCount:3};
  assert.equal(withManualTruss(s.mounting,'ABC').customTrussKg,9);
- for(const name of ['Global Truss F34','Global Truss F44','Global Truss F44P','Prolyte H40V']){
+ for(const [name,key,rate] of [
+  ['Prolyte H30V','truss30',6.3],['Prolyte X30V','trussX30V',5.1],['Prolyte H40V','trussH40V',6.9],
+  ['Global Truss F34','trussF34',6],['Global Truss F34P','trussF34P',7],
+  ['Global Truss F44','trussF44',6.5],['Global Truss F44P','trussF44P',7.5],['Global Truss F45','trussF45',15]
+ ] as const){
   s.mounting=withManualTruss(s.mounting,name);
-  const summary=mountingSummary(s);
-  assert.equal(summary.lines.find(l=>l.group==='trusses')?.kg,null);
-  assert.equal(summary.incomplete,true);
+  const saved=parseProject(JSON.parse(JSON.stringify({version:1,name:'Test',screens:[s]}))).screens[0];
+  assert.equal(saved.mounting?.truss,key);
+  assert.equal(saved.mounting?.customTruss,undefined);
+  assert.equal(saved.mounting?.customTrussKg,undefined);
+  assert.equal(saved.mounting?.supportCount,3);
+  assert.equal(configuredTruss(saved).metres,6.5);
+  const summary=mountingSummary(saved),beam=summary.lines.find(l=>l.group==='trusses')!;
+  assert.equal(beam.name,name);
+  assert.equal(beam.kg,rate);
+  assert.equal(beam.quantity*beam.kg!,6.5*rate);
+  assert.equal(summary.incomplete,false);
   assert.equal(summary.weightNotice,undefined);
-  assert.equal(s.mounting.customTrussKg,undefined);
+  const adjusted=mountingSummary(saved,{...catalogWeights(),[key]:8});
+  assert.ok(Math.abs(adjusted.total-summary.total-6.5*(8-rate))<1e-8);
+  assert.ok(mountingSummary(saved,emptyWeights()).issues.includes('Šios santvaros svoris nenurodytas.'));
  }
- for(const [name,key] of [['Global Truss F45','trussF45'],['Prolyte H30V','truss30']] as const){
-  s.mounting=withManualTruss(s.mounting,name);
-  assert.equal(s.mounting.truss,key);
-  assert.equal(s.mounting.customTruss,undefined);
-  assert.equal(s.mounting.supportCount,3);
-  assert.equal(configuredTruss(s).metres,6.5);
-  const weights={...catalogWeights(),[key]:8};
-  assert.equal(mountingSummary(s,weights).lines.find(l=>l.group==='trusses')?.kg,8);
-  assert.equal(mountingSummary(s,weights).weightNotice,undefined);
-  assert.ok(mountingSummary(s).weightNotice?.includes(name));
-  assert.ok(mountingSummary(s,emptyWeights()).issues.includes('Šios santvaros svoris nenurodytas.'));
+ s.mounting=withManualTruss(s.mounting,'ABC');
+ assert.equal(mountingSummary(s).lines.find(l=>l.group==='trusses')?.kg,null);
+});
+test('old project snapshots fill missing trusses, without replacing positive catalogue or manual rates',()=>{
+ const s=make(8);
+ s.mounting={...s.mounting,source:'manual',customTruss:'Global Truss F44P'};
+ const old={truss30:3.3,trussF45:14.22,shackle:.6,sling1:1.1,sling2:1.8,sling3:null};
+ const saved=parseProject({version:1,name:'Test',screens:[s],equipmentWeights:old});
+ const weights=resolveEquipmentWeights(saved.equipmentWeights,{...old,trussF34:0,trussF44P:7.7});
+ assert.equal(weights.trussF34,6);
+ assert.equal(weights.trussF34P,7);
+ assert.equal(mountingSummary(saved.screens[0],weights).lines.find(l=>l.group==='trusses')?.kg,7.7);
+ s.mounting.customTrussKg=9;
+ assert.equal(mountingSummary(s,weights).lines.find(l=>l.group==='trusses')?.kg,9);
+ for(const [model,rate] of [['Prolyte H30V',3.3],['Global Truss F45',14.22]] as const){
+  s.mounting=withManualTruss(s.mounting,model);
+  const summary=mountingSummary(s,weights);
+  assert.equal(summary.lines.find(l=>l.group==='trusses')?.kg,rate);
+  assert.ok(summary.weightNotice?.includes(model));
  }
+ assert.throws(()=>parseProject({...saved,equipmentWeights:{...old,trussF44P:-1}}));
+});
+test('straight codes match exactly without borrowing a rate for a corner, curved or mixed run',()=>{
+ assert.equal(trussModelKey('Prolyte H40V-200'),'trussH40V');
+ assert.equal(trussModelKey('Prolyte X30V L300'),'trussX30V');
+ assert.equal(trussModelKey('Global Truss F44300P-B'),'trussF44P');
+ assert.equal(trussModelKey('F34P-200 Straight'),'trussF34P');
+ for(const name of ['F44P R10-15-24-B Curved','Global Truss F34 C21','F44 / F34P','Custom F45'])
+  assert.equal(trussModelKey(name),null);
 });
 test('3m and 3.5m screens follow confirmed hanging rules',()=>{
  const a=make(6),b=make(7);
@@ -39,7 +70,7 @@ test('3m and 3.5m screens follow confirmed hanging rules',()=>{
  const summary=mountingSummary(b);
  assert.equal(summary.incomplete,false);
  // 35 panels, 3.5m truss, 7 shackles, 7 one-metre slings, 3 full frames and a half frame.
- assert.ok(Math.abs(summary.total-(35*6.7+3.5*3.3+7*.6+7*1.1+3*4.2+2.2))<1e-8);
+ assert.ok(Math.abs(summary.total-(35*6.7+3.5*6.3+7*.6+7*1.1+3*4.2+2.2))<1e-8);
 });
 test('width, sling selection and frame weights update derived totals; legacy quantities do not override rules',()=>{
  const s=make(7);
@@ -67,7 +98,7 @@ test('an existing 8.5 m P2 XR screen hangs on seventeen half-metre frames',()=>{
  assert.deepEqual(hangingPlan(saved),{width:8.5,fullFrames:0,halfFrames:17,attachments:17,supported:true,slingCount:17,shackleCount:17});
  const load=supportLoads(saved);
  assert.equal(load.ready,true);
- assert.ok(Math.abs(load.total!-1499.57)<1e-8);
+ assert.ok(Math.abs(load.total!-1506.2)<1e-8);
  assert.ok(load.points.every(point=>point.kg!==null));
 });
 test('mounting and equipment validation, snapshots and old JSON compatibility',()=>{
@@ -155,7 +186,7 @@ test('one screen shackle follows each sling across source and width changes, eve
   assert.equal(sum.lines.find(l=>l.group==='slings')?.quantity,3);
   assert.equal(sum.lines.find(l=>l.group==='shackles')?.quantity,3);
   assert.equal(sum.lines.find(l=>l.group==='frames')?.quantity,4);
-  assert.ok(Math.abs(sum.total-(40*6.7+4*3.3+3*.6+3*1.1+4*4.2))<1e-8);
+  assert.ok(Math.abs(sum.total-(40*6.7+4*6.3+3*.6+3*1.1+4*4.2))<1e-8);
  }
  s.cols=12;
  assert.equal(hangingPlan(s).attachments,12);
@@ -179,11 +210,11 @@ test('a project truss overrides independent dimensions and never uses an unrelat
  assert.equal(mountingInfo(s,t).trussName,r.model);
  assert.equal(mountingInfo(s,t).run,r.name);
  assert.equal(t.metres,4);
- assert.equal(mountingSummary(s,undefined,t).lines.find(l=>l.group==='trusses')?.kg,3.3);
+ assert.equal(mountingSummary(s,undefined,t).lines.find(l=>l.group==='trusses')?.kg,6.3);
  assert.deepEqual(supportLoads(s,undefined,t).points,[]);
  assert.equal(supportLoads(s,undefined,t).peak,null);
  const other=linkedTruss(s,configuredTruss(s),[{...r,model:'F44P'}]);
- assert.equal(mountingSummary(s,undefined,other).lines.find(l=>l.group==='trusses')?.kg,null);
+ assert.equal(mountingSummary(s,undefined,other).lines.find(l=>l.group==='trusses')?.kg,7.5);
  const mixed=linkedTruss(s,configuredTruss(s),[{...r,model:'Global Truss F45 / F44P'}]);
  assert.equal(mountingSummary(s,undefined,mixed).lines.find(l=>l.group==='trusses')?.kg,null);
  const linked=withMountSource(s,'drawing','H');
@@ -215,6 +246,6 @@ test('manual measured truss length survives save, changes only the truss weight 
  assert.equal(summary.lines.find(l=>l.name==='Stropai 2 m')?.quantity,7);
  assert.equal(supportLoads(saved).ready,false);
  delete s.mounting.manualTrussM;
- assert.ok(Math.abs(summary.total-mountingSummary(s).total-0.5*14.22)<1e-8);
+ assert.ok(Math.abs(summary.total-mountingSummary(s).total-0.5*15)<1e-8);
  for(const manualTrussM of [0,NaN,-1,Infinity])assert.throws(()=>parseProject({version:1,name:'X',screens:[{...s,mounting:{...s.mounting,manualTrussM}}]}));
 });

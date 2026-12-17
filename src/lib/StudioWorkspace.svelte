@@ -143,7 +143,8 @@
  }
  function changeBeam(id:string,patch:{model:string}|{length:number|null}){
   if(!project.rigs?.some(r=>r.id===id))return;
-  changeProject({...project,rigs:project.rigs.map(r=>r.id===id?{...r,...patch}:r)});
+  changeProject({...project,equipmentWeights:project.equipmentWeights??structuredClone(equipmentWeights),
+   rigs:project.rigs.map(r=>r.id===id?{...r,...patch}:r)});
  }
  let pending:{id:string;c:number;r:number}|null=null;
  let specSize:'small'|'large'='small';

@@ -1,6 +1,6 @@
 <script lang="ts">
  import {tick} from 'svelte';
- import {equipmentFields} from './mounting';
+ import {trussCatalog,trussKeys} from './mounting';
  export let label:string;
  export let title='';
  export let value:string;
@@ -10,12 +10,9 @@
  export let onopen:(()=>void)|undefined=undefined;
  export let onchange:(model:string)=>void;
 
- // Extra model names are suggestions, not new catalogue weights.
- const families=[
-  {name:'Prolyte',models:[equipmentFields.truss30.name,'Prolyte X30V','Prolyte H40V']},
-  {name:'Global Truss',models:['Global Truss F34','Global Truss F34P','Global Truss F44','Global Truss F44P',equipmentFields.trussF45.name]}
- ];
- const known=new Set(families.flatMap(group=>group.models));
+ const models=trussKeys.map(key=>trussCatalog[key].name);
+ const families=['Prolyte','Global Truss'].map(name=>({name,models:models.filter(model=>model.startsWith(name+' '))}));
+ const known=new Set<string>(models);
  $: other=projectModels.filter(name=>name.length<=maxlength&&!known.has(name));
  $: groups=other.length?[...families,{name:'Projekte',models:other,project:true}]:families;
  let open=false;

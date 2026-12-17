@@ -2,7 +2,7 @@ import {reportSections,type ReportSelection,type ReportSection} from './report-s
 import {riggingColumns,riggingRows,type ReportTruss} from './rigging-summary.ts';
 import {rigInventory} from './rigging-inventory.ts';
 import {linkedTruss} from './rigs.ts';
-import {configuredTruss,mountingInfo,mountingSummary,trussSourceLabels} from './mounting.ts';
+import {configuredTruss,mountingInfo,mountingSummary,trussModelKey,trussRate,trussSourceLabels} from './mounting.ts';
 import { jsPDF } from 'jspdf';
 import autoTable,{type RowInput} from 'jspdf-autotable';
 import { stats, type Project } from './project.ts';
@@ -158,17 +158,19 @@ function drawRigAssignments(doc:jsPDF,project:Project,trusses:ReadonlyMap<string
   });
   const kit=[rig.slingsPerMotor&&`${rig.slingsPerMotor} × ${f(rig.slingLength,3)} m`,
    rig.shacklesPerMotor&&`${rig.shacklesPerMotor} šek.`].filter(Boolean).join(' + ');
+  const rate=trussRate(trussModelKey(rig.model),project.equipmentWeights);
   return [rig.name,rig.model||'Tikslinti',rig.length===null?'Tikslinti':f(rig.length,3)+' m',
+   rate===null||rig.length===null?'—':'apie '+f(rate*rig.length)+' kg',
    rig.motors===null?'Tikslinti':String(rig.motors),rig.motors===0?'—':kit||'—',
    screens.join(', ')||'—'];
  });
- const columns=['Santvara','Tipas','Ilgis','Motorai','Vienam motorui',numbered?'Ekranų Nr.':'Ekranai'];
+ const columns=['Santvara','Tipas','Ilgis','Svoris','Motorai','Vienam motorui',numbered?'Ekranų Nr.':'Ekranai'];
  autoTable(doc,{
   startY:tableStart(doc,startY),margin:{top:12,left:12,right:12,bottom:14},rowPageBreak:'avoid',
   head:[columns],body,
   styles:{font:'OpenSans',fontStyle:'normal',fontSize:numbered?8.5:9,cellPadding:numbered?1:1.25,valign:'middle'},
   headStyles:{fillColor:[35,65,72]},
-  columnStyles:{0:{cellWidth:43},1:{cellWidth:57},2:{cellWidth:25},3:{cellWidth:22},4:{cellWidth:47}}
+  columnStyles:{0:{cellWidth:37},1:{cellWidth:49},2:{cellWidth:23},3:{cellWidth:27},4:{cellWidth:21},5:{cellWidth:44}}
  });
  return (doc as unknown as {lastAutoTable:{finalY:number}}).lastAutoTable.finalY+5;
 }
@@ -259,7 +261,7 @@ export function createProjectPDF(project:Project,fontBase64:string,date=new Date
    if(truss.shared||screen.mounting?.rigId||mountingInfo(screen,truss).mode!=='hanging')return [];
    const summary=mountingSummary(screen,project.equipmentWeights,truss);
    const beam=summary.lines.find(line=>line.group==='trusses');
-   const approx=truss.source==='bounds'||truss.source==='width'?'≈ ':'';
+   const approx=truss.source==='bounds'||truss.source==='width'||beam?.kg!=null?'apie ':'';
    return [[screen.name,trussSourceLabels[truss.source],
     beam&&beam.kg!==null?approx+f(beam.quantity*beam.kg)+' kg':'—',
     approx+f(summary.total)+' kg'+(summary.incomplete?' (nepilna suma)':'')]];

@@ -3,7 +3,7 @@ import {validRigs,type Rig} from './rigs.ts';
 import {validMapSettings,validScreenMap,type MapSettings,type ScreenMap} from './map-layout.ts';
 import {validBridle,type Bridle} from './bridle.ts';
 import {normalizeScreenLine,cargoName,validFleet,trucksOf,type Fleet} from './transport.ts';
-import {validateMounting,equipmentKeys,type Mounting,type EquipmentWeights} from './mounting.ts';
+import {validateMounting,validEquipmentWeights,emptyWeights,type Mounting,type EquipmentWeights} from './mounting.ts';
 import {validateSignalSettings,type SignalSettings} from './signal.ts';
 import {validatePowerSettings,type PowerSettings} from './power.ts';
 import {angleIssue} from './geometry.ts';
@@ -59,7 +59,7 @@ export function parseProject(value:unknown,catalog:Panel[]=[]):Project {
  const p=value as Project;
  if(p.version!==1||typeof p.name!=='string'||!Array.isArray(p.screens)||p.screens.length>50)throw Error('Nepalaikomas projekto formatas.');
  if(p.revision!==undefined&&(typeof p.revision!=='string'||[...p.revision.trim()].length>maxRevisionLength))throw Error('Netinkama projekto versijos žyma.');
- if(p.equipmentWeights!==undefined&&(!p.equipmentWeights||equipmentKeys.some(k=>p.equipmentWeights![k]!==null&&(!Number.isFinite(p.equipmentWeights![k])||p.equipmentWeights![k]!<0))))throw Error('Netinkami įrangos svoriai.');
+ if(p.equipmentWeights!==undefined&&!validEquipmentWeights(p.equipmentWeights))throw Error('Netinkami įrangos svoriai.');
  if(p.fohDiagram!==undefined&&!validateFoh(p.fohDiagram))throw Error('Netinkami FOH signalo schemos duomenys.');
  if(p.bridle!==undefined&&!validBridle(p.bridle))throw Error('Netinkami bridle duomenys.');
  if(p.caseRules!==undefined&&!validRules(p.caseRules))throw Error('Netinkamos dėžių talpos.');
@@ -89,6 +89,7 @@ export function parseProject(value:unknown,catalog:Panel[]=[]):Project {
  if(s.removed.some(k=>typeof k!=='string'||!/^\d+,\d+$/.test(k)||Number(k.split(',')[0])>=s.cols||Number(k.split(',')[1])>=s.rows)||new Set(s.removed).size!==s.removed.length)throw Error('Netinkamas panelių išdėstymas.');
  }
  const project=structuredClone(p);
+ if(project.equipmentWeights)project.equipmentWeights={...emptyWeights(),...project.equipmentWeights};
  // Drop retired responsibility fields from the working copy of legacy projects.
  for(const settings of [...(project.rigs??[]),...project.screens.map(s=>s.mounting?.rigging)]){
   if(!settings)continue;

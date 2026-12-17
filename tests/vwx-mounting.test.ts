@@ -36,7 +36,7 @@ test('a 3.5 m wall uses four metres of F45 for mass and seven screen attachment 
  assert.deepEqual(truss,{source:'vwx',metres:4});
  const summary=mountingSummary(screen,undefined,truss);
  const line=summary.lines.find(l=>l.name==='Global Truss F45')!;
- assert.equal(line.quantity*line.kg!,56.88);
+ assert.equal(line.quantity*line.kg!,60);
  assert.equal(summary.lines.find(l=>l.name==='Stropai 2 m')?.quantity,7);
  assert.equal(summary.incomplete,false);
 });
@@ -75,7 +75,7 @@ test('F45 reports and weighs individual stock lengths for VWX symbols with extra
  assert.deepEqual(riggingRows(project,trusses)[0].slice(-3),['2 × 2 m + 1 m','5 m','2']);
  assert.deepEqual(trussStockRows(project,trusses),[['Global Truss F45 · 2 m','2 vnt.'],['Global Truss F45 · 1 m','1 vnt.']]);
  const beam=mountingSummary(wall,undefined,truss).lines.find(line=>line.unit==='m')!;
- assert.ok(Math.abs(beam.quantity*beam.kg!-71.1)<1e-9);
+ assert.ok(Math.abs(beam.quantity*beam.kg!-75)<1e-9);
  function resolve(o:VwxObject,saved?:number){
   const mounting={...selected,vwxTrusses:{rig:[o.id]},vwxSegmentMetres:{rig:saved===undefined?{}:{[o.id]:saved}}};
   return vwxMounting({...wall,mounting},model,{...scene,objects:[o]}).truss;
@@ -169,9 +169,9 @@ test('the project weighs each suspended screen and its hardware, and a shared VW
  const trusses=await projectTrusses(project,mountingDrawingReader(async()=>scene));
  const weights={...catalogWeights(),shackle:0.7};
  const result=projectHangingWeight(project,weights,trusses);
- const expected=(screen.rows*7+second.rows*2)*5+4*14.22+4*4+2+7*1.8+2*1.1+9*.7;
+ const expected=(screen.rows*7+second.rows*2)*5+4*15+4*4+2+7*1.8+2*1.1+9*.7;
  assert.ok(Math.abs(result.total-expected)<1e-9);
- assert.equal(result.groups.trusses,56.88);
+ assert.equal(result.groups.trusses,60);
  assert.equal(result.groups.frames,18);
  assert.equal(result.count,2);
  assert.equal(result.missing.size,0);
@@ -180,7 +180,7 @@ test('the project weighs each suspended screen and its hardware, and a shared VW
  const conflict={...second,mounting:{...second.mounting,truss:'truss30' as const}};
  const uncertain=projectHangingWeight({...project,screens:[screen,conflict]},weights,trusses);
  assert.deepEqual([...uncertain.missing],['trusses']);
- assert.equal(uncertain.groups.trusses,2*14.22);
+ assert.equal(uncertain.groups.trusses,2*15);
 });
 
 test('project weights honour manual lengths, width estimates, missing values and standing-only projects',()=>{

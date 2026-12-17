@@ -3,8 +3,9 @@
  import type {DrawingProject} from './drawing-project';
  import type {ReportTruss} from './rigging-summary';
  import {rigEdited,rigLimit,type Rig} from './rigs';
- import {defaultMounting,enteredSlingWeight,withSupportCount,type DrawingMount,type Mounting,type hangingPlan} from './mounting';
+ import {defaultMounting,enteredSlingWeight,trussUnitWeight,withSupportCount,type EquipmentWeights,type DrawingMount,type Mounting,type hangingPlan} from './mounting';
  import TrussPicker from './TrussPicker.svelte';
+ import TrussWeight from './TrussWeight.svelte';
  import {mountScreen,withMountSource} from './drawing-mount';
  import type {readMountView} from './vwx-mounting';
  import {detectVwxScreens} from './vwx-screens';
@@ -13,6 +14,7 @@
  export let drawings:DrawingProject|undefined;
  export let rigs:Rig[]|undefined;
  export let projectModels:string[];
+ export let weights:EquipmentWeights;
  export let truss:ReportTruss;
  export let view:Awaited<ReturnType<typeof readMountView>>;
  export let info:DrawingMount;
@@ -134,6 +136,7 @@
    <TrussPicker label={'Santvaros tipas'+suffix} {projectModels} maxlength={shared?200:100}
     value={info.trussName} title={shared?'Keičiama visiems santvaros „'+shared.name+'“ ekranams':info.trussName}
     onopen={select} onchange={ontruss}/>
+   <TrussWeight rate={trussUnitWeight(screen,info,weights)} metres={truss.metres}/>
    {#if shared}
     <button class="more" type="button" on:click={details} aria-expanded={open&&active} title="Santvaros nustatymai">{open&&active?'▾':'▸'} {shared.name}</button>
    {:else if fromDrawing&&m.drawingTrussName}
