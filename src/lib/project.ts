@@ -10,13 +10,23 @@ import {angleIssue} from './geometry.ts';
 import {validateFoh,type FohDiagram} from './foh-diagram.ts';
 import {validDrawings,type DrawingProject} from './drawing-project.ts';
 import {cabinetCounts,validMixed,type MixedPanels} from './mixed-panels.ts';
-import {getProjectRevision,maxRevisionLength} from './export-mark.ts';
+import {defaultProjectRevision,getProjectRevision,maxRevisionLength} from './export-mark.ts';
 export interface Panel {
  name:string; resX:number; resY:number; widthM:number; heightM:number; depthM?:number|null; frameHalfKg?:number|null; frame1Kg?:number|null;
  power:number|null; weightKg:number|null; [key:string]:unknown;
 }
 export interface Screen { pixelMap?:ScreenMap; id:string; name:string; panel:Panel; cols:number; rows:number; removed:string[]; mixed?:MixedPanels; vwxSource?:{layerId:string;wallIds:string[];folded?:boolean}; x:number; y:number; curvature?:{angleDeg:number}; mounting?:Mounting; signal?:SignalSettings; powerRouting?:PowerSettings }
 export interface Project { pixelMap?:MapSettings; version:1; revision?:string; name:string; screens:Screen[]; rigs?:Rig[]; equipmentWeights?:EquipmentWeights; fohDiagram?:FohDiagram; transport?:Fleet; caseRules?:CaseRules; bridle?:Bridle; drawings?:DrawingProject }
+export const defaultProjectName='Naujas LED projektas';
+export function emptyProject():Project{
+ return {version:1,revision:defaultProjectRevision,name:defaultProjectName,screens:[]};
+}
+// A previous draft can still have outputs, transport or other settings without any screens.
+export function hasProjectContent(p:Project){
+ const {version,name,revision,screens,...settings}=p;
+ return screens.length>0||name!==defaultProjectName||getProjectRevision({revision})!==defaultProjectRevision||
+  Object.values(settings).some(value=>value!==undefined);
+}
 export const uid=()=>globalThis.crypto.randomUUID();
 export function makeScreen(panel:Panel,index=0):Screen { return {id:uid(),name:index===0?'Pagrindinis ekranas':`Ekranas ${index+1}`,panel:structuredClone(panel),cols:8,rows:5,removed:[],x:index*5,y:0}; }
 export function stats(s:Screen){

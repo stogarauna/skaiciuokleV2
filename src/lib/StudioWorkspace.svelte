@@ -39,13 +39,13 @@
  import {screenCentreOffset,snapScreenPosition,type CentreGuides} from '$lib/screen-alignment';
  import {angleIssue,geometry} from '$lib/geometry';
  import {onMount,tick} from 'svelte';
- import {makeScreen,stats,parseProject,resolvePanelDepth,uid,type Panel,type Screen,type Project} from '$lib/project';
+ import {defaultProjectName,emptyProject,hasProjectContent,makeScreen,stats,parseProject,resolvePanelDepth,uid,type Panel,type Screen,type Project} from '$lib/project';
  export let betaTitle='';
  export let data:{caseRules?:CaseRules;cargo?:CargoBox[];canManageCargo?:boolean;catalogNotice?:string|null;panels:Panel[];equipmentWeights:EquipmentWeights;user:{username:string;role:'admin'|'user'}};
  $: catalog=data.panels;
  $: depthCatalog=data.catalogNotice?[]:catalog;
  $: equipmentWeights=resolveEquipmentWeights(project.equipmentWeights,data.equipmentWeights);
- let project:Project={version:1,revision:defaultProjectRevision,name:'Naujas LED projektas',screens:[]};
+ let project:Project=emptyProject();
  let selected='';
  export let updateAvailable=false;
  let ready=false;let savedLocally=false;let saveState='';let message='';let showCatalog=false;let query='';
@@ -80,6 +80,8 @@
  let mountingPlanner:RiggingPlanner|undefined;
  $: mountOverview=sectionViews.mounting??(project.screens.length>1||baseView==='project');
  $: hasRigs=!!project.rigs?.length;
+ $: hasContent=hasProjectContent(project);
+ $: clearDisabled=!ready||drawingBusy||fileBusy||opening;
  $: hasTransport=!!project.transport||!!Object.keys(project.caseRules?.sizes??{}).length||!!Object.keys(project.caseRules?.links??{}).length;
  $: hasDrawings=!!(project.drawings?.files.length||project.drawings?.vwxModels?.length);
  $: starting=!betaTitle&&!project.screens.length&&!hasDrawings&&!hasRigs&&(mode==='screen'||mode==='project');
@@ -383,36 +385,37 @@
  function add(panel:Panel){if(project.screens.length>=50){message='Projekte leidžiama iki 50 ekranų.';return;}checkpoint();const s=withMountSource(makeScreen(panel,project.screens.length),'manual');if(project.screens.length)s.x=Math.max(0,...project.screens.map(p=>p.x+p.cols*p.panel.widthM))+1;project={...project,screens:[...project.screens,s]};selected=s.id;showCatalog=false;}
  function remove(){if(project.screens.length===1)return;checkpoint();project={...project,screens:project.screens.filter(s=>s.id!==selected)};selected=project.screens[0]?.id??'';}
  const transportWarning='Bus pašalinti visi šio projekto kroviniai, papildomos transporto priemonės ir dėžių nustatymai. Bendras katalogas nesikeis.';
- function withoutTransport(p:Project):Project{
-  return {...p,transport:undefined,caseRules:undefined};
- }
  function clearTransport(){
   if(!hasTransport||!window.confirm('Išvalyti transporto planą?\n\n'+transportWarning))return;
-  changeProject(withoutTransport(project));
+  changeProject({...project,transport:undefined,caseRules:undefined});
   transportRevision++;
   clearedProject=project;
   message='Transporto planas išvalytas.';
  }
- function clearProjectContent(includeScreens:boolean){
-  if(!ready||drawingBusy||fileBusy||opening)return;
-  const hasScreens=includeScreens&&project.screens.length>0;
-  if(!project.drawings&&!hasScreens&&!(includeScreens&&hasRigs))return;
-  const question=includeScreens&&hasRigs?'Išvalyti visus projekto ekranus, santvaras, riggingo įrangą ir brėžinius?':project.drawings
-   ? hasScreens?'Išvalyti visus šio projekto ekranus, brėžinius ir jų žymėjimus?':'Išvalyti visus šio projekto brėžinius ir jų žymėjimus?'
-   :'Išvalyti visus šio projekto ekranus?';
-  const clearLoad=hasScreens&&hasTransport;
-  if(!window.confirm(clearLoad?question+'\n\n'+transportWarning:question))return;
+ function clearProjectContent(scope:'project'|'drawings'){
+  const all=scope==='project';
+  if(clearDisabled||!(all?hasContent:project.drawings))return;
+  const question=all
+   ? 'Išvalyti visą projektą „'+project.name+'“?\n\nBus pašalinti visi ekranai, brėžiniai, riggingas, komutacija, maitinimo planai, „Pixel Map“ išvestys, kroviniai ir kiti projekto duomenys. Pavadinimas ir versija grįš į pradines reikšmes. Bendras katalogas nesikeis.'
+   : 'Išvalyti visus šio projekto brėžinius ir jų žymėjimus?';
+  if(!window.confirm(question))return;
   checkpoint();
   const {drawings,...rest}=project;
   if(drawings)retireDrawingImages(drawingSources(drawings));
-  if(includeScreens)openBase('screen');
-  const clearedRigs=includeScreens&&hasRigs;
-  const next=includeScreens?{...rest,screens:[],rigs:undefined}:rest;
-  replaceProject(clearLoad?withoutTransport(next):next);
-  if(!project.screens.length)openWithoutScreens();
+  if(all){
+   openBase('screen');
+   sectionViews={};
+   tool='select';numbers=true;dimensions=true;
+   units='panels';targetW=4;targetH=2.5;specSize='small';
+   query='';cutting=false;selectedPiece='';signalMap=false;
+   mergedRiserProject=undefined;
+   replaceProject(emptyProject());
+  }else{
+   replaceProject(rest);
+   if(!project.screens.length)openWithoutScreens();
+  }
   clearedProject=project;
-  message=clearedRigs?'Ekranai, riggingas ir brėžiniai išvalyti.':hasScreens?(drawings?'Ekranai ir brėžiniai išvalyti.':'Visi ekranai išvalyti.'):'Brėžiniai išvalyti.';
-  if(clearLoad)message+=' Transporto planas išvalytas.';
+  message=all?'Visas projektas išvalytas.':'Brėžiniai išvalyti.';
  }
  function restoreHistory(entry:HistoryEntry):HistoryEntry|undefined {
   if('project' in entry){
@@ -619,7 +622,7 @@
   <a href="/" class="brand"><span class="brand-mark">▦</span><span>LED<span class="brand-light">STUDIJA</span><small>EKRANŲ PLANAVIMAS</small></span></a>
   <div class="project-title">
    <div class="project-fields">
-    <ProjectTextField label="Projekto pavadinimas" value={project.name} fallback="Naujas LED projektas" onchange={(name,first)=>changeProject({...project,name},first)}/>
+    <ProjectTextField label="Projekto pavadinimas" value={project.name} fallback={defaultProjectName} onchange={(name,first)=>changeProject({...project,name},first)}/>
     <ProjectTextField label="Projekto versija" value={getProjectRevision(project)} fallback={defaultProjectRevision} maxlength={maxRevisionLength}
      onchange={(revision,first)=>changeProject({...project,revision:getProjectRevision({revision})},first)}/>
    </div>
@@ -644,8 +647,8 @@
    {#if screen}
     <button class="secondary remove-screen" type="button" disabled={project.screens.length===1} on:click={remove}>Pašalinti pasirinktą ekraną</button>
    {/if}
-   {#if project.screens.length||hasRigs}
-    <button class="secondary clear-screens" type="button" disabled={!ready||drawingBusy||fileBusy||opening} on:click={()=>clearProjectContent(true)}>{hasRigs?(screen?'Išvalyti ekranus ir riggingą':'Išvalyti riggingą')+(hasDrawings?' bei brėžinius':''):'Išvalyti visus ekranus'+(hasDrawings?' ir brėžinius':'')}</button>
+   {#if hasContent&&!starting}
+    <button class="secondary clear-screens" type="button" disabled={clearDisabled} on:click={()=>clearProjectContent('project')}>Išvalyti visą projektą</button>
    {/if}
    <div class="sidebar-divider"></div>
    {#if screen}
@@ -675,7 +678,7 @@
   </aside>
   <main class="editor">
    {#if starting}
-    <ProjectStart disabled={!ready||opening||drawingBusy}
+    <ProjectStart disabled={clearDisabled} onclear={hasContent?()=>clearProjectContent('project'):undefined}
      onupload={()=>planImport.chooseFiles()} onmanual={()=>{query='';showCatalog=true;}}
      onrigging={openRigging} ontransport={()=>mode='transport'}
      onundo={undoStack.length?undo:undefined} onredo={redoStack.length?redo:undefined}/>
@@ -708,7 +711,7 @@
     <div hidden={mode!=='importPlan'}>
     {#key drawingRevision}
     <PlanImport bind:this={planImport} onstart={()=>mode='importPlan'} onrigging={openRigging}
-     {pointRequest} revision={project.revision} selectedScreen={screen} overview={sectionOverview('importPlan',sectionViews,baseView)} ontoggle={()=>toggleSection('importPlan')} visible={mode==='importPlan'} initial={project.drawings} onchange={saveDrawings} onclear={()=>clearProjectContent(false)} clearDisabled={fileBusy||opening} bind:busy={drawingBusy} screens={project.screens} {catalog} apply={applyDrawingScreens}/>
+     {pointRequest} revision={project.revision} selectedScreen={screen} overview={sectionOverview('importPlan',sectionViews,baseView)} ontoggle={()=>toggleSection('importPlan')} visible={mode==='importPlan'} initial={project.drawings} onchange={saveDrawings} onclear={()=>clearProjectContent('drawings')} clearDisabled={fileBusy||opening} bind:busy={drawingBusy} screens={project.screens} {catalog} apply={applyDrawingScreens}/>
     {/key}
     </div>
    {/if}

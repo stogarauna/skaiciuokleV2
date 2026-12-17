@@ -4,6 +4,7 @@
  export let onmanual:()=>void;
  export let onrigging:()=>void;
  export let ontransport:()=>void;
+ export let onclear:(()=>void)|undefined;
  export let onundo:(()=>void)|undefined;
  export let onredo:(()=>void)|undefined;
 </script>
@@ -37,6 +38,7 @@
  <div class="links">
   <button type="button" {disabled} on:click={onrigging}>Planuoti riggingą be ekranų</button>
   <button type="button" {disabled} on:click={ontransport}>Transportas</button>
+  {#if onclear}<button type="button" class="clear" {disabled} on:click={onclear}>Išvalyti visą projektą</button>{/if}
   {#if onundo}<button type="button" {disabled} on:click={onundo}>↶ Atšaukti</button>{/if}
   {#if onredo}<button type="button" {disabled} on:click={onredo}>↷ Pakartoti</button>{/if}
  </div>
@@ -55,6 +57,7 @@
  small{color:var(--tint);font-size:.76rem;margin-top:auto;padding-top:.7rem}
  .links{display:flex;justify-content:center;flex-wrap:wrap;gap:.5rem 1rem;margin-top:1.4rem}
  .links button{background:transparent;color:#9eb3c7;font-weight:500;padding:.5rem}
+ .links .clear{color:#f0aaa7}
  .links button:hover{color:var(--accent)}
  @media(max-width:600px){
   .project-start{margin:1rem auto}
