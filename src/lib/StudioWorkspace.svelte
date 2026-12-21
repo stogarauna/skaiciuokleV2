@@ -9,7 +9,7 @@
  import ReportExportDialog from '$lib/ReportExportDialog.svelte';
  import type {ReportSelection} from '$lib/report-sections';
  import {defaultProjectRevision,exportMark,getProjectRevision,maxRevisionLength,projectCopyright,reportDateVersion} from '$lib/export-mark';
- import {validRegions,type OutputOverview} from '$lib/map-layout';
+ import {mapItemKey,projectOutputs,selectedMapItem,validRegions,type MapItem,type ProjectOutputs} from '$lib/map-layout';
  import {stripPreset,stackStrips,shareSavedSplits} from '$lib/screen-parts';
  import {stageboxPlan} from '$lib/stagebox';
  import PanelSpecs from '$lib/PanelSpecs.svelte';
@@ -113,7 +113,7 @@
  }
  let reportDialog:ReportExportDialog;
  let mapper:ProjectPixelMap|undefined;
- let outputOverview:OutputOverview|undefined;
+ let outputPage:number|undefined;
  let drawingViews:DrawingViews={};
  let signalMap=false;
  let cutting=false;
@@ -165,6 +165,18 @@
  $: if(mode!=='project'||tool!=='select')drag=null;
  const f=(n:number,d=2)=>new Intl.NumberFormat('lt-LT',{maximumFractionDigits:d}).format(n);
  $: screen=project.screens.find(s=>s.id===selected)??project.screens[0];
+ // A drag on the 2D plan only moves the wall. Keep the routes stable until drop.
+ let layout:ProjectOutputs=projectOutputs([]);
+ $: if(!drag?.moved)layout=projectOutputs(project.screens,project.pixelMap);
+ $: editingOutputs=(mode==='pixelMap'||signalMap)&&outputPage!==undefined;
+ $: listedItem=selectedMapItem(layout.packed,screen?.id??'',selectedPiece);
+ $: screenOverview={roster:layout.roster,page:(editingOutputs?outputPage:undefined)??listedItem?.output??1,
+  selectedKey:listedItem?mapItemKey(listedItem):''};
+ function showScreenCard(item:MapItem){
+  if(editingOutputs){mapper?.showOutputItem(item);return;}
+  selected=item.screen.id;
+  selectedPiece=mapItemKey(item);
+ }
  // Screen edits replace their snapshot. Reuse the other walls' routes while drawing.
  const powerPlans=new WeakMap<Screen,ReturnType<typeof powerPlan>>();
  $: distribution=mode==='power'?stageboxPlan(project.screens,powerPlans):null;
@@ -644,11 +656,10 @@
  <div class="workspace" class:beta-workspace={!!betaTitle||mode==='transport'||starting} class:without-screens={!screen}>
   <aside class="sidebar">
    <div class="section-heading"><span>PROJEKTO EKRANAI</span><span class="count">{project.screens.length}</span></div>
-   {#if (mode==='pixelMap'||signalMap)&&outputOverview}
-    <MapScreenList overview={outputOverview} onshow={item=>mapper?.showOutputItem(item)}
-     ondrag={(event,id)=>mapper?.startTrayDrag(event,id)} onend={()=>mapper?.endTrayDrag()}/>
-   {:else}
-    <div class="screen-list">{#each project.screens as s,i}<button class:active={s.id===selected} class="screen-card" on:click={()=>selected=s.id}><span class="screen-icon">▦</span><span><strong>{s.name}</strong><small>{s.mixed?s.panel.name+' + '+f(s.mixed.large.widthM)+' m':s.panel.name+' · '+s.cols+' × '+s.rows}</small></span><span class="screen-index">{String(i+1).padStart(2,'0')}</span></button>{/each}</div>
+   {#if !betaTitle&&mode!=='transport'&&screen}
+    <MapScreenList overview={screenOverview} onshow={showScreenCard}
+     ondrag={editingOutputs?(event,id)=>mapper?.startTrayDrag(event,id):undefined}
+     onend={editingOutputs?()=>mapper?.endTrayDrag():undefined}/>
    {/if}
    <button class="add-screen" on:click={()=>showCatalog=true}>＋ Pridėti ekraną</button>
    {#if screen}
@@ -726,6 +737,12 @@
    {#if betaTitle}
     {@render children?.({project,updateBeta,undo,redo,canUndo:undoStack.length>0,canRedo:redoStack.length>0})}
    {:else if mode==='transport'}
+    {#if screen}
+     <section class="transport-screens" aria-label="Projekto ekranai">
+      <div class="section-heading">PROJEKTO EKRANAI <span class="count">{project.screens.length}</span></div>
+      <MapScreenList overview={screenOverview} />
+     </section>
+    {/if}
     {#key transportRevision}
      <Transport onexport={openExport} bind:exportLevel={transportLevel} boxes={data.cargo??[]} bind:sharedCases panels={catalog} screens={project.screens} edits={project.caseRules??emptyRules()}
       onrules={caseRules=>changeProject({...project,caseRules})} admin={!!data.canManageCargo} plan={project.transport??{vehicle:6,lines:[]}}
@@ -733,7 +750,7 @@
     {/key}
    {:else if mode==='pixelMap'||signalMap}
     {#key mode}
-     <ProjectPixelMap bind:this={mapper} bind:overview={outputOverview} {project} selected={screen?.id??''} onselect={id=>selected=id} onchange={changeProject}
+     <ProjectPixelMap bind:this={mapper} bind:outputPage {layout} {project} selected={screen?.id??''} onselect={id=>selected=id} onchange={changeProject}
       bind:cutting bind:selectedPiece {preset} onstack={stackOutput} onroute={signalMap?()=>signalMap=false:undefined}
       onundo={undoStack.length?undo:undefined} onredo={redoStack.length?redo:undefined}/>
     {/key}
@@ -846,7 +863,7 @@
  .catalog-notice{margin:0;padding:8px 20px;background:#302a1d;color:#f8df9c;font-size:13px}
  .update-notice{display:flex;align-items:center;justify-content:center;gap:12px;background:#163331;color:#a6f2e7}
  .update-notice button{padding:6px 12px;border-color:#457870}
- @media print{.catalog-notice{display:none}}
+ @media print{.catalog-notice,.transport-screens{display:none}}
  .project-fields{display:grid;grid-template-columns:minmax(6rem,25rem) minmax(5.6rem,8rem);gap:10px}
  @media(max-width:940px){
   .topbar{flex-wrap:wrap;height:auto;padding-block:12px}
@@ -876,6 +893,8 @@
  .editor-heading{flex-wrap:wrap;gap:12px}
  .workspace-tabs{display:flex;width:100%;justify-content:space-between;flex-wrap:wrap;gap:12px}
  .workspace-tabs .segmented{flex-wrap:wrap}
+ .transport-screens{margin-bottom:1rem}
+ .transport-screens .section-heading{justify-content:flex-start;gap:8px;margin-bottom:8px}
  .workspace.beta-workspace{grid-template-columns:minmax(0,1fr)}
  .beta-workspace>.sidebar,.beta-workspace>.inspector{display:none}
  .canvas-toolbar,.canvas-exports{flex-wrap:wrap;gap:8px}

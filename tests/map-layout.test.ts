@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {canSplitScreen,changeMapSplit,defaultMap,findOutputSpace,mapItemKey,mapItemName,mapOutputs,outputDimensions,outputLayout,outputRoster,outputIssues,sceneLayout,validMapSettings,withMapPositions,type SplitAxis,type SplitCount} from '../src/lib/map-layout.ts';
+import {canSplitScreen,changeMapSplit,defaultMap,findOutputSpace,mapItemKey,mapItemName,mapOutputs,outputDimensions,outputLayout,outputRoster,outputIssues,projectOutputs,selectedMapItem,sceneLayout,validMapSettings,withMapPositions,type SplitAxis,type SplitCount} from '../src/lib/map-layout.ts';
 import {parseProject,type Screen} from '../src/lib/project.ts';
 function wall(name:string,cols:number,rows:number,x:number):Screen{
  return {id:name,name,cols,rows,removed:[],x,y:2,panel:{name:'P2',widthM:.5,heightM:.5,resX:192,resY:192,weightKg:9,power:180}};
@@ -185,4 +185,21 @@ test('one screen can span confirmed and suggested OUTs, with empty outputs and l
  assert.equal(problems.get(items[4]),'Netelpa');
  assert.equal(problems.get(items[1]),'Persidengia');
  assert.equal(problems.get(items[3]),'Persidengia');
+});
+
+test('screen cards follow the selected OUT part across views without saving a suggested address',()=>{
+ const strip=wall('Juosta',6,2,0);
+ strip.pixelMap={split:{axis:'manual',regions:[0,3].map(x=>({x,y:0,width:3,height:2})),
+  positions:[{output:1,x:0,y:0},{output:3,x:0,y:0,suggested:true}]}};
+ const screens=[wall('Centras',4,4,0),strip];
+ const before=structuredClone(screens);
+ const {packed,roster}=projectOutputs(screens);
+ const partKey=mapItemKey(packed[2]);
+ assert.equal(selectedMapItem(packed,strip.id,partKey),roster.screens[1].parts[1]);
+ assert.equal(selectedMapItem(packed,strip.id,partKey)?.output,3);
+ assert.equal(selectedMapItem(packed,strip.id,'')?.output,1);
+ assert.equal(selectedMapItem(packed,screens[0].id,partKey),packed[0]);
+ assert.equal(selectedMapItem([],strip.id,partKey),undefined);
+ assert.equal(roster.pending,2);
+ assert.deepEqual(screens,before);
 });

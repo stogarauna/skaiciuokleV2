@@ -13,12 +13,13 @@
  import type {Project,Screen} from './project.ts';
  import {
   canSplitScreen,changeMapSplit,defaultMap,findOutputSpace,mapItemKey,mapItemName,mapOutputs,maxMapOutputs,
-  outputDimensions,outputIssues,outputLayout,outputRoster,sceneExportScale,sceneExportScales,sceneLayout,validMapSize,withMapPositions,
-  type Box,type MapItem,type MapOutput,type MapPosition,type MapSettings,type OutputOverview,type SceneExportScale,type SplitAxis,type SplitCount
+  outputDimensions,outputIssues,outputLayout,selectedMapItem,sceneExportScale,sceneExportScales,sceneLayout,validMapSize,withMapPositions,
+  type Box,type MapItem,type MapOutput,type MapPosition,type MapSettings,type ProjectOutputs,type SceneExportScale,type SplitAxis,type SplitCount
  } from './map-layout.ts';
  import {paintMap,type MapView} from './pixel-map.ts';
  export let project:Project;
- export let overview:OutputOverview|undefined=undefined;
+ export let layout:ProjectOutputs;
+ export let outputPage:number|undefined=undefined;
  export let selected:string;
  export let onselect:(id:string)=>void;
  export let onchange:(next:Project,record?:boolean)=>void;
@@ -56,11 +57,10 @@
  let drag:{id:string;pointer:number;sx:number;sy:number;dx:number;dy:number;items:MapItem[];scale:number;snapshot:Project;guides?:MapGuides}|null=null;
  $: settings=project.pixelMap??defaultMap;
  $: exportScale=sceneExportScale(settings);
- $: packed=outputLayout(project.screens,settings);
- $: roster=outputRoster(packed,settings);
+ $: ({packed,roster}=layout);
  $: scene=sceneLayout(project.screens,settings);
  $: picked=view==='scene'?(scene.items.find(p=>p.screen.id===selected)??scene.items[0]):
-  (packed.find(p=>p.screen.id===selected&&mapItemKey(p)===selectedPiece)??packed.find(p=>p.screen.id===selected)??packed[0]);
+  selectedMapItem(packed,selected,selectedPiece);
  $: split=picked?.screen.pixelMap?.split;
  $: oldSignal=picked?.screen.signal?.output;
  $: regular=picked?regularSplit(picked.screen):undefined;
@@ -68,7 +68,7 @@
  $: pages=mapOutputs(packed,settings);
  $: page=activeId!==null&&pages.includes(activeId)?activeId:(picked?.output??pages[0]);
  $: if(view==='output'&&outputTabs)revealPage(page);
- $: overview=view==='output'?{roster,page,selectedKey:picked?mapItemKey(picked):''}:undefined;
+ $: outputPage=view==='output'?page:undefined;
  $: frameSize=view==='output'?outputDimensions(settings,page):settings;
  $: outputs=pages.map(id=>{
   const {width,height}=outputDimensions(settings,id);

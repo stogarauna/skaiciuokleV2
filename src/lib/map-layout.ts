@@ -280,7 +280,17 @@ export function outputRoster(items:MapItem[],settings:MapSettings){
  }));
  return {screens,outputs,problems,pending:screens.filter(s=>s.pending>0).length};
 }
-export type OutputOverview={roster:ReturnType<typeof outputRoster>;page:number;selectedKey:string};
+// All project views share one output layout. Looking at a card never saves a suggestion.
+export function projectOutputs(screens:Screen[],settings:MapSettings=defaultMap){
+ const packed=outputLayout(screens,settings);
+ return {packed,roster:outputRoster(packed,settings)};
+}
+export type ProjectOutputs=ReturnType<typeof projectOutputs>;
+export function selectedMapItem(items:MapItem[],screenId:string,partKey:string){
+ return items.find(item=>item.screen.id===screenId&&mapItemKey(item)===partKey)
+  ??items.find(item=>item.screen.id===screenId)??items[0];
+}
+export type OutputOverview={roster:ProjectOutputs['roster'];page:number;selectedKey:string};
 
 export function sceneLayout(screens:Screen[],size:MapSettings) {
  const boxes=screens.map((s,i)=>({x:s.x,y:s.y,width:s.cols*s.panel.widthM,height:s.rows*s.panel.heightM,
