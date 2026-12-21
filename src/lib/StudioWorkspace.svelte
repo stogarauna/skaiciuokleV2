@@ -4,11 +4,12 @@
  import {trucksOf,type Box as CargoBox} from '$lib/transport';
  import {replaceState} from '$app/navigation';
  import ProjectPixelMap from '$lib/ProjectPixelMap.svelte';
+ import MapScreenList from '$lib/MapScreenList.svelte';
  import ProjectTextField from '$lib/ProjectTextField.svelte';
  import ReportExportDialog from '$lib/ReportExportDialog.svelte';
  import type {ReportSelection} from '$lib/report-sections';
  import {defaultProjectRevision,exportMark,getProjectRevision,maxRevisionLength,projectCopyright,reportDateVersion} from '$lib/export-mark';
- import {validRegions} from '$lib/map-layout';
+ import {validRegions,type OutputOverview} from '$lib/map-layout';
  import {stripPreset,stackStrips,shareSavedSplits} from '$lib/screen-parts';
  import {stageboxPlan} from '$lib/stagebox';
  import PanelSpecs from '$lib/PanelSpecs.svelte';
@@ -112,6 +113,7 @@
  }
  let reportDialog:ReportExportDialog;
  let mapper:ProjectPixelMap|undefined;
+ let outputOverview:OutputOverview|undefined;
  let drawingViews:DrawingViews={};
  let signalMap=false;
  let cutting=false;
@@ -642,7 +644,12 @@
  <div class="workspace" class:beta-workspace={!!betaTitle||mode==='transport'||starting} class:without-screens={!screen}>
   <aside class="sidebar">
    <div class="section-heading"><span>PROJEKTO EKRANAI</span><span class="count">{project.screens.length}</span></div>
-   <div class="screen-list">{#each project.screens as s,i}<button class:active={s.id===selected} class="screen-card" on:click={()=>selected=s.id}><span class="screen-icon">▦</span><span><strong>{s.name}</strong><small>{s.mixed?s.panel.name+' + '+f(s.mixed.large.widthM)+' m':s.panel.name+' · '+s.cols+' × '+s.rows}</small></span><span class="screen-index">{String(i+1).padStart(2,'0')}</span></button>{/each}</div>
+   {#if (mode==='pixelMap'||signalMap)&&outputOverview}
+    <MapScreenList overview={outputOverview} onshow={item=>mapper?.showOutputItem(item)}
+     ondrag={(event,id)=>mapper?.startTrayDrag(event,id)} onend={()=>mapper?.endTrayDrag()}/>
+   {:else}
+    <div class="screen-list">{#each project.screens as s,i}<button class:active={s.id===selected} class="screen-card" on:click={()=>selected=s.id}><span class="screen-icon">▦</span><span><strong>{s.name}</strong><small>{s.mixed?s.panel.name+' + '+f(s.mixed.large.widthM)+' m':s.panel.name+' · '+s.cols+' × '+s.rows}</small></span><span class="screen-index">{String(i+1).padStart(2,'0')}</span></button>{/each}</div>
+   {/if}
    <button class="add-screen" on:click={()=>showCatalog=true}>＋ Pridėti ekraną</button>
    {#if screen}
     <button class="secondary remove-screen" type="button" disabled={project.screens.length===1} on:click={remove}>Pašalinti pasirinktą ekraną</button>
@@ -726,7 +733,7 @@
     {/key}
    {:else if mode==='pixelMap'||signalMap}
     {#key mode}
-     <ProjectPixelMap bind:this={mapper} {project} selected={screen?.id??''} onselect={id=>selected=id} onchange={changeProject}
+     <ProjectPixelMap bind:this={mapper} bind:overview={outputOverview} {project} selected={screen?.id??''} onselect={id=>selected=id} onchange={changeProject}
       bind:cutting bind:selectedPiece {preset} onstack={stackOutput} onroute={signalMap?()=>signalMap=false:undefined}
       onundo={undoStack.length?undo:undefined} onredo={redoStack.length?redo:undefined}/>
     {/key}

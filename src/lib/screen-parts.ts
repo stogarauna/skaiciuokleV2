@@ -2,8 +2,8 @@ import type {Project,Screen} from './project.ts';
 import {automaticRegions,balancedRegions} from './panel-divisions.ts';
 import {cabinetPositions} from './mixed-panels.ts';
 import {
- defaultMap, mapRegions, maxMapOutputs, outputDimensions, outputLayout, packItems, screenOutputItems, validRegions, withMapPositions,
- type Box, type MapItem, type MapPosition, type MapSettings
+ defaultMap, mapAddress, mapRegions, maxMapOutputs, outputDimensions, outputLayout, packItems, screenOutputItems, validRegions, withMapPositions,
+ type Box, type MapPosition, type MapSettings
 } from './map-layout.ts';
 import {signalOutputs} from './signal-output.ts';
 import {signalPartKey, type Cell} from './signal.ts';
@@ -96,10 +96,6 @@ function transferRoutes(before:Screen,after:Screen,regions:Box[]){
  return {...after,signal:{...after.signal,manualRoutes:next}};
 }
 
-function address(item:MapItem):MapPosition {
- return {output:item.output,x:item.x,y:item.y};
-}
-
 function share(before:Screen,regions:Box[],positions:MapPosition[],position:MapPosition){
  const next:Screen={...before,pixelMap:{...before.pixelMap,position,outByRegion:undefined,
   split:{axis:'manual',regions,positions}}};
@@ -117,7 +113,7 @@ export function shareSavedSplits(project:Project){
   if(!legacy(s))return s;
   const regions=mapRegions(s);
   if(regions.length<2)return s;
-  const positions=items.filter(p=>p.screen===s).map(address);
+  const positions=items.filter(p=>p.screen===s).map(mapAddress);
   return share(s,regions,positions,s.pixelMap?.position??positions[0]);
  });
  return {...project,screens};
@@ -131,7 +127,7 @@ export function placeRegions(screens:Screen[],settings:MapSettings,id:string,reg
  const frozen=withMapPositions(screens,current);
  const existing=current.filter(p=>p.screen.id===id);
  const first=existing[0];
- const position=before.pixelMap?.position??address(first);
+ const position=before.pixelMap?.position??mapAddress(first);
  frozen[index]=share(before,regions,regions.map(()=>position),position);
  const pieces=screenOutputItems(frozen[index],index,true);
  const others=current.filter(p=>p.screen.id!==id);
@@ -140,11 +136,12 @@ export function placeRegions(screens:Screen[],settings:MapSettings,id:string,reg
  for(const item of pieces){
   const source={x:item.part!.sourceX,y:item.part!.sourceY,width:item.width,height:item.height};
   const parent=existing.find(p=>contains({x:p.part?.sourceX??0,y:p.part?.sourceY??0,width:p.width,height:p.height},source));
+  item.suggested=true;
   if(!parent)continue;
   const x=parent.x+source.x-(parent.part?.sourceX??0);
   const y=parent.y+source.y-(parent.part?.sourceY??0);
   const size=outputDimensions(settings,parent.output);
-  if(x+item.width<=size.width && y+item.height<=size.height)Object.assign(item,{x,y,output:parent.output});
+  if(x+item.width<=size.width && y+item.height<=size.height)Object.assign(item,{x,y,output:parent.output,suggested:parent.suggested});
  }
  return withMapPositions(frozen,packItems([...others,...pieces],settings,first.output));
 }

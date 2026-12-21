@@ -240,7 +240,10 @@
       <label>Formatas<select bind:value={mapFormat}><option value="png">PNG</option><option value="jpg">JPG</option></select></label>
       {#if mapIssue}<p class="error" role="alert">{mapIssue}</p>
       {:else if target==='screen'&&pixelSize}<p>Originali raiška · {pixelSize.width} × {pixelSize.height} px</p>
-      {:else if typeof target==='number'&&!packed.some(item=>item.output===target)}<p>Šis OUT yra tuščias.</p>{/if}
+      {:else if typeof target==='number'&&!packed.some(item=>item.output===target)}<p>Šis OUT yra tuščias.</p>
+      {:else if typeof target==='number'&&packed.some(item=>item.output===target&&item.suggested)}
+       <p>Į failą pateks ir siūlomose vietose rodomi ekranai bei jų dalys. Eksportas jų priskyrimo nekeičia.</p>
+      {/if}
      {:else if tab==='import'}
       {#if drawingViews.model&&drawingViews.plan}
        <label>Plano iš viršaus šaltinis<select bind:value={source}>

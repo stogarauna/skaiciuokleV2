@@ -1,5 +1,5 @@
 <script lang="ts">
- import {onMount} from 'svelte';
+ import {onMount,tick} from 'svelte';
  import {fitMap,zoomMap,visibleBox,type Camera} from './map-camera.ts';
  import type {PreviewOptions} from './pixel-map.ts';
  import ProjectTextField from './ProjectTextField.svelte';
@@ -13,11 +13,12 @@
  import type {Project,Screen} from './project.ts';
  import {
   canSplitScreen,changeMapSplit,defaultMap,findOutputSpace,mapItemKey,mapItemName,mapOutputs,maxMapOutputs,
-  outputDimensions,outputIssues,outputLayout,sceneExportScale,sceneExportScales,sceneLayout,validMapSize,withMapPositions,
-  type Box,type MapItem,type MapOutput,type MapPosition,type MapSettings,type SceneExportScale,type SplitAxis,type SplitCount
+  outputDimensions,outputIssues,outputLayout,outputRoster,sceneExportScale,sceneExportScales,sceneLayout,validMapSize,withMapPositions,
+  type Box,type MapItem,type MapOutput,type MapPosition,type MapSettings,type OutputOverview,type SceneExportScale,type SplitAxis,type SplitCount
  } from './map-layout.ts';
  import {paintMap,type MapView} from './pixel-map.ts';
  export let project:Project;
+ export let overview:OutputOverview|undefined=undefined;
  export let selected:string;
  export let onselect:(id:string)=>void;
  export let onchange:(next:Project,record?:boolean)=>void;
@@ -38,8 +39,17 @@
  const presets=[[1920,1080],[2560,1440],[3840,2160],[4096,2160],[7680,4320]];
  const splitCounts:SplitCount[]=[2,3,4];
  let activeId:number|null=null;
+ let outputTabs:HTMLDivElement;
+ async function revealPage(id:number){
+  await tick();
+  const tab=outputTabs?.querySelector<HTMLElement>('[data-page="'+id+'"]');
+  if(!tab)return;
+  const area=outputTabs.getBoundingClientRect(),rect=tab.getBoundingClientRect();
+  if(rect.top<area.top)outputTabs.scrollTop-=area.top-rect.top+8;
+  else if(rect.bottom>area.bottom)outputTabs.scrollTop+=rect.bottom-area.bottom+8;
+ }
  let picked:MapItem|undefined;
- let visible:MapItem[];
+ let visible:MapItem[],items:MapItem[];
  let axisChoice:{id:string;axis:'x'|'y'}|null=null;
  let draggedScreen='',overCanvas=false;
  let canvas:HTMLCanvasElement,frame:HTMLDivElement;
@@ -47,6 +57,7 @@
  $: settings=project.pixelMap??defaultMap;
  $: exportScale=sceneExportScale(settings);
  $: packed=outputLayout(project.screens,settings);
+ $: roster=outputRoster(packed,settings);
  $: scene=sceneLayout(project.screens,settings);
  $: picked=view==='scene'?(scene.items.find(p=>p.screen.id===selected)??scene.items[0]):
   (packed.find(p=>p.screen.id===selected&&mapItemKey(p)===selectedPiece)??packed.find(p=>p.screen.id===selected)??packed[0]);
@@ -56,6 +67,8 @@
  $: stripAxis=axisChoice&&axisChoice.id===picked?.screen.id?axisChoice.axis:(regular?.axis==='y'?'y':'x');
  $: pages=mapOutputs(packed,settings);
  $: page=activeId!==null&&pages.includes(activeId)?activeId:(picked?.output??pages[0]);
+ $: if(view==='output'&&outputTabs)revealPage(page);
+ $: overview=view==='output'?{roster,page,selectedKey:picked?mapItemKey(picked):''}:undefined;
  $: frameSize=view==='output'?outputDimensions(settings,page):settings;
  $: outputs=pages.map(id=>{
   const {width,height}=outputDimensions(settings,id);
@@ -64,6 +77,7 @@
  $: items=view==='scene'?scene.items:packed.filter(p=>p.output===page);
  $: visible=drag&&drag.snapshot===project?drag.items.map(p=>mapItemKey(p)===drag?.id?{...p,x:p.x+drag.dx,y:p.y+drag.dy}:p):items;
  $: target=visible.find(p=>picked&&mapItemKey(p)===mapItemKey(picked))??picked;
+ $: confirmable=items.filter(p=>p.suggested&&!roster.problems.has(p));
  $: issues=view==='output'?outputIssues(visible,settings):[];
  $: if(canvas&&vw&&vh)preview(canvas,visible,frameSize,view,project.name,exportMark(project),camera,port,dpr,
   {box:visibleBox(camera,port),scale:camera.scale*dpr,labels,numbers,pixels,grid,moduleX,moduleY});
@@ -146,6 +160,15 @@
   if(view==='output')selectedPiece=mapItemKey(item);
   onselect(item.screen.id);
  }
+ export function showOutputItem(item:MapItem){
+  error='';drag=null;
+  activeId=item.output;
+  selectItem(item);
+  if(item.output===page){
+   const b=visibleBox(camera,port);
+   if(item.x<b.x||item.y<b.y||item.x+item.width>b.x+b.width||item.y+item.height>b.y+b.height)fit();
+  }
+ }
  function selectPage(id:number){
   activeId=id;drag=null;error='';
   const first=packed.find(p=>p.output===id);
@@ -202,7 +225,11 @@
   error='';onchange({...project,screens:project.screens.map(fn)});
  }
  function placeOutput(id:string,patch:Partial<MapPosition>){
-  saveOutputs(outputs,packed.map(p=>mapItemKey(p)===id?{...p,...patch}:p));
+  saveOutputs(outputs,packed.map(p=>mapItemKey(p)===id?{...p,...patch,suggested:undefined}:p));
+ }
+ function acceptSuggestions(){
+  const accepted=new Set(confirmable);
+  if(accepted.size)saveOutputs(outputs,packed.map(p=>accepted.has(p)?{...p,suggested:undefined}:p));
  }
  function stackOutput(){
   if(!preset)return;
@@ -282,7 +309,7 @@
   for(const item of order){
    const pos=findOutputSpace(item,placed,frameSize);
    if(!pos){error='Automatiškai sutalpinti šių ekranų nepavyko. Galite juos išdėstyti ranka arba perkelti į kitą OUT.';return;}
-   placed.push({...item,...pos});
+   placed.push({...item,...pos,suggested:undefined});
   }
   saveOutputs(outputs,[...packed.filter(p=>p.output!==page),...placed]);
  }
@@ -295,7 +322,8 @@
   });
   saveOutputs(definitions,positions);
  }
- function startTrayDrag(e:DragEvent,id:string){
+ export function endTrayDrag(){draggedScreen='';overCanvas=false;}
+ export function startTrayDrag(e:DragEvent,id:string){
   if(!e.dataTransfer)return;
   draggedScreen=id;
   e.dataTransfer.effectAllowed='move';
@@ -312,7 +340,11 @@
   const id=draggedScreen;
   draggedScreen='';overCanvas=false;
   const item=packed.find(p=>mapItemKey(p)===id);
-  if(item?.output===out){selectPage(out);selectItem(item);return;}
+  if(item?.output===out){
+   selectPage(out);selectItem(item);
+   if(item.suggested&&!roster.problems.has(item))placeOutput(id,{});
+   return;
+  }
   moveToPage(id,out);
  }
  function dropScreen(e:DragEvent){
@@ -401,16 +433,32 @@
   {/if}
  </div>
  {#if view==='output'}
-  <div class="pages" role="group" aria-label="Išvestys">
+  <div class="pages" bind:this={outputTabs} role="group" aria-label="Išvestys">
    {#each outputs as out (out.id)}
-    <button class="page" aria-label={'OUT '+out.id} class:active={out.id===page} aria-pressed={out.id===page}
-     title={out.width+' × '+out.height+' px'}
+    {@const count=roster.outputs.get(out.id)!}
+    <button class="page" data-page={out.id} aria-label={'OUT '+out.id} class:active={out.id===page} aria-pressed={out.id===page}
+     title={out.width+' × '+out.height+' px · '+(packed.filter(p=>p.output===out.id).map(p=>mapItemName(p)+(p.suggested?' (siūloma)':'')).join(', ')||'Tuščia')}
      on:click={()=>selectPage(out.id)} on:dragover={acceptScreenDrag} on:drop={e=>dropOnTab(e,out.id)}>
-     <strong>OUT {out.id}</strong>{#if out.id===page}<small>{out.width} × {out.height}</small>{/if}
+     <span><strong>OUT {out.id}</strong>{#if out.id===page}<small>{out.width} × {out.height}</small>{/if}</span>
+     <span class="out-count">
+      {#if !count.assigned&&!count.pending}Tuščia{:else}
+       {#if count.assigned}Priskirta {count.assigned}{/if}
+       {#if count.pending}<span class="pending-text">Siūloma {count.pending}</span>{/if}
+       {#if count.problems}<b class="out-error">! {count.problems}</b>{/if}
+      {/if}
+     </span>
     </button>
    {/each}
    <button class="add" aria-label="Pridėti OUT" disabled={pages.length>=maxMapOutputs} on:click={addOutput}>＋ OUT</button>
   </div>
+  {#if items.some(item=>item.suggested)}
+   <div class="proposals">
+    <span><i aria-hidden="true"></i> Punktyru pažymėtos siūlomos vietos</span>
+    {#if confirmable.length&&(confirmable.length>1||!picked||!confirmable.includes(picked))}
+     <button type="button" on:click={acceptSuggestions}>Priskirti siūlomas vietas OUT {page} ({confirmable.length})</button>
+    {/if}
+   </div>
+  {/if}
  {/if}
  {#if view==='output'&&panel==='display'}
   <div class="tools navigation extras">
@@ -461,15 +509,18 @@
    <div class="tray-heading"><h2>Projekto ekranai</h2><small>{packed.length?'Tempk ekraną į pasirinktą OUT arba spustelėk ekrano kortelę.':'Pasirink „Pridėti ekraną“ projekto šoninėje juostoje.'}</small></div>
    <div class="screen-list">
     {#each packed as p (mapItemKey(p))}
-     <button draggable="true" aria-pressed={picked&&mapItemKey(p)===mapItemKey(picked)} class:picked={picked&&mapItemKey(p)===mapItemKey(picked)}
-      style={'--screen-color:'+p.color} on:dragstart={e=>startTrayDrag(e,mapItemKey(p))} on:dragend={()=>{draggedScreen='';overCanvas=false;}}
+     <button draggable="true" class:proposed={p.suggested} aria-pressed={picked&&mapItemKey(p)===mapItemKey(picked)} class:picked={picked&&mapItemKey(p)===mapItemKey(picked)}
+      style={'--screen-color:'+p.color} on:dragstart={e=>startTrayDrag(e,mapItemKey(p))} on:dragend={endTrayDrag}
       on:click={()=>{activeId=page;selectItem(p);}}>
-      <strong>{mapItemName(p)}</strong><small>{p.width/p.screen.panel.resX} × {p.height/p.screen.panel.resY} · {p.width} × {p.height} px · OUT {p.output}</small>
+      <strong>{mapItemName(p)}</strong>
+      <span class:pending-text={p.suggested}>{p.suggested?'Nepriskirta · Siūloma ':''}OUT {p.output}</span>
+      <small>{p.width/p.screen.panel.resX} × {p.height/p.screen.panel.resY} · {p.width} × {p.height} px</small>
+      {#if roster.problems.has(p)}<small class="out-error">{roster.problems.get(p)}</small>{/if}
      </button>
     {/each}
    </div>
    {#if picked&&picked.output!==page}
-    <button class="assign" on:click={()=>picked&&moveToPage(mapItemKey(picked),page)}>Perkelti „{mapItemName(picked)}“ į OUT {page}</button>
+    <button class="assign" on:click={()=>picked&&moveToPage(mapItemKey(picked),page)}>{picked.suggested?'Priskirti':'Perkelti'} „{mapItemName(picked)}“ į OUT {page}</button>
     <button on:click={()=>picked&&selectPage(picked.output)}>Rodyti OUT {picked.output}</button>
    {/if}
    {#if picked}
@@ -503,13 +554,19 @@
  {#if picked && (view==='scene'||picked.output===page)}
   <div class="selection">
    {#if view==='output'}<div class="current-name"><strong>{mapItemName(picked)} · {picked.width} × {picked.height} px</strong>
+    {#if roster.problems.has(picked)}<small class="out-error">{roster.problems.get(picked)} · OUT {page}</small>{/if}
     {#if picked.part&&panel==='screens'}<small>Vieta visame ekrane · X {picked.part.sourceX}, Y {picked.part.sourceY} px</small>{/if}
    </div>
    {:else}<label>Ekranas<select value={picked.screen.id} on:change={e=>onselect(e.currentTarget.value)}>
     {#each project.screens as s}<option value={s.id}>{s.name}</option>{/each}
    </select></label>{/if}
    <label>Spalva<input type="color" value={picked.color} on:change={e=>{const color=e.currentTarget.value;editScreens(s=>s.id===picked.screen.id?{...s,pixelMap:{...s.pixelMap,color}}:s);}}/></label>
-   {#if view==='output'}<label>Išvestis<select value={page} on:change={e=>picked&&moveToPage(mapItemKey(picked),+e.currentTarget.value)}>
+   {#if view==='output'}
+    {#if picked.suggested}
+     <button class="confirm" type="button" disabled={roster.problems.has(picked)}
+      on:click={()=>picked&&placeOutput(mapItemKey(picked),{})}>Priskirti OUT {page}</button>
+    {/if}
+    <label>{picked.suggested?'Siūloma':'Išvestis'}<select aria-label="Išvestis" value={page} on:change={e=>picked&&moveToPage(mapItemKey(picked),+e.currentTarget.value)}>
     {#each pages as out}<option value={out}>OUT {out}</option>{/each}
    </select></label>{/if}
    {#each ['x','y'] as key}
@@ -544,7 +601,7 @@
    {/if}
    {#if view==='output'&&!items.length}<div class="empty"><button on:click={()=>panel='screens'}>Priskirti ekraną į OUT {page}</button></div>{/if}
    {#each visible as p (mapItemKey(p))}
-    <button class="hit" class:current={picked&&mapItemKey(p)===mapItemKey(picked)}
+    <button class="hit" class:proposed={p.suggested} class:conflict={roster.problems.has(p)} class:current={picked&&mapItemKey(p)===mapItemKey(picked)}
      style={`left:${100*p.x/frameSize.width}%;top:${100*p.y/frameSize.height}%;width:${100*p.width/frameSize.width}%;height:${100*p.height/frameSize.height}%`}
      aria-label={'Pasirinkti ekraną '+mapItemName(p)} on:pointerdown={e=>start(e,p)} on:click={()=>selectItem(p)} on:dblclick={()=>fit(p)}></button>
     {#if p.part && !showRoutes && (cutting||p.screen.pixelMap?.split?.axis==='manual')}
@@ -620,4 +677,21 @@
  .mapper .extras,.mapper .settings,.mapper .tray{background:#101922}
  .mapper .extras input[type=checkbox]{min-height:0;accent-color:#83e3cf}
  @media(max-width:850px){.menus,.editbar .navigation{margin-left:0}}
+ .mapper .pages{max-height:142px;overflow:auto;align-items:stretch;scrollbar-width:thin}
+ .mapper button.page{display:grid;align-content:center;justify-items:start;gap:4px;padding-block:7px}
+ .page>span{display:flex;align-items:center;gap:8px}
+ .page .out-count{font-size:.7rem;font-weight:550;color:#a6c4ca}
+ .page.active .out-count{color:#8ce5cd}
+ .mapper .pending-text{color:#ffcf83}
+ .mapper .out-error,.mapper .current-name .out-error,.mapper .screen-list .out-error{color:#ffac98}
+ .mapper .hit.proposed{outline:2px dashed #ffce80;outline-offset:-3px}
+ .mapper .hit.conflict{outline:2px solid #ff7b65;outline-offset:-3px}
+ .mapper .hit.conflict.proposed{outline-style:dashed}
+ .mapper .hit:focus-visible{outline:2px solid white;outline-offset:-4px}
+ .mapper .screen-list .proposed{border-block-style:dashed;border-right-style:dashed}
+ .proposals,.proposals>span{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+ .proposals{padding:0 12px 8px;font-size:.75rem;color:#e0c493}
+ .proposals i{width:17px;height:12px;border:1.5px dashed #ffce80;border-radius:2px}
+ .mapper .proposals button,.mapper .confirm{background:#1b3d3a;color:#aef7e4;border-color:#427f72}
+ .mapper .proposals button:not(.hit){font-size:.75rem;min-height:28px}
 </style>

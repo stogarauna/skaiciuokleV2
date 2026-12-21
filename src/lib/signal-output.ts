@@ -65,9 +65,11 @@ function planRegions(screen:Screen,settings:typeof defaultSignalSettings,regions
   const plan = signalPlan(part, routing, signalPartKey({column, row, screen: part}));
   const ports = plan.ports.map(port => ({...port, number: port.number + portOffset}));
   portOffset += ports.length;
+  // Signal routing uses the address only. The preview state belongs to Pixel Map.
+  const dest=destinations?.[index];
   parts.push({
    number: index + 1, column, row, width: width * resX, height: height * resY,
-   screen: part, plan: {...plan, ports}, ...(destinations?.[index] ? {destination:destinations[index]} : {})
+   screen: part, plan: {...plan, ports}, ...(dest?{destination:{output:dest.output,x:dest.x,y:dest.y}}:{})
   });
  }
  return parts;

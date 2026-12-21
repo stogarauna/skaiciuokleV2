@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {canSplitScreen,changeMapSplit,defaultMap,findOutputSpace,mapItemKey,mapItemName,mapOutputs,outputDimensions,outputLayout,outputIssues,sceneLayout,validMapSettings,withMapPositions,type SplitAxis,type SplitCount} from '../src/lib/map-layout.ts';
+import {canSplitScreen,changeMapSplit,defaultMap,findOutputSpace,mapItemKey,mapItemName,mapOutputs,outputDimensions,outputLayout,outputRoster,outputIssues,sceneLayout,validMapSettings,withMapPositions,type SplitAxis,type SplitCount} from '../src/lib/map-layout.ts';
 import {parseProject,type Screen} from '../src/lib/project.ts';
 function wall(name:string,cols:number,rows:number,x:number):Screen{
  return {id:name,name,cols,rows,removed:[],x,y:2,panel:{name:'P2',widthM:.5,heightM:.5,resX:192,resY:192,weightKg:9,power:180}};
@@ -147,5 +147,42 @@ test('when all 50 outputs are full every extra piece keeps a valid address and r
  assert.equal(new Set(items.map(p=>p.output)).size,50);
  assert.ok(items.every(p=>p.output>=1&&p.output<=50));
  assert.ok(outputIssues(items,settings).length>=2);
+ const auto=outputLayout(screens,settings,true);
+ assert.equal(auto.filter(p=>p.suggested).length,2,'overflow is still unassigned after auto-arrange');
  assert.doesNotThrow(()=>parseProject({version:1,name:'52 dalys',screens:withMapPositions(screens,items)}));
+});
+
+test('automatic previews remain unassigned when another screen is placed and the file is reopened',()=>{
+ const settings={...defaultMap,outputs:[{id:1,width:3840,height:2160},{id:4,width:1920,height:1080}]};
+ const items=outputLayout(walls,settings);
+ assert.equal(outputRoster(items,settings).pending,3);
+ const screens=withMapPositions(walls,items.map((item,i)=>i===2?{...item,output:4,x:0,y:0,suggested:undefined}:item));
+ const reopened=parseProject(JSON.parse(JSON.stringify({version:1,name:'T',screens,pixelMap:settings})));
+ const packed=outputLayout(reopened.screens,settings);
+ const roster=outputRoster(packed,settings);
+ assert.equal(roster.pending,2);
+ assert.deepEqual(roster.outputs.get(1),{assigned:0,pending:2,problems:0});
+ assert.deepEqual(roster.outputs.get(4),{assigned:1,pending:0,problems:0});
+ assert.equal(outputRoster(outputLayout(reopened.screens,settings,true),settings).pending,0);
+ assert.throws(()=>parseProject({...reopened,screens:[{...walls[0],pixelMap:{position:{output:1,x:0,y:0,suggested:'yes'}}}]}));
+});
+
+test('one screen can span confirmed and suggested OUTs, with empty outputs and layout issues tracked independently',()=>{
+ const split:Screen={...wall('Split',9,2,0),pixelMap:{split:{axis:'x',count:3,positions:[
+  {output:2,x:0,y:0},{output:4,x:0,y:0},{output:2,x:576,y:0,suggested:true}
+ ]}}};
+ const settings={...defaultMap,outputs:[{id:7,width:3840,height:2160}]};
+ const other={...wall('Other',2,1,1),pixelMap:{position:{output:4,x:10,y:15}}};
+ const wide={...wall('Wide',25,1,2),pixelMap:{position:{output:1,x:0,y:0}}};
+ const items=outputLayout([split,other,wide],settings);
+ const {screens,outputs,pending,problems}=outputRoster(items,settings);
+ assert.equal(pending,1);
+ assert.equal(screens[0].pending,1);
+ assert.deepEqual(screens[0].parts.map(p=>[p.part?.index,p.output]),[[0,2],[1,4],[2,2]]);
+ assert.deepEqual(outputs.get(2),{assigned:1,pending:1,problems:0});
+ assert.deepEqual(outputs.get(4),{assigned:2,pending:0,problems:2});
+ assert.deepEqual(outputs.get(7),{assigned:0,pending:0,problems:0});
+ assert.equal(problems.get(items[4]),'Netelpa');
+ assert.equal(problems.get(items[1]),'Persidengia');
+ assert.equal(problems.get(items[3]),'Persidengia');
 });
