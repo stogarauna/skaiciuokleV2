@@ -13,12 +13,14 @@ test('all three native images fit the reference UHD output edge-to-edge',()=>{
 });
 test('manual output placements survive reopening and diagnostics identify invalid layouts',()=>{
  const screens=structuredClone(walls);
- screens[0].pixelMap={position:{output:2,x:12,y:14},color:'#123abc'};
+ screens[0].pixelMap={position:{output:2,x:12,y:14},color:'#123abc',secondaryColor:'#ffaa00'};
  screens[1].pixelMap={position:{output:2,x:11,y:14}};
  screens[2].pixelMap={position:{output:1,x:3800,y:0}};
  const opened=parseProject(JSON.parse(JSON.stringify({version:1,name:'T',screens,pixelMap:defaultMap})));
  const items=outputLayout(opened.screens,opened.pixelMap!);
  assert.equal(items[0].color,'#123abc');
+ assert.equal(items[0].screen.pixelMap?.secondaryColor,'#ffaa00');
+ assert.throws(()=>parseProject({...opened,screens:[{...screens[0],pixelMap:{secondaryColor:'orange'}}]}));
  assert.deepEqual(items.map(p=>[p.output,p.x,p.y]),[[2,12,14],[2,11,14],[1,3800,0]]);
  assert.equal(outputIssues(items,defaultMap).length,2);
  assert.deepEqual(outputLayout(screens,defaultMap,true).map(p=>p.x),[0,2688,2688]);

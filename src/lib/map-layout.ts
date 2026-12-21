@@ -14,7 +14,7 @@ export type SplitAxis = 'x' | 'y' | 'grid';
 export type MapSplit =
  | {count:SplitCount; axis:SplitAxis; positions?:MapPosition[]}
  | {axis:'manual'; regions:Box[]; positions:MapPosition[]};
-export type ScreenMap = {color?:string; position?:MapPosition; split?:MapSplit; outByRegion?:Record<string,MapPosition>};
+export type ScreenMap = {color?:string; secondaryColor?:string; position?:MapPosition; split?:MapSplit; outByRegion?:Record<string,MapPosition>};
 export type Box = {x:number; y:number; width:number; height:number};
 export type MapItem = Box & MapPosition & {screen:Screen; color:string;
  part?:{index:number;count:number;sourceX:number;sourceY:number}};
@@ -30,6 +30,13 @@ export function mapItemName(item:MapItem) {
  return item.part?`${item.screen.name} · ${item.part.index+1}/${item.part.count}`:item.screen.name;
 }
 export function mapColor(s:Screen,index:number) {return s.pixelMap?.color ?? palette[index%palette.length];}
+export function shadeMapColor(color:string,factor:number) {
+ const channels=[1,3,5].map(start=>parseInt(color.slice(start,start+2),16));
+ return '#'+channels.map(value=>Math.round(value*factor).toString(16).padStart(2,'0')).join('');
+}
+export function mapSecondaryColor(item:MapItem) {
+ return item.screen.pixelMap?.secondaryColor ?? shadeMapColor(item.color,.4);
+}
 export function validMapSize(w:number,h:number) {
  return [w,h].every(n=>Number.isInteger(n)&&n>=1&&n<=16384)&&w*h<=67108864;
 }
@@ -89,7 +96,9 @@ export function validRegions(screen:Screen,regions:Box[]) {
 }
 export function validScreenMap(s:ScreenMap,screen?:Screen) {
  if(!s || typeof s!=='object' || Array.isArray(s))return false;
- if(s.color!==undefined && (typeof s.color!=='string'||!/^#[0-9a-f]{6}$/i.test(s.color)))return false;
+ for(const color of [s.color,s.secondaryColor]){
+  if(color!==undefined && (typeof color!=='string'||!/^#[0-9a-f]{6}$/i.test(color)))return false;
+ }
  if(s.position!==undefined && !validPosition(s.position))return false;
  const byRegion=s.outByRegion;
  if(byRegion!==undefined && (!byRegion || typeof byRegion!=='object' || Array.isArray(byRegion) ||

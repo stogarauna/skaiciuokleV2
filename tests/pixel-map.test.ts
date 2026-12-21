@@ -87,8 +87,8 @@ test('pixel mapping preserves the native cabinet grid and encodes the requested 
   return rectangles.findLast(r=>contains(r)&&r.clips.every(clip=>clip.some(contains)))?.color;
  }
  assert.equal(colorAt(9,90),'#000');
- assert.equal(colorAt(116,83),'rgb(0,207,196)');
- assert.equal(colorAt(217,83),'rgb(0,83,78)');
+ assert.equal(colorAt(116,83),'#00cfc4');
+ assert.equal(colorAt(217,83),'#00534e');
  assert.equal(colorAt(2609,1257),'#000');
  assert.equal(colorAt(6020,1857),'#000');
  assert.equal(colorAt(104,83),'#ffffff');
@@ -101,11 +101,23 @@ test('pixel mapping preserves the native cabinet grid and encodes the requested 
  assert.equal(wideMap.filename,`Main - LED-${exportMark()}-416x104.png`);
  assert.equal(colorAt(48,30),'#000');
  assert.equal(colorAt(104,30),'#ffffff');
- assert.equal(colorAt(208,30),'rgb(0,207,196)','no grid line through the middle of a wide cabinet');
+ assert.equal(colorAt(208,30),'#00cfc4','no grid line through the middle of a wide cabinet');
  assert.deepEqual([309,310,311,312,313,314].map(x=>colorAt(x,30)),
-  ['rgb(0,207,196)','#ffffff','#ffffff','#ffffff','#ffffff','rgb(0,83,78)'],
+  ['#00cfc4','#ffffff','#ffffff','#ffffff','#ffffff','#00534e'],
   'the shared edge of two physical cabinets is four white pixels wide');
- assert.equal(colorAt(324,30),'rgb(0,83,78)');
+ assert.equal(colorAt(324,30),'#00534e');
+
+ // The same screen palette must reach both the whole-screen and per-OUT exports.
+ const custom={...screen,cols:5,rows:2,removed:[],pixelMap:{color:'#7826e1',secondaryColor:'#ffb525'}};
+ for(const format of ['png','jpg'] as const){
+  rectangles.length=0;
+  await createPixelMap(custom,format);
+  assert.deepEqual([15,119,223].map(x=>colorAt(x,80)),['#ffb525','#7826e1','#ffb525']);
+  const part={...screenOutputItems(custom,0)[0],width:208,part:{index:1,count:2,sourceX:104,sourceY:0}};
+  rectangles.length=0;
+  await exportMap([part],{...defaultMap,width:208,height:208},'output','','OUT',format);
+  assert.deepEqual([15,119].map(x=>colorAt(x,80)),['#7826e1','#ffb525']);
+ }
 
  // The bottom-right quarter starts halfway through a normal cabinet on both axes.
  const wall={...mixed,cols:5,rows:3,removed:['4,1'],mixed:{large,anchors:['3,2']}};

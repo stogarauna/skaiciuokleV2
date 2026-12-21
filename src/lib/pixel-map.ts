@@ -4,7 +4,7 @@ import {cabinetPositions} from './mixed-panels.ts';
 import {drawVideoProjektaiLogo,videoProjektaiLogoAspect} from './videoprojektai-logo.ts';
 import {exportMark} from './export-mark.ts';
 import {addRasterExportMark} from './raster-export-mark.ts';
-import {defaultMap,mapColor,pixelMapDimensions,sceneExportScale,screenOutputItems,type Box,type MapItem,type MapSettings,type MapStyle} from './map-layout.ts';
+import {defaultMap,mapColor,mapSecondaryColor,shadeMapColor,pixelMapDimensions,sceneExportScale,screenOutputItems,type Box,type MapItem,type MapSettings,type MapStyle} from './map-layout.ts';
 
 export {pixelMapDimensions};
 export type PixelMapFormat = 'png' | 'jpg';
@@ -12,11 +12,6 @@ export type MapView = 'output' | 'scene';
 const metres=new Intl.NumberFormat('lt-LT',{maximumFractionDigits:2});
 const m=(n:number)=>metres.format(n);
 const ui='Arial, sans-serif',mono='Consolas, "Liberation Mono", monospace';
-
-function tint(color:string,factor:number) {
- const n=parseInt(color.slice(1),16);
- return `rgb(${Math.round((n>>16)*factor)},${Math.round(((n>>8)&255)*factor)},${Math.round((n&255)*factor)})`;
-}
 
 // Keep identification labels on a continuous area of installed cabinets, including L-shaped walls.
 function labelArea(s:Screen,crop?:Box):Box {
@@ -165,17 +160,18 @@ function drawScreen(ctx:CanvasRenderingContext2D,item:MapItem,style:MapStyle,sce
  if(!s.removed.length)ctx.rect(0,0,w,h);
  else for(const cab of cabinets)ctx.rect(cab.c*cw,cab.r*ch,cab.span*cw,ch);
  ctx.clip();
- const bright=tint(color,test?1:.43),dark=tint(color,test?.40:.40);
+ const firstFill=test?color:shadeMapColor(color,.43);
+ const secondFill=test?mapSecondaryColor(item):shadeMapColor(s.pixelMap?.secondaryColor??color,.40);
  const detail=scene?undefined:preview;
  const local=preview?{...preview.box,x:preview.box.x-item.x+(part?.sourceX??0),y:preview.box.y-item.y+(part?.sourceY??0)}:undefined;
  const line=Math.min(unit*.14,Math.max(.5,unit*(test?.009:.0045)));
  const border=detail&&!detail.grid?0:test?Math.min(4,unit*.25):line;
  let row=-1,joined=0;
- ctx.fillStyle=test?'#ffffff':tint(color,.70);
+ ctx.fillStyle=test?'#ffffff':shadeMapColor(color,.70);
  ctx.fillRect(0,0,w,h);
  for(const {c,r,span,number} of cabinets){
   if(row!==r){row=r;joined=0;}
-  const fill=(r+c-joined)%2===0?dark:bright;
+  const fill=(r+c-joined)%2===0?secondFill:firstFill;
   joined+=span-1;
   const x=c*cw,y=r*ch,width=cw*span;
   if(local&&!intersects(local,{x,y,width,height:ch}))continue;

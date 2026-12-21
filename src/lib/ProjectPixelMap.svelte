@@ -12,7 +12,7 @@
  import {mapNumber,snapOutput,type MapGuides} from './map-input.ts';
  import type {Project,Screen} from './project.ts';
  import {
-  canSplitScreen,changeMapSplit,defaultMap,findOutputSpace,mapItemKey,mapItemName,mapOutputs,maxMapOutputs,
+  canSplitScreen,changeMapSplit,defaultMap,findOutputSpace,mapItemKey,mapItemName,mapOutputs,mapSecondaryColor,maxMapOutputs,
   outputDimensions,outputIssues,outputLayout,selectedMapItem,sceneExportScale,sceneExportScales,sceneLayout,validMapSize,withMapPositions,
   type Box,type MapItem,type MapOutput,type MapPosition,type MapSettings,type ProjectOutputs,type SceneExportScale,type SplitAxis,type SplitCount
  } from './map-layout.ts';
@@ -223,6 +223,14 @@
  }
  function editScreens(fn:(s:Screen)=>Screen){
   error='';onchange({...project,screens:project.screens.map(fn)});
+ }
+ function changePatternColor(key:'color'|'secondaryColor',value:string){
+  if(!picked)return;
+  const item=picked;
+  const colors={color:item.color,secondaryColor:mapSecondaryColor(item)};
+  if(colors[key]===value)return;
+  colors[key]=value;
+  editScreens(screen=>screen.id===item.screen.id?{...screen,pixelMap:{...screen.pixelMap,...colors}}:screen);
  }
  function placeOutput(id:string,patch:Partial<MapPosition>){
   saveOutputs(outputs,packed.map(p=>mapItemKey(p)===id?{...p,...patch,suggested:undefined}:p));
@@ -560,7 +568,8 @@
    {:else}<label>Ekranas<select value={picked.screen.id} on:change={e=>onselect(e.currentTarget.value)}>
     {#each project.screens as s}<option value={s.id}>{s.name}</option>{/each}
    </select></label>{/if}
-   <label>Spalva<input type="color" value={picked.color} on:change={e=>{const color=e.currentTarget.value;editScreens(s=>s.id===picked.screen.id?{...s,pixelMap:{...s.pixelMap,color}}:s);}}/></label>
+   <label>Spalva 1<input type="color" value={picked.color} on:change={e=>changePatternColor('color',e.currentTarget.value)}/></label>
+   <label>Spalva 2<input type="color" value={mapSecondaryColor(picked)} on:change={e=>changePatternColor('secondaryColor',e.currentTarget.value)}/></label>
    {#if view==='output'}
     {#if picked.suggested}
      <button class="confirm" type="button" disabled={roster.problems.has(picked)}
