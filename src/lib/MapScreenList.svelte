@@ -1,10 +1,23 @@
 <script lang="ts">
  import {afterUpdate} from 'svelte';
+ import type {Screen} from './project.ts';
+ import {screenPower} from './power.ts';
+ import {signalLineSummary,signalOutputs} from './signal-output.ts';
  import {mapItemKey,mapItemName,type MapItem,type OutputOverview} from './map-layout.ts';
  export let overview:OutputOverview;
  export let onshow:(item:MapItem)=>void;
  export let ondrag:(event:DragEvent,id:string)=>void;
  export let onend:()=>void;
+ const number=new Intl.NumberFormat('lt-LT',{maximumFractionDigits:3});
+ // Switching OUT or selecting a part does not change the screen's routing.
+ const usageCache=new WeakMap<Screen,{lines:ReturnType<typeof signalLineSummary>;watts:number|null}>();
+ function screenUsage(screen:Screen){
+  const cached=usageCache.get(screen);
+  if(cached)return cached;
+  const usage={lines:signalLineSummary(signalOutputs(screen)),watts:screenPower(screen).totalWatts};
+  usageCache.set(screen,usage);
+  return usage;
+ }
  let filter:'all'|'page'|'pending'='all';
  let list:HTMLDivElement;
  $: ({roster,page,selectedKey}=overview);
@@ -37,12 +50,24 @@
   {#each groups as group (group.screen.id)}
    {@const {screen,parts,index,pending}=group}
    {@const split=parts.length>1}
+   {@const {lines,watts}=screenUsage(screen)}
+   {@const lineInfo=lines.count+' pagr. + '+lines.backup+' atsarg.'+(lines.complete?'':' · Patikrinkite linijas skiltyje „Komutacija“.')}
    {@const first=group.visible.find(p=>p.output===page)??group.visible[0]}
    <div class="wall" class:current={group.visible.some(p=>mapItemKey(p)===selectedKey&&p.output===page)}
     style:--swatch={parts[0].color} role="group" aria-label={screen.name}>
     <button type="button" class="name" title={screen.panel.name+' · '+screen.cols+' × '+screen.rows}
      draggable={!split} on:dragstart={e=>ondrag(e,mapItemKey(first))} on:dragend={onend} on:click={()=>onshow(first)}>
      <i aria-hidden="true"></i><strong>{screen.name}</strong><small>{String(index+1).padStart(2,'0')}</small>
+     <span class="usage">
+      <span class="utp" class:incomplete={!lines.complete} title={lineInfo}>
+       <b>{lines.total||lines.complete?number.format(lines.total):'—'} UTP</b>
+       {#if lines.total}<span class="breakdown">({lines.count} + {lines.backup})</span>{/if}
+       {#if !lines.complete}<span aria-label="Patikrinti komutaciją" role="img">⚠</span>{/if}
+      </span>
+      <span class="watts" title={watts===null?'Kataloge trūksta panelės galios':'Viso ekrano galia pagal katalogą · '+number.format(watts)+' W'}>
+       <b>{watts===null?'—':number.format(watts/1000)} kW</b>
+      </span>
+     </span>
     </button>
     {#if split}<div class="progress">Priskirta dalių <b>{parts.length-pending} / {parts.length}</b></div>{/if}
     {#each group.visible as item (mapItemKey(item))}
@@ -80,15 +105,23 @@
  .groups{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;max-height:60vh;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:2px}
  .wall{min-width:0;background:#1c2531;border:1px solid #334051;border-radius:8px;overflow:hidden}
  .wall.current{border-color:#559f98}
- .name,.progress{display:flex;align-items:center;gap:8px;padding:9px 10px 6px}
- .name{width:100%;text-align:left;background:transparent;justify-content:flex-start;border-radius:0}
+ .name,.progress{align-items:center;gap:8px;padding:9px 10px 6px}
+ .name{display:grid;grid-template-columns:9px minmax(0,1fr) auto;row-gap:4px;width:100%;text-align:left;background:transparent;border-radius:0}
+ .usage,.utp{display:flex;align-items:baseline;gap:4px;flex-wrap:wrap}
+ .usage{grid-column:1/-1;justify-content:space-between;font-size:11px;line-height:1.35;font-variant-numeric:tabular-nums}
+ .usage b,.breakdown{white-space:nowrap}
+ .usage b{font-weight:650}
+ .utp{color:#abd5f7}
+ .breakdown{font-weight:500;color:#afc1d2}
+ .watts{color:#f2d098}
+ .incomplete{color:#ffb795}
  .name:hover{background:#283947}
  .name:focus-visible{outline-offset:-2px}
  .no-items{padding:10px;font-size:12px;color:#a6b6c7;text-align:center}
  .name i{width:9px;height:9px;background:var(--swatch);border-radius:3px;flex-shrink:0}
  .name strong{font-size:12px;line-height:1.35;overflow-wrap:anywhere}
  .name small,.progress b{margin-left:auto;font-size:10px;color:#a6b6c7;white-space:nowrap}
- .progress{color:#acbdcf;font-size:10.5px;padding-top:0}
+ .progress{display:flex;color:#acbdcf;font-size:10.5px;padding-top:0}
  .entry{width:100%;display:flex;flex-wrap:wrap;justify-content:space-between;text-align:left;background:transparent;color:#aec1d0;
   padding:7px 9px;border-radius:0;font-size:11px;font-weight:500;gap:4px}
  .entry+.entry,.progress+.entry{border-top:1px solid #313d4d}

@@ -1,9 +1,24 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {makeScreen, parseProject} from '../src/lib/project.ts';
-import {defaultPowerSettings, powerPlan, powerPlanIssue, type PowerSettings} from '../src/lib/power.ts';
+import {defaultPowerSettings, powerPlan, powerPlanIssue, screenPower, type PowerSettings} from '../src/lib/power.ts';
 
 const panel = {name: 'P4', widthM: 0.5, heightM: 0.5, resX: 104, resY: 104, weightKg: 8, power: 150};
+
+test('screen load counts active mixed cabinets once across OUTs and preserves missing ratings', () => {
+ const large={...panel,widthM:1,resX:208,power:290};
+ const screen={...makeScreen(panel),cols:4,rows:2,removed:['3,1'],
+  mixed:{large,anchors:['0,0','0,1']},
+  pixelMap:{split:{axis:'manual' as const,regions:[{x:0,y:0,width:2,height:2},{x:2,y:0,width:2,height:2}],
+   positions:[{output:1,x:0,y:0},{output:2,x:0,y:0,suggested:true}]}}};
+ assert.equal(screenPower(screen).totalWatts,2*290+3*150);
+ assert.equal(screenPower(screen).totalWatts,powerPlan(screen).totalWatts);
+ for(const power of [null,0]){
+  assert.equal(screenPower({...screen,panel:{...panel,power}}).totalWatts,null);
+  assert.equal(screenPower({...screen,mixed:{...screen.mixed,large:{...large,power}}}).totalWatts,null);
+ }
+ assert.equal(screenPower({...makeScreen(panel),rows:1,cols:1,removed:['0,0']}).totalWatts,0);
+});
 
 const horizontalSettings = {direction:'rows',edge:'left',limitW:3600} as const;
 

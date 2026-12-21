@@ -355,16 +355,22 @@ function edgeCircuits(lines: Cell[][], limit: number, byRows: boolean, watts: (c
   ?? searchEdgeCircuits(ordered, connectedNeighbors(true), entries, limit, watts);
 }
 
-export function powerPlan(screen: Screen, settings = screen.powerRouting ?? defaultPowerSettings) {
+// The map needs the same cabinet load as the power view without planning circuits.
+export function screenPower(screen: Screen) {
  const cabinets=cabinetPositions(screen);
- const cells:Cell[]=cabinets.map(({c,r,span})=>span===2?{c,r,span}:{c,r});
  const powers=cabinets.map(p=>p.panel.power);
  const missingPower=powers.some(w=>w===null||w<=0);
- // A fixed cabinet count is only meaningful on a homogeneous screen.
  const panelWatts = screen.panel.power && screen.panel.power>0 ? screen.panel.power:null;
+ const totalWatts=missingPower || (!screen.mixed && panelWatts===null) ? null : powers.reduce<number>((sum,w)=>sum+w!,0);
+ return {cabinets,powers,missingPower,panelWatts,totalWatts};
+}
+
+export function powerPlan(screen: Screen, settings = screen.powerRouting ?? defaultPowerSettings) {
+ const {cabinets,powers,missingPower,panelWatts,totalWatts}=screenPower(screen);
+ const cells:Cell[]=cabinets.map(({c,r,span})=>span===2?{c,r,span}:{c,r});
+ // A fixed cabinet count is only meaningful on a homogeneous screen.
  const panelsPerCircuit = panelWatts===null?0:Math.floor(settings.limitW/panelWatts);
  const overLimit=powers.some(w=>w!==null&&w>settings.limitW);
- const totalWatts=missingPower || (!screen.mixed && panelWatts===null) ? null : powers.reduce<number>((sum,w)=>sum+w!,0);
  const byPosition=new Map(cells.map((cell,i)=>[cell.r * screen.cols + cell.c,powers[i]!]));
  const watts=(cell:Cell)=>byPosition.get(cell.r * screen.cols + cell.c)!;
  const byRows = settings.direction === 'rows';
