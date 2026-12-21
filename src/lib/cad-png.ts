@@ -3,6 +3,7 @@ import {drawExportFooter,exportFooterHeight} from './export-footer.ts';
 import {exportMark} from './export-mark.ts';
 import {validMapSize} from './map-layout.ts';
 
+const background='#101923';
 const palette: Record<string,string> = {
  PANELES:'#77bec2', GEOMETRIJA:'#77d8cd', MATMENYS:'#aae8b3',
  ISGAUBIMAS:'#ffcf7b', KAMPAI:'#ffcf7b', NUMERIAI:'#d4e0ee', PASTABOS:'#eef4fa'
@@ -61,7 +62,7 @@ export function drawCad(entities: CadEntity[],canvas=document.createElement('can
  const {width,height,scale,originX,originY,drawingHeight,footer}=cadFrame(cadBounds(entities,ctx),side,!!mark);
  canvas.width=width;
  canvas.height=height;
- ctx.fillStyle='#101923';
+ ctx.fillStyle=background;
  ctx.fillRect(0,0,canvas.width,canvas.height);
  ctx.setTransform(scale,0,0,scale,originX,originY);
  ctx.textAlign='center';
@@ -74,6 +75,13 @@ export function drawCad(entities: CadEntity[],canvas=document.createElement('can
    ctx.translate(entity.at.x,-entity.at.y);
    ctx.rotate(-(entity.rotation??0)*Math.PI/180);
    ctx.font=font(entity.height);
+   // CAD leaders end at the label centre. Keep the line clear of the digits on the raster.
+   if(entity.layer==='KAMPAI'){
+    const labelWidth=ctx.measureText(entity.text).width+entity.height*.5;
+    const labelHeight=entity.height*1.6;
+    ctx.fillStyle=background;
+    ctx.fillRect(-labelWidth/2,-labelHeight/2,labelWidth,labelHeight);
+   }
    ctx.fillStyle=color;
    ctx.fillText(entity.text,0,0);
    ctx.restore();
