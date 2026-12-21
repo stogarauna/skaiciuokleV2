@@ -9,6 +9,7 @@ import { stats, type Project } from './project.ts';
 import {cabinetCounts} from './mixed-panels.ts';
 import {outletsPerPhase,phaseLimitW,phaseNames,stageboxPlan,type StageboxPlan} from './stagebox.ts';
 import {signalOutputs,signalLineSummary} from './signal-output.ts';
+import {connectionSummary} from './connection-summary.ts';
 import {appendSignalSheet} from './pdf-signal.ts';
 import {drawScreenOverview} from './pdf-overview.ts';
 import {drawPdfVideoProjektaiLogo} from './videoprojektai-logo.ts';
@@ -87,19 +88,17 @@ function drawEquipment(doc:jsPDF,project:Project,trusses:ReadonlyMap<string,Repo
   `${numbered?'Nr. ':''}${screens.join(', ')} · ${issue}`);
  notes.push(...inventory.warnings);
  if(sections.has('equipment') && distribution && project.screens.length){
-  const signalLines=outputPlans.map(signalLineSummary);
-  const signalCount=signalLines.reduce((sum,lines)=>sum+lines.count,0);
-  const signalIncomplete=signalLines.some(lines=>!lines.complete);
-  const powerCount=distribution.screenPlans.reduce((sum,{plan})=>sum+plan.ports.length,0);
+  const counts=connectionSummary(distribution,(_,index)=>signalLineSummary(outputPlans[index]));
+  const {signalIncomplete,powerIncomplete}=counts;
   connections.push(
    ...Array.from(panels,([name,count])=>[name,`${f(count)} vnt.`]),
-   ['UTP linijos (pagrindinės + atsarginės)',`${f(signalCount,0)} + ${f(signalCount,0)} = ${f(signalCount*2,0)}${signalIncomplete?' · nepilna':''}`],
-   ['Maitinimo grandinės',`${f(powerCount,0)} vnt.`],
-   ['Nepriklausomi 32 A įvadai',`${f(distribution.feeds.length,0)} vnt.`],
-   ['Stagebox',`${f(distribution.boxCount,0)} vnt.`]
+   ['UTP linijos (pagrindinės + atsarginės)',`${f(counts.main,0)} + ${f(counts.backup,0)} = ${f(counts.utp,0)}${signalIncomplete?' · nepilna':''}`],
+   ['Maitinimo grandinės',`${f(counts.circuits,0)} vnt.`],
+   ['Nepriklausomi 32 A įvadai',`${f(counts.feeds,0)} vnt.`],
+   ['Stagebox',`${f(counts.boxes,0)} vnt.`]
   );
-  if(signalIncomplete||distribution.incomplete){
-   const drawingsIncluded=(!signalIncomplete||sections.has('signalDrawing'))&&(!distribution.incomplete||sections.has('powerDrawing'));
+  if(signalIncomplete||powerIncomplete){
+   const drawingsIncluded=(!signalIncomplete||sections.has('signalDrawing'))&&(!powerIncomplete||sections.has('powerDrawing'));
    notes.unshift(drawingsIncluded?'Komutacija nepilna. Žr. ekranų brėžinius.':'Komutacija nepilna.');
   }
  }

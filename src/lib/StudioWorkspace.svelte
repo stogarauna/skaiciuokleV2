@@ -18,6 +18,7 @@
  import {drawExportFooter,exportFooterHeight} from '$lib/export-footer';
  import {createPixelMap,pixelMapDimensions,type PixelMapFormat} from '$lib/pixel-map';
  import RiggingSummary from '$lib/RiggingSummary.svelte';
+ import ConnectionSummary from '$lib/ConnectionSummary.svelte';
  import RiggingPlanner from '$lib/RiggingPlanner.svelte';
  import ProjectStart from '$lib/ProjectStart.svelte';
  import {projectTrusses} from '$lib/rigging-summary';
@@ -814,7 +815,17 @@
     <div class="canvas-bottom"><span><i></i> {tool==='size'?(pending?'Pasirinkite greta esančią siaurą panelę toje pačioje eilėje. Esc atšaukia pasirinkimą.':'Spustelėkite plačią panelę, kad ją padalintumėte, arba dvi gretimas siauras paneles, kad jas sujungtumėte.') :tool==='edit'?'Spustelėkite panelę, kad ją išimtumėte arba grąžintumėte':mode==='project'?'Tempiant ekranų centrai pritraukiami prie gairių':'Ištiesinta išklotinė · lenkimą žr. skiltyje „Lenkimas“'}</span><ZoomControls percent={zoom} onchange={value=>zoom=value} /></div>
    </div>
    <div class="display-options"><label><input type="checkbox" bind:checked={numbers} /> Panelių numeracija</label><label><input type="checkbox" bind:checked={dimensions} /> Matmenys</label><span>{screen.mixed?'1 langelis = '+f(screen.panel.widthM)+' × '+f(screen.panel.heightM)+' m':'1 panelė = 1 tinklelio langelis'}</span></div>
-   <section class="project-summary"><div class="section-heading">VISO PROJEKTO SUVESTINĖ <span>{project.screens.length} ekran.</span></div><div class="summary-grid"><div><small>Panelės</small><strong>{f(totals.n,0)} <em>vnt.</em></strong></div><div><small>LED plotas</small><strong>{f(totals.area)} <em>m²</em></strong></div><div><small>Panelių svoris{totals.missingWeight?' · nepilnas':''}</small><strong>{f(totals.weight,1)} <em>kg</em></strong></div><div><small>Galia pagal katalogą{totals.missingPower?' · nepilna':''}</small><strong>{f(totals.power/1000)} <em>kW</em></strong></div></div><RiggingSummary {project}/></section>
+   <section class="project-summary">
+    <div class="section-heading">VISO PROJEKTO SUVESTINĖ <span>{project.screens.length} ekran.</span></div>
+    <div class="summary-grid">
+     <div><small>Panelės</small><strong>{f(totals.n,0)} <em>vnt.</em></strong></div>
+     <div><small>LED plotas</small><strong>{f(totals.area)} <em>m²</em></strong></div>
+     <div><small>Panelių svoris{totals.missingWeight?' · nepilnas':''}</small><strong>{f(totals.weight,1)} <em>kg</em></strong></div>
+     <div><small>Galia pagal katalogą{totals.missingPower?' · nepilna':''}</small><strong>{f(totals.power/1000)} <em>kW</em></strong></div>
+    </div>
+    <ConnectionSummary screens={project.screens} {powerPlans} moving={!!drag}/>
+    <RiggingSummary {project}/>
+   </section>
    {/if}
    {/if}
   </main>
@@ -890,4 +901,5 @@
  .mixed-settings button{font-size:11px;padding:7px 9px}
  .tool-group button.size-tool{width:auto;font-size:11px;padding:3px 8px}
  .spec-tabs{margin-bottom:14px}
+ .project-summary>.summary-grid>div{display:flex;flex-direction:column;justify-content:space-between;font-variant-numeric:tabular-nums}
 </style>

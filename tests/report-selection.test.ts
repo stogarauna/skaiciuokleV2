@@ -87,6 +87,16 @@ test('the overview identifies the installed models beside each screen and uses i
  screen.removed=['2,0','3,0'];
  assert.match(await overview(),/Šoninis P4 plati 1 × 0,5 208 × 104 1/);
 });
+test('equipment totals distinguish screen circuits, linked stageboxes, independent feeds and UTP backups',async()=>{
+ const example=project(2);
+ Object.assign(example.screens[0],{cols:7,rows:10,powerRouting:{limitW:1600,direction:'columns',edge:'left'}});
+ Object.assign(example.screens[1],{cols:1,rows:1});
+ const text=(await pages(example,['equipment'])).flat().join(' ');
+ assert.match(text,/UTP linijos \(pagrindinės \+ atsarginės\) 3 \+ 3 = 6/);
+ assert.match(text,/Maitinimo grandinės 8 vnt\./);
+ assert.match(text,/Nepriklausomi 32 A įvadai 2 vnt\./);
+ assert.match(text,/Stagebox 3 vnt\./);
+});
 test('equipment notes list all affected screen numbers once when a numbered overview is present',async()=>{
  const example=project(2);
  for(const screen of example.screens)screen.vwxSource={layerId:'rig',wallIds:[]};
