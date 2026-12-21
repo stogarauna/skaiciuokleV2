@@ -160,15 +160,20 @@ test('legacy screens without recorded mounting and saved choices retain their eq
  s.mounting.mode='standing';
  assert.equal(mountingSummary(s).lines.length,1);
 });
-test('new manual screens start with 0.5 m slings of unknown mass, migrated screens keep prior settings',()=>{
+test('new screen slings start at 1 m and use catalogue weight, saved and legacy choices survive reopening',()=>{
  const previous={...make(8),mounting:undefined};
  const fresh=withMountSource(previous,'manual');
  const summary=mountingSummary(fresh);
  const line=summary.lines.find(l=>l.group==='slings');
- assert.equal(mountingInfo(fresh,configuredTruss(fresh)).sling,.5);
+ assert.equal(mountingInfo(fresh,configuredTruss(fresh)).sling,1);
  assert.equal(line?.quantity,8);
- assert.equal(line?.kg,null);
- assert.equal(summary.incomplete,true);
+ assert.equal(line?.kg,catalogWeights().sling1);
+ assert.equal(summary.incomplete,false);
+ for(const choice of [{slingLength:2},{customSlingM:.5},{customSlingM:1.5}]){
+  const edited={...fresh,mounting:{...fresh.mounting,...choice}};
+  const [saved]=parseProject(JSON.parse(JSON.stringify({version:1,name:'Test',screens:[edited]}))).screens;
+  assert.equal(mountingInfo(saved,configuredTruss(saved)).sling,choice.customSlingM??choice.slingLength);
+ }
  const restored=restoreMountSources({version:1,name:'Test',screens:[previous],drawings:{...emptyDrawings(),vwxModels:[{name:'T',hash:'H'}]}});
  assert.equal(mountingInfo(restored.screens[0],configuredTruss(restored.screens[0])).sling,2);
 });

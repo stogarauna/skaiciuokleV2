@@ -33,7 +33,7 @@ export function planMount(screen:Screen,files:DrawingProject):TrussLength{
  const drawing=unresolvedMount('Plane šiam ekranui nepriskirta kabinimo taškų.');
  if(rows.size)drawing.hash=files.plan;
  if(points)Object.assign(drawing,{mode:'hanging',points,reason:'Plane ekranui priskirti kabinimo taškai.',
-  sling:screen.mounting?.drawingSlingM??null,slingNote:'Plane stropų ilgis nenurodytas.'});
+  sling:screen.mounting?.drawingSlingM??null,slingUnspecified:screen.mounting?.drawingSlingM===undefined,slingNote:'Plane stropų ilgis nenurodytas.'});
  return {source:'vwx',metres:null,drawing,issue:'Iš plano taškų santvaros modelio ir ilgio nustatyti negalima.'};
 }
 
@@ -110,5 +110,5 @@ export function inferMount(screen:Screen,scene:VwxScene,parts:VwxObject[],points
   proposedSling!==undefined&&!complete?proposedSling.toLocaleString('lt-LT')+' m įrašyta '+marked.size+' iš '+walls.size+' sekcijų.':
   !proposedSling?'Brėžinyje nerastas stropų ilgis.':undefined;
  return {mode:'hanging',reason:top?'Ekrano pakabinimo įranga':assigned?'Priskirti kabinimo taškai':selected?'Pasirinkti segmentai':hangingLabel?'Sluoksnio arba klasės žyma':'Santvara virš ekrano',
-  run:[...runs].filter(n=>!/^\s*(?:None|N\/A)\s*$/i.test(n??'')).join(' / '),points,trussKey,trussName,sling,proposedSling,slingNote};
+  run:[...runs].filter(n=>!/^\s*(?:None|N\/A)\s*$/i.test(n??'')).join(' / '),points,trussKey,trussName,sling,proposedSling,slingNote,slingUnspecified:sling===null&&!lengths.size};
 }

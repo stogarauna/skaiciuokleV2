@@ -103,11 +103,19 @@ test('read explicit sling dimensions only, with units in either order',()=>{
  assert.equal(trussIdentity({...truss,trussModel:'Global Truss F45-200 Straight'}).key,'trussF45');
 });
 
+test('a hanging screen with no VWX sling label uses the screen default until edited',()=>{
+ const unmarked={...scene,ledAccessories:[]};
+ const value=(s:Screen)=>mountingInfo(s,{source:'vwx',metres:2,drawing:inferMount(s,unmarked,[truss],2,false,false)}).sling;
+ assert.equal(value(screen),1);
+ assert.equal(value({...screen,mounting:{...screen.mounting!,drawingSlingM:1.5}}),1.5);
+});
+
 test('a partial sling label needs confirmation, other layers do not supply missing sections',()=>{
  const partial={...scene,ledAccessories:[scene.ledAccessories![0],{...scene.ledAccessories![1],layerId:'other'}]};
  const found=inferMount(screen,partial,[truss],2,false,false);
  assert.equal(found.proposedSling,.4);
  assert.equal(found.sling,null);
+ assert.equal(mountingInfo(screen,{source:'vwx',metres:2,drawing:found}).sling,null);
  assert.match(found.slingNote!,/1 iš 2/);
  const updated={...screen,mounting:{...screen.mounting!,drawingSlingM:.4}};
  assert.equal(inferMount(updated,partial,[truss],2,false,false).sling,.4);
@@ -115,6 +123,7 @@ test('a partial sling label needs confirmation, other layers do not supply missi
  const mixed={...scene,ledAccessories:[scene.ledAccessories![0],{...scene.ledAccessories![1],name:'Sling 2m'}]};
  const conflict=inferMount(screen,mixed,[truss],2,false,false);
  assert.equal(conflict.sling,null);
+ assert.equal(mountingInfo(screen,{source:'vwx',metres:2,drawing:conflict}).sling,null);
  assert.equal(conflict.proposedSling,undefined);
  assert.match(conflict.slingNote!,/skirtingi/);
 });
@@ -184,6 +193,7 @@ test('plan mode uses only visible assigned marks and never implies an unrecorded
  const view=await readMountView(plan,files,mountingDrawingReader(async()=>scene));
  assert.equal(view?.plan?.drawing?.points,1);
  assert.equal(view?.plan?.drawing?.sling,null);
+ assert.equal(mountingInfo(plan,view!.plan!).sling,1);
  assert.equal(view?.plan?.drawing?.trussKey,null);
  assert.equal(view?.plan?.metres,null);
  assert.equal(supportLoads(plan,undefined,view?.plan).ready,false);

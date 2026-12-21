@@ -42,7 +42,7 @@ test('one shared truss and motor kit count once and all legacy exclusions are ig
  assert.deepEqual(warnings,[]);
  assert.deepEqual(rows.map(r=>[r.name,r.rigging,r.screens,r.total]),[
   ['Motorai',4,0,4],['Stropai 2 m',8,8,16],['Šekeliai',12,16,28],
-  ['Global Truss F45',12,0,12],['Stropai 0,5 m',0,8,8],['Pakabinimo rėmai 1 m · P4',0,8,8]
+  ['Global Truss F45',12,0,12],['Stropai 1 m',0,8,8],['Pakabinimo rėmai 1 m · P4',0,8,8]
  ]);
  assert.deepEqual(rigInventory(legacy,await projectTrusses(legacy,read)).rows,rows);
  const restored=parseProject(JSON.parse(JSON.stringify(p)));
@@ -63,7 +63,7 @@ test('Standing screens do not consume hanging hardware. Zero and custom counts a
  assert.equal(rows.find(r=>r.name==='Šekeliai')?.screens,0);
  assert.equal(rows.find(r=>r.name==='Stropai 2 m')?.total,8);
  assert.equal(rows.find(r=>r.name.includes('rėmai'))?.total,4);
- assert.equal(rows.some(r=>r.name==='Stropai 0,5 m'),false);
+ assert.equal(rows.some(r=>r.name==='Stropai 1 m'),false);
  assert.deepEqual(riggingRows(p,trusses).map(r=>r.slice(3,5)),[['0 × 2 m','0 vnt.']]);
 });
 test('the unified screen table, inventory, weight and PDF agree when lengths or quantities change',async()=>{

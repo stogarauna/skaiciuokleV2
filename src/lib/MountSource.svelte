@@ -3,7 +3,7 @@
  import type {DrawingProject} from './drawing-project';
  import type {ReportTruss} from './rigging-summary';
  import {rigEdited,rigLimit,type Rig} from './rigs';
- import {defaultMounting,enteredSlingWeight,trussUnitWeight,withSupportCount,type EquipmentWeights,type DrawingMount,type Mounting,type hangingPlan} from './mounting';
+ import {defaultMounting,defaultScreenSlingM,enteredSlingWeight,trussUnitWeight,withSupportCount,type EquipmentWeights,type DrawingMount,type Mounting,type hangingPlan} from './mounting';
  import TrussPicker from './TrussPicker.svelte';
  import TrussWeight from './TrussWeight.svelte';
  import {mountScreen,withMountSource} from './drawing-mount';
@@ -157,12 +157,14 @@
   </td>
   <td>
    <input type="number" aria-label={'Stropų ilgis, m'+suffix} required={!fromDrawing} min="0.001" max="1000" step="any"
+    title={info.slingUnspecified?'Brėžinyje ilgis nenurodytas. Taikomas pradinis ilgis '+f(defaultScreenSlingM)+' m.':info.sling===null?info.slingNote:undefined}
     placeholder="?" value={info.sling??''} on:keydown={commitOnEnter} on:change={e=>setLength(e.currentTarget,slingKey)}/>
    {#if fromDrawing&&m.drawingSlingM}
     <button class="more" type="button" aria-label={'Grąžinti stropų ilgį iš brėžinio'+suffix} on:click={()=>onchange({...m,drawingSlingM:undefined})}>↶ Auto</button>
    {:else if fromDrawing&&info.sling===null&&plan.slingCount}
-    <button class="more" type="button" aria-label={'Patvirtinti '+f(info.proposedSling??.5)+' m visam ekranui'+suffix} title={info.slingNote}
-     on:click={()=>onchange({...m,drawingHash:hash,drawingSlingM:info.proposedSling??.5})}>+ {f(info.proposedSling??.5)} m</button>
+    {@const proposed=info.proposedSling??defaultScreenSlingM}
+    <button class="more" type="button" aria-label={'Patvirtinti '+f(proposed)+' m visam ekranui'+suffix} title={info.slingNote}
+     on:click={()=>onchange({...m,drawingHash:hash,drawingSlingM:proposed})}>+ {f(proposed)} m</button>
    {/if}
   </td>
   <td>

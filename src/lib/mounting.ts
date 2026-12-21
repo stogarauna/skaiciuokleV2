@@ -79,7 +79,8 @@ export interface Mounting {
 export function frameWeight(name:string,length:0.5|1){return frameWeights[name]?.[length===.5?0:1]??null;}
 export const defaultMounting=():Mounting=>({mode:'hanging',truss:'trussF45',slingLength:2,length:0,shackles:0,sling1:0,sling2:0,sling3:0,frames:0,frameKg:null});
 // An older screen with no recorded mounting still means a 2 m sling.
-export const newMounting=():Mounting=>({...defaultMounting(),customSlingM:.5});
+export const defaultScreenSlingM=1;
+export const newMounting=():Mounting=>({...defaultMounting(),slingLength:defaultScreenSlingM});
 export function hangingPlan(s:Screen){
  const width=stats(s).width,halfUnits=Math.round(width*2);
  const supported=Math.abs(width*2-halfUnits)<1e-7;
@@ -105,7 +106,7 @@ export type DrawingMount={
  mode:Mounting['mode']|'unknown';reason:string;points:number;run:string;
  hash?:string;shared?:boolean;
  trussName:string;trussKey:Mounting['truss']|null;sling:number|null;
- slingNote?:string;proposedSling?:number;
+ slingNote?:string;proposedSling?:number;slingUnspecified?:boolean;
 };
 export type TrussLength={metres:number|null;source:'width'|'manual'|'vwx'|'confirmed'|'bounds';issue?:string;pointIssue?:string;drawing?:DrawingMount;shared?:Rig};
 // Accept straight product codes, including VWX symbols and the F34300P naming order.
@@ -147,7 +148,10 @@ export function mountingInfo(s:Screen,t:TrussLength):DrawingMount{
  const info=t.shared?{...base,shared:true,mode:'hanging' as const,reason:'Priskirta projekto santvara.',
   trussName:t.shared.model,trussKey:trussModelKey(t.shared.model),run:t.shared.name,
   sling:base.sling??m.drawingSlingM??null}:base;
- return info.mode==='hanging'&&m.source==='drawing'&&m.drawingSupportCount!==undefined?{...info,points:m.drawingSupportCount}:info;
+ if(info.mode!=='hanging'||m.source!=='drawing')return info;
+ // Apply the project default only when no length was given. Partial or conflicting labels still require confirmation.
+ return {...info,points:m.drawingSupportCount??info.points,
+  sling:info.sling??(info.slingUnspecified?defaultScreenSlingM:null)};
 }
 export function trussUnitWeight(s:Screen,info:DrawingMount,weights:EquipmentWeights){
  const m=s.mounting;
