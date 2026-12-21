@@ -26,6 +26,8 @@
  import Transport from './Transport.svelte';
  import {vehicles,trucksOf,fleetOf,type Box,type Plan,type Fleet} from './transport';
  export let boxes:Box[],admin:boolean,plan:Fleet,onchange:(f:Fleet,record?:boolean)=>void;
+ export let onexport:(opener:HTMLButtonElement)=>void;
+ export let exportLevel:number|'all'='all';
  export let onclear:(()=>void)|undefined=undefined;
  $: trucks=trucksOf(plan);
  $: active='trucks' in plan?plan.active:0;
@@ -67,7 +69,7 @@
 {/if}
 {#if feedback}<p role="status">{feedback}</p>{/if}
 {#key active}
- <Transport {rules} onsize={size} {boxes} plan={current} onchange={change} onsplit={(a,b)=>append(b,a)}/>
+ <Transport {onexport} bind:exportLevel {rules} onsize={size} {boxes} plan={current} onchange={change} onsplit={(a,b)=>append(b,a)}/>
 {/key}
 <style>
  .fleet{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin-bottom:1rem}

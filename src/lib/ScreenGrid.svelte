@@ -3,6 +3,7 @@
  import type {Screen} from './project';
 
  export let screen:Screen;
+ export let gradientId='panel-fill';
  export let selected:boolean, numbers:boolean, projectView:boolean;
  export let tool:'select'|'edit'|'size';
  export let pending:{id:string;c:number;r:number}|null;
@@ -32,7 +33,7 @@
   on:keydown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();oncell(screen.id,c,r,span,off);}}}
   style={`cursor:${tool==='select'?(projectView?'grab':'pointer'):'crosshair'}`}>
   <rect x={c*screen.panel.widthM+0.008} y={r*screen.panel.heightM+0.008} width={width-0.016} height={screen.panel.heightM-0.016} rx="0.018"
-   fill={off?'#141c26':screen.mixed&&span===1?'#2c4c63':'url(#panel-fill)'}
+   fill={off?'#141c26':screen.mixed&&span===1?'#2c4c63':'url(#'+gradientId+')'}
    stroke={off?'#344254':selected?'#4c9b9c':'#456071'} stroke-width="0.009" stroke-dasharray={off?'0.04 0.03':undefined}/>
   {#if focused}<rect data-size-selection x={c*screen.panel.widthM+0.014} y={r*screen.panel.heightM+0.014}
    width={width-0.028} height={screen.panel.heightM-0.028} rx="0.014" fill="#775e2f" stroke="#ffd479" stroke-width="0.018" pointer-events="none"/>{/if}

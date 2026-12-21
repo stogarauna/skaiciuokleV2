@@ -2,6 +2,8 @@
  import {caseKey,type CaseRules} from './case-needs';
  export let rules:CaseRules,onsize:(key:string,n:number|null)=>void;
  import Transport3D from './Transport3D.svelte';
+ export let onexport:(opener:HTMLButtonElement)=>void;
+ export let exportLevel:number|'all'='all';
  let three=true;
  export let onsplit:(current:Plan,next:Plan)=>void;
  import {isScreenCase,newLine,splitRemainder,vehicles,totals,validBox,validPlan,type Line,pack,fits,supports,type Box,type Plan,type Place} from './transport';
@@ -14,6 +16,7 @@
  $: result=pack(plan);
  $: levels=Math.max(1,...result.placed.map(p=>p.level));
  $: if(level>levels)level=1;
+ $: exportLevel=three?'all':level;
  $: stats=totals(plan,result.placed);
  $: count=plan.lines.reduce((a,b)=>a+b.qty,0);
  function settings(changes:Partial<Plan>,record=true){
@@ -138,7 +141,8 @@
  {/if}
  {#if stats.unknown}<strong class="warn">Nežinomas {stats.unknown} pakrautų dėžių svoris. Bendro svorio patikrinti negalima.</strong>{/if}
  {#if stats.kg>stats.capacity}<strong class="warn">Keliamoji galia viršyta {f(stats.kg-stats.capacity)} kg.</strong>{/if}
- <div class="row"><button aria-pressed={three} on:click={()=>three=true}>3D</button><button aria-pressed={!three} on:click={()=>three=false}>2D</button>{#if !three}<label>Sluoksnis<select bind:value={level}>{#each Array(levels) as _,i}<option value={i+1}>{i+1}</option>{/each}</select></label>{/if}<button disabled={!active||plan.lines[active.line].rotate===false} on:click={()=>active&&move({...active,l:active.w,w:active.l})}>Pasukti 90°</button><button disabled={!count} on:click={()=>settings({order:'compact'})}>Išdėstyti automatiškai</button></div>
+ <div class="row"><button aria-pressed={three} on:click={()=>three=true}>3D</button><button aria-pressed={!three} on:click={()=>three=false}>2D</button>{#if !three}<label>Sluoksnis<select bind:value={level}>{#each Array(levels) as _,i}<option value={i+1}>{i+1}</option>{/each}</select></label>{/if}<button disabled={!active||plan.lines[active.line].rotate===false} on:click={()=>active&&move({...active,l:active.w,w:active.l})}>Pasukti 90°</button><button disabled={!count} on:click={()=>settings({order:'compact'})}>Išdėstyti automatiškai</button>
+  <button type="button" aria-haspopup="dialog" disabled={!count} on:click={e=>onexport(e.currentTarget)}>Eksportuoti 2D planą</button></div>
  {#if three}
  <Transport3D {plan} placed={result.placed} {selected} onselect={b=>{selected=b.key;level=b.level;}} onmove={move}/>
  {#if active}<small>{plan.lines[active.line].name} · {active.l} × {active.w} × {active.h} cm · {active.level} sluoksnis</small>{/if}

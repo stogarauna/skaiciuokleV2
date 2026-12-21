@@ -1,22 +1,20 @@
 <script lang="ts">
  import {emptyRules,type CaseRules} from './case-needs';
  import Transport from '$lib/TransportFleet.svelte';
- import type {Box as CargoBox} from '$lib/transport';
+ import {trucksOf,type Box as CargoBox} from '$lib/transport';
  import {replaceState} from '$app/navigation';
  import ProjectPixelMap from '$lib/ProjectPixelMap.svelte';
  import ProjectTextField from '$lib/ProjectTextField.svelte';
  import ReportExportDialog from '$lib/ReportExportDialog.svelte';
  import type {ReportSelection} from '$lib/report-sections';
  import {defaultProjectRevision,exportMark,getProjectRevision,maxRevisionLength,projectCopyright,reportDateVersion} from '$lib/export-mark';
- import {mapColor,validRegions} from '$lib/map-layout';
+ import {validRegions} from '$lib/map-layout';
  import {stripPreset,stackStrips,shareSavedSplits} from '$lib/screen-parts';
  import {stageboxPlan} from '$lib/stagebox';
  import PanelSpecs from '$lib/PanelSpecs.svelte';
  import ScreenGrid from '$lib/ScreenGrid.svelte';
  import {compatiblePair,enableMixed,disableMixed,autoPlaceMixed,mergeCabinets,splitCabinet,reconcileMixed,cabinetCounts} from '$lib/mixed-panels';
- import {downloadDXF} from '$lib/dxf';
- import {drawExportFooter,exportFooterHeight} from '$lib/export-footer';
- import {createPixelMap,pixelMapDimensions,type PixelMapFormat} from '$lib/pixel-map';
+ import {frontPNG,type DrawingViews,type FohView} from '$lib/project-export';
  import RiggingSummary from '$lib/RiggingSummary.svelte';
  import ConnectionSummary from '$lib/ConnectionSummary.svelte';
  import RiggingPlanner from '$lib/RiggingPlanner.svelte';
@@ -39,9 +37,11 @@
  import ZoomControls from '$lib/ZoomControls.svelte';
  import {screenCentreOffset,snapScreenPosition,type CentreGuides} from '$lib/screen-alignment';
  import {angleIssue,geometry} from '$lib/geometry';
- import {onMount,tick} from 'svelte';
+ import {onMount,tick,type Snippet} from 'svelte';
  import {defaultProjectName,emptyProject,hasProjectContent,makeScreen,stats,parseProject,resolvePanelDepth,uid,type Panel,type Screen,type Project} from '$lib/project';
  export let betaTitle='';
+ export let children:Snippet<[{project:Project;updateBeta:typeof updateBeta;undo:typeof undo;redo:typeof redo;canUndo:boolean;canRedo:boolean}]>|undefined=undefined;
+ export let fohView:FohView|undefined=undefined;
  export let data:{caseRules?:CaseRules;cargo?:CargoBox[];canManageCargo?:boolean;catalogNotice?:string|null;panels:Panel[];equipmentWeights:EquipmentWeights;user:{username:string;role:'admin'|'user'}};
  $: catalog=data.panels;
  $: depthCatalog=data.catalogNotice?[]:catalog;
@@ -83,6 +83,7 @@
  $: hasRigs=!!project.rigs?.length;
  $: hasContent=hasProjectContent(project);
  $: clearDisabled=!ready||drawingBusy||fileBusy||opening;
+ $: hasCargo=!!project.transport&&trucksOf(project.transport).some(plan=>plan.lines.length);
  $: hasTransport=!!project.transport||!!Object.keys(project.caseRules?.sizes??{}).length||!!Object.keys(project.caseRules?.links??{}).length;
  $: hasDrawings=!!(project.drawings?.files.length||project.drawings?.vwxModels?.length);
  $: starting=!betaTitle&&!project.screens.length&&!hasDrawings&&!hasRigs&&(mode==='screen'||mode==='project');
@@ -110,7 +111,8 @@
   routingViewButton?.focus();
  }
  let reportDialog:ReportExportDialog;
- let pixelMapBusy=false;
+ let mapper:ProjectPixelMap|undefined;
+ let drawingViews:DrawingViews={};
  let signalMap=false;
  let cutting=false;
  let selectedPiece='';
@@ -170,7 +172,6 @@
  $: if(pending&&(tool!=='size'||selected!==pending.id||!['screen','project'].includes(mode)))pending=null;
  $: actualModels=screen?.mixed?cabinetCounts(screen):[];
  $: result=screen?stats(screen):null;
- $: mappingSize=screen?pixelMapDimensions(screen):null;
  $: ratioRows=screen?Math.max(1,Math.min(100,Math.floor(5000/screen.cols),Math.round(screen.cols*screen.panel.widthM*9/(16*screen.panel.heightM)))):1;
  $: ratioExact=screen?Math.abs(screen.cols*screen.panel.widthM*9-ratioRows*screen.panel.heightM*16)<1e-8:false;
  $: totals=project.screens.reduce((a,s)=>{const t=stats(s);return {n:a.n+t.n,area:a.area+t.area,weight:a.weight+(t.weight??0),power:a.power+(t.power??0),missingWeight:a.missingWeight||(t.n>0&&t.weight===null),missingPower:a.missingPower||(t.n>0&&t.power===null)};},{n:0,area:0,weight:0,power:0,missingWeight:false,missingPower:false});
@@ -536,14 +537,14 @@
   style.removeProperty('--led-print-date-version');
   style.removeProperty('--led-print-mark');
  }
- let rigReportBusy=false;
- async function openReport(button:HTMLButtonElement){
-  if(project.screens.length)return reportDialog.open(button);
-  if(!hasRigs||rigReportBusy)return;
-  rigReportBusy=true;
-  try{await exportPDF(['equipment']);}
-  catch{message='Nepavyko sukurti riggingo PDF. Bandykite dar kartą.';}
-  finally{rigReportBusy=false;}
+ let transportLevel:number|'all'='all';
+ function openExport(button:HTMLButtonElement){
+  const level=mode==='transport'?transportLevel:'all';
+  const initial=fohView?'foh':mode==='transport'?'transport':mode==='importPlan'?'import':
+   mode==='geometry'?'geometry':mode==='pixelMap'||signalMap?'map':'report';
+  const whole=mode==='geometry'?sectionOverview('geometry',sectionViews,baseView):baseView==='project';
+  reportDialog.open(button,{initial,whole,level,screenIndex:project.screens.indexOf(screen),
+   target:mapper?.exportTarget()??'screen',numbers,dimensions});
  }
  async function exportPDF(selection:ReportSelection){
   const snapshot=structuredClone(project);
@@ -562,50 +563,46 @@
   download(doc.output('blob'),pdfFilename(snapshot.name,selection));
  }
 
- async function exportPixelMap(format:PixelMapFormat){
-  if(!screen||pixelMapBusy)return;
-  const target=screen;
-  const {width,height}=pixelMapDimensions(target);
-  pixelMapBusy=true;
+ let artwork:{screens:Screen[];whole:boolean;numbered:boolean;measured:boolean;bounds:{x:number;y:number;width:number;height:number};viewBox:string}|undefined;
+ let printSvg:SVGSVGElement;
+ async function exportFront(screens:Screen[],whole:boolean,width:number,numbered:boolean,measured:boolean){
+  // Frame the full selection independently of the editor's zoom, guides and current tool.
+  const left=Math.min(...screens.map(s=>s.x)),top=Math.min(...screens.map(s=>s.y));
+  const right=Math.max(...screens.map(s=>s.x+s.cols*s.panel.widthM));
+  const bottom=Math.max(...screens.map(s=>s.y+s.rows*s.panel.heightM));
+  const bounds={x:left-1.3,y:top-1.3,width:right-left+2.6,height:bottom-top+2.6};
+  artwork={screens,whole,numbered,measured,bounds,viewBox:Object.values(bounds).join(' ')};
   try{
-   const {blob,filename}=await createPixelMap(target,format,project.pixelMap?.style,mapColor(target,project.screens.indexOf(target)),exportMark(project));
-   download(blob,filename);
-  }catch{
-   message=`Nepavyko eksportuoti ${width} × ${height} px pikselių žemėlapio ${format.toUpperCase()} formatu.`;
-  }finally{
-   pixelMapBusy=false;
-  }
- }
- function exportDXF(){try{downloadDXF(visible,mode==='project'?project.name:screen.name,depthCatalog,project.revision);}catch{message='Nepavyko eksportuoti DXF.';}}
- async function exportPNG(){
-  if(!svg)return;
-  const mark=exportMark(project);
-  const width=2000,drawingHeight=1400,footer=exportFooterHeight(width);
-  const clone=svg.cloneNode(true) as SVGSVGElement;
-  clone.querySelectorAll('[data-centre-guides],[data-size-selection]').forEach(node=>node.remove());
-  clone.setAttribute('xmlns','http://www.w3.org/2000/svg');
-  clone.setAttribute('width',String(width));
-  clone.setAttribute('height',String(drawingHeight));
-  const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)],{type:'image/svg+xml'}));
-  try{
-   const img=new Image();
-   img.src=url;
-   await img.decode();
-   const canvas=document.createElement('canvas');
-   canvas.width=width;
-   canvas.height=drawingHeight+footer;
-   const ctx=canvas.getContext('2d');
-   if(!ctx)throw Error('Nepavyko sukurti brėžinio.');
-   ctx.fillStyle='#10151d';
-   ctx.fillRect(0,0,width,drawingHeight);
-   ctx.drawImage(img,0,0);
-   drawExportFooter(ctx,mark,width,drawingHeight,footer);
-   const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/png'));
-   if(!blob)throw Error('Nepavyko sukurti PNG.');
-   download(blob,'LED-2D-planas.png');
-  }catch{message='Nepavyko eksportuoti PNG.';}finally{URL.revokeObjectURL(url);}
+   await tick();
+   return await frontPNG(printSvg,width,exportMark(project));
+  }finally{artwork=undefined;}
  }
 </script>
+
+{#snippet screenArt(items:Screen[],projectView:boolean,printing:boolean,numbered:boolean,measured:boolean)}
+     {@const gridId=printing?'export-dots':'dots'}
+     {@const gradientId=printing?'export-fill':'panel-fill'}
+     <defs><pattern id={gridId} width="0.25" height="0.25" patternUnits="userSpaceOnUse"><circle cx="0.01" cy="0.01" r="0.007" fill="#35404f" /></pattern><linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#254c55"/><stop offset="1" stop-color="#1b313f"/></linearGradient></defs>
+     {#if printing&&artwork}<rect {...artwork.bounds} fill="url(#export-dots)"/>
+     {:else}<rect x={bounds.minX-boxW*2} y={bounds.minY-boxH*2} width={boxW*5} height={boxH*5} fill="url(#dots)" />{/if}
+     {#each items as s}
+      {@const t=stats(s)}{@const w=s.cols*s.panel.widthM}{@const h=s.rows*s.panel.heightM}
+      <g transform={`translate(${s.x},${s.y})`}>
+       <text x="0" y="-0.48" fill={s.id===selected?'#65dece':'#bac5d2'} font-size="0.115" font-family="Arial,sans-serif" font-weight="600">{s.name.toUpperCase()}</text>
+       <text x={w} y="-0.48" text-anchor="end" fill="#7f91a6" font-size="0.1" font-family="Arial,sans-serif">{t.pxW} × {t.pxH} px</text>
+       <ScreenGrid screen={s} selected={s.id===selected} numbers={numbered} {projectView} {gradientId} tool={printing?'select':tool} pending={printing?null:pending} ondrag={startDrag} oncell={editCell}/>
+       {#if measured}<g stroke="#657789" stroke-width="0.008" fill="none"><path d={`M 0 -0.12 V -0.3 M 0 -0.22 H ${w} M ${w} -0.12 V -0.3`} /><path d={`M ${w+0.12} 0 H ${w+0.3} M ${w+0.22} 0 V ${h} M ${w+0.12} ${h} H ${w+0.3}`} /></g><text x={w/2} y="-0.27" text-anchor="middle" fill="#d1dbe5" font-size="0.1" font-family="Arial,sans-serif">{f(w)} m</text><text x={w+0.37} y={h/2} fill="#d1dbe5" font-size="0.1" font-family="Arial,sans-serif">{f(h)} m</text>{/if}
+       <text x={w/2} y={h+0.3} text-anchor="middle" fill="#71869a" font-size="0.095" font-family="Arial,sans-serif">{s.mixed?s.panel.name+' + '+f(s.mixed.large.widthM)+' m':s.panel.name} · {t.n} panelių</text>
+      </g>
+     {/each}
+{/snippet}
+{#if artwork}
+ <div hidden>
+  <svg bind:this={printSvg} viewBox={artwork.viewBox}>
+   {@render screenArt(artwork.screens,artwork.whole,true,artwork.numbered,artwork.measured)}
+  </svg>
+ </div>
+{/if}
 
 {#snippet routingViewHeader()}
  <ModelViewBar title={`2D vaizdas · ${showRoutingModel?'Visas modelis':screen.name}`} overview={showRoutingModel}
@@ -631,7 +628,8 @@
    <span><i></i> {drawingBusy?'Ruošiami brėžiniai…':saveState||'2D darbo aplinka'}</span>
   </div>
   <div class="header-actions"><label class="button secondary">↥ <span>Atidaryti</span><input class="file-input" type="file" accept=".zip,.json,application/zip,application/json" on:change={importJSON} /></label><button class="secondary" disabled={fileBusy||drawingBusy||opening} on:click={exportJSON}>↓ <span>{fileBusy?'Išsaugoma…':'Išsaugoti'}</span></button>
-   <button class="primary" aria-label="Suvestinė" aria-haspopup={project.screens.length?'dialog':undefined} on:click={e=>openReport(e.currentTarget)} disabled={rigReportBusy||(!project.screens.length&&!hasRigs)}>↓ <span>{rigReportBusy?'Ruošiamas PDF…':'Suvestinė'}</span></button>
+   <button class="primary" aria-haspopup="dialog" aria-label="Eksportuoti" on:click={e=>openExport(e.currentTarget)}
+    disabled={opening||fileBusy||drawingBusy||(!project.screens.length&&!hasRigs&&!hasDrawings&&!hasCargo&&!project.fohDiagram?.devices.length)}>↓ <span>Eksportuoti</span></button>
    {#if data.user.role==='admin'}<a href="/admin" class="button secondary">Administravimas</a>{/if}<form method="POST" action="/logout"><button class="secondary" title={data.user.username}>Atsijungti</button></form></div>
  </header>
  {#if updateAvailable}
@@ -712,23 +710,23 @@
    {#if ready&&(drawingsVisited||starting)}
     <div hidden={mode!=='importPlan'}>
     {#key drawingRevision}
-    <PlanImport bind:this={planImport} onstart={()=>mode='importPlan'} onrigging={openRigging}
+    <PlanImport bind:this={planImport} bind:exportViews={drawingViews} onstart={()=>mode='importPlan'} onrigging={openRigging}
      {pointRequest} revision={project.revision} selectedScreen={screen} overview={sectionOverview('importPlan',sectionViews,baseView)} ontoggle={()=>toggleSection('importPlan')} visible={mode==='importPlan'} initial={project.drawings} onchange={saveDrawings} onclear={()=>clearProjectContent('drawings')} clearDisabled={fileBusy||opening} bind:busy={drawingBusy} screens={project.screens} {catalog} apply={applyDrawingScreens}/>
     {/key}
     </div>
    {/if}
    {#if !starting&&mode!=='importPlan'}
    {#if betaTitle}
-    <slot {project} {updateBeta} {download} {undo} {redo} canUndo={undoStack.length>0} canRedo={redoStack.length>0}/>
+    {@render children?.({project,updateBeta,undo,redo,canUndo:undoStack.length>0,canRedo:redoStack.length>0})}
    {:else if mode==='transport'}
     {#key transportRevision}
-     <Transport boxes={data.cargo??[]} bind:sharedCases panels={catalog} screens={project.screens} edits={project.caseRules??emptyRules()}
+     <Transport onexport={openExport} bind:exportLevel={transportLevel} boxes={data.cargo??[]} bind:sharedCases panels={catalog} screens={project.screens} edits={project.caseRules??emptyRules()}
       onrules={caseRules=>changeProject({...project,caseRules})} admin={!!data.canManageCargo} plan={project.transport??{vehicle:6,lines:[]}}
       onclear={hasTransport?clearTransport:undefined} onchange={(transport,record)=>changeProject({...project,transport},record)}/>
     {/key}
    {:else if mode==='pixelMap'||signalMap}
     {#key mode}
-     <ProjectPixelMap {project} selected={screen?.id??''} onselect={id=>selected=id} onchange={changeProject} {download}
+     <ProjectPixelMap bind:this={mapper} {project} selected={screen?.id??''} onselect={id=>selected=id} onchange={changeProject}
       bind:cutting bind:selectedPiece {preset} onstack={stackOutput} onroute={signalMap?()=>signalMap=false:undefined}
       onundo={undoStack.length?undo:undefined} onredo={redoStack.length?redo:undefined}/>
     {/key}
@@ -768,7 +766,7 @@
      {/key}
     </div>
    {:else if mode==='geometry'}
-    {#key screen.id}<Geometry {screen} screens={project.screens} projectName={project.name} revision={project.revision} overview={sectionOverview('geometry',sectionViews,baseView)} ontoggle={()=>toggleSection('geometry')} {catalog} onchange={angle=>update({curvature:{angleDeg:angle}})} />{/key}
+    {#key screen.id}<Geometry {screen} screens={project.screens} projectName={project.name} overview={sectionOverview('geometry',sectionViews,baseView)} ontoggle={()=>toggleSection('geometry')} {catalog} onchange={angle=>update({curvature:{angleDeg:angle}})} />{/key}
    {:else}
    <div class="canvas-frame">
     <div class="canvas-toolbar"><div class="tool-group"><button title="Pasirinkti ir perkelti ekraną" aria-label="Pasirinkti" class:tool-active={tool==='select'} on:click={()=>tool='select'}>↖</button><button title="Įjungti arba išjungti paneles" aria-label="Redaguoti paneles" class:tool-active={tool==='edit'} on:click={()=>tool='edit'}>▧</button>
@@ -780,30 +778,10 @@
      {#if mode==='project'&&(project.drawings?.front||project.drawings?.plan)}
       <button class="export-image" type="button" disabled={layoutBusy||!!drag} on:click={arrangeProject}>Išdėstyti pagal brėžinį</button>
      {/if}
-     {#if mode==='screen' && mappingSize}
-      <div class="pixel-map-exports" role="group" aria-label="Pikselių žemėlapis">
-       <span>Pikselių žemėlapis · {mappingSize.width} × {mappingSize.height} px</span>
-       <button class="export-image" type="button" aria-label="Atsisiųsti pikselių žemėlapį PNG formatu" disabled={pixelMapBusy} on:click={()=>exportPixelMap('png')}>↓ PNG</button>
-       <button class="export-image" type="button" aria-label="Atsisiųsti pikselių žemėlapį JPG formatu" disabled={pixelMapBusy} on:click={()=>exportPixelMap('jpg')}>↓ JPG</button>
-      </div>
-     {/if}
-     <button class="export-image" aria-label="Atsisiųsti brėžinį PNG formatu" on:click={exportPNG}>↓ Brėžinys PNG</button>
-     <button class="export-image" on:click={exportDXF}>↓ DXF R12</button>
     </div></div>
     <div class="drawing-area">
     <svg bind:this={svg} {viewBox} aria-label="LED ekranų 2D brėžinys" on:pointermove={moveDrag} on:pointerup={endDrag} on:pointercancel={endDrag} on:lostpointercapture={endDrag}>
-     <defs><pattern id="dots" width="0.25" height="0.25" patternUnits="userSpaceOnUse"><circle cx="0.01" cy="0.01" r="0.007" fill="#35404f" /></pattern><linearGradient id="panel-fill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#254c55"/><stop offset="1" stop-color="#1b313f"/></linearGradient></defs>
-     <rect x={bounds.minX-boxW*2} y={bounds.minY-boxH*2} width={boxW*5} height={boxH*5} fill="url(#dots)" />
-     {#each visible as s}
-      {@const t=stats(s)}{@const w=s.cols*s.panel.widthM}{@const h=s.rows*s.panel.heightM}
-      <g transform={`translate(${s.x},${s.y})`}>
-       <text x="0" y="-0.48" fill={s.id===selected?'#65dece':'#bac5d2'} font-size="0.115" font-family="Arial,sans-serif" font-weight="600">{s.name.toUpperCase()}</text>
-       <text x={w} y="-0.48" text-anchor="end" fill="#7f91a6" font-size="0.1" font-family="Arial,sans-serif">{t.pxW} × {t.pxH} px</text>
-       <ScreenGrid screen={s} selected={s.id===selected} {numbers} projectView={mode==='project'} {tool} {pending} ondrag={startDrag} oncell={editCell}/>
-       {#if dimensions}<g stroke="#657789" stroke-width="0.008" fill="none"><path d={`M 0 -0.12 V -0.3 M 0 -0.22 H ${w} M ${w} -0.12 V -0.3`} /><path d={`M ${w+0.12} 0 H ${w+0.3} M ${w+0.22} 0 V ${h} M ${w+0.12} ${h} H ${w+0.3}`} /></g><text x={w/2} y="-0.27" text-anchor="middle" fill="#d1dbe5" font-size="0.1" font-family="Arial,sans-serif">{f(w)} m</text><text x={w+0.37} y={h/2} fill="#d1dbe5" font-size="0.1" font-family="Arial,sans-serif">{f(h)} m</text>{/if}
-       <text x={w/2} y={h+0.3} text-anchor="middle" fill="#71869a" font-size="0.095" font-family="Arial,sans-serif">{s.mixed?s.panel.name+' + '+f(s.mixed.large.widthM)+' m':s.panel.name} · {t.n} panelių</text>
-      </g>
-     {/each}
+     {@render screenArt(visible,mode==='project',false,numbers,dimensions)}
      {#if drag}
       <g data-centre-guides aria-hidden="true" pointer-events="none" stroke="#ffd479" stroke-width="1.5" stroke-dasharray="6 4">
        {#if drag.guides.x!==null}<line data-centre-guide="x" x1={drag.guides.x} x2={drag.guides.x} y1={bounds.minY-0.5} y2={bounds.maxY+0.5} vector-effect="non-scaling-stroke"/>{/if}
@@ -848,7 +826,8 @@
  </div>
 </div>
 {#if message}<div class="toast" role="status">{message}{#if project===clearedProject&&undoStack.length}<button class="undo-clear" on:click={()=>{undo();message='';}}>Atšaukti išvalymą</button>{:else if project===mergedRiserProject&&undoStack.length}<button class="undo-clear" on:click={()=>{undo();message='';}}>Atšaukti sujungimą</button>{/if}<button aria-label="Uždaryti pranešimą" on:click={()=>message=''}>×</button></div>{/if}
-<ReportExportDialog bind:this={reportDialog} onexport={exportPDF}/>
+<ReportExportDialog bind:this={reportDialog} {project} catalog={depthCatalog} {download} onexport={exportPDF} onfront={exportFront}
+ {drawingViews} {planImport} {fohView} onprepare={()=>drawingsVisited=true}/>
 {#if showCatalog}
  <div class="modal-backdrop"><div class="catalog-modal" use:focusModal role="dialog" aria-modal="true" aria-label="Panelių katalogas" tabindex="-1"><div class="modal-header"><div><span class="eyebrow">ĮRANGOS BIBLIOTEKA</span><h2>Panelių katalogas <small>{catalog.length} modelių</small></h2></div><button aria-label="Uždaryti katalogą" on:click={()=>{showCatalog=false;}}>×</button></div><div class="catalog-tools"><input aria-label="Ieškoti panelių" placeholder="Ieškoti pagal modelį…" bind:value={query}/>{#if data.user.role==='admin'}<a class="button secondary" href="/admin">Administravimas</a>{/if}</div>
  <div class="catalog-grid">{#each filtered as p}<article class="catalog-card"><span class="mini-panel">▦</span><h3>{p.name}</h3><p>{f(p.widthM*1000,0)} × {f(p.heightM*1000,0)}{p.depthM?` × ${f(p.depthM*1000)}`:''} mm · {p.resX} × {p.resY} px</p><div class="catalog-metrics"><span>{p.weightKg===null?'—':`${f(p.weightKg)} kg`}</span><span>{p.power===null?'—':`${f(p.power)} W`}</span></div><div class="form-actions"><button class="primary" on:click={()=>add(p)}>＋ Ekranas</button></div></article>{/each}{#if !filtered.length}<p>Modelių nerasta.</p>{/if}</div>
@@ -893,8 +872,6 @@
  .workspace.beta-workspace{grid-template-columns:minmax(0,1fr)}
  .beta-workspace>.sidebar,.beta-workspace>.inspector{display:none}
  .canvas-toolbar,.canvas-exports{flex-wrap:wrap;gap:8px}
- .pixel-map-exports{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding-right:10px;border-right:1px solid var(--line)}
- .pixel-map-exports span{color:#b6c5d5;font-size:11px}
  .mixed-settings{display:grid;gap:8px;margin:10px 0}
  .mixed-settings label{display:flex;align-items:center;gap:7px;font-size:12px;color:#c7d8e1}
  .mixed-settings input{accent-color:var(--accent)}

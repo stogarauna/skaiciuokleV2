@@ -43,6 +43,7 @@
  export let clearDisabled=false;
  export let busy=false;
  export let visible=true;
+ export let exportViews:import('./project-export').DrawingViews={};
  const draft={...emptyDrawings(),...structuredClone(initial)};
  type Picture=DrawingSource & {url:string;img:HTMLImageElement};
  const rulerCache=new WeakMap<HTMLImageElement,ReturnType<typeof detectPlanScale>>();
@@ -75,8 +76,8 @@
  $: exportScene=loadedModel&&loadedModel.hash===currentModel?.hash
   ?visibleVwxScene(loadedModel.scene,currentModel.settings??initialVwxView(loadedModel.scene),true):undefined;
  $: nativePlan=!!currentModel&&(!plan||exportPlanSource==='vwx');
- $: canExportPlan=nativePlan?!!exportScene:!!plan;
- $: canExportFront=!!front||!!exportScene?.panels.length;
+ $: exportViews={front:front?.name,plan:plan?.name,model:currentModel?.name,
+  modelReady:!!exportScene,modelFront:!!exportScene?.panels.length};
  function saveVwxSettings(settings:VwxViewSettings){
   models=models.map(model=>model.hash===activeVwx?{...model,settings}:model);
  }
@@ -832,15 +833,6 @@
   if(height>0)return 'aukštis '+metres.format(height)+' m';
   return '';
  }
- async function downloadImage(canvas:HTMLCanvasElement,fileName:string,format:'jpg'|'png'){
-  const mime=format==='jpg'?'image/jpeg':'image/png';
-  const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,mime,0.95));
-  if(!blob||blob.type!==mime)throw Error('Nepavyko eksportuoti vaizdo '+format.toUpperCase()+' formatu.');
-  const url=URL.createObjectURL(blob),a=document.createElement('a');
-  a.href=url;a.download=fileName+'.'+format;
-  a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-  status='Paruoštas failas „'+a.download+'“.';
- }
  function exportValue(row:Row,field:DrawingField){
   const info=rowInfo.get(row.id);
   if(field==='dimensions'){
@@ -891,8 +883,11 @@
   return {title:view==='front'?'Vaizdas iš priekio':'Planas iš viršaus',width:pic.img.naturalWidth,height:pic.img.naturalHeight,
    paint:ctx=>renderView(ctx,pic,view)};
  }
- async function exportDrawing(view:'front'|'plan'|'both',format:'jpg'|'png'){
-  try{
+ export async function exportDrawing(view:'front'|'plan'|'both',format:'jpg'|'png',source:DrawingInputSource,fields:DrawingField[]){
+   exportFormat=format;
+   selectedFields=[...fields];
+   exportPlanSource=source;
+   await tick();
    const exportRevision=revision;
    const sheets:DrawingSheet[]=[];
    const model=exportScene;
@@ -903,7 +898,7 @@
      const image=drawVwxFront(model,nativeData.panelLabels);
      const table=exportScreenTable(nativeData.entries,selectedFields);
      sheets.push(annotatedImageSheet('Vaizdas iš priekio · VWX',image,table.headings,table.rows));
-    }else return;
+    }else throw Error('Neparuoštas vaizdas iš priekio.');
    }
    if(view!=='front'){
     if(nativePlan&&model&&nativeData){
@@ -912,12 +907,17 @@
      const table=exportScreenTable(entries,selectedFields);
      sheets.push(annotatedImageSheet('Planas iš viršaus · VWX',await rasterizeRigPlan(svg,new Map(entries.flatMap(s=>s.id?[[s.id,s.label] as const]:[]))),table.headings,table.rows));
     }else if(plan)sheets.push(pictureSheet(plan,'plan'));
-    else return;
+    else throw Error('Neparuoštas planas iš viršaus.');
    }
    const name=(view!=='front'&&nativePlan?model?.fileName:view!=='plan'?front?.name??model?.fileName:plan?.name)??'Brėžinys';
    const suffix=view==='both'?' - priekis ir planas':view==='front'?' - priekis':' - planas';
-   await downloadImage(composeDrawingSheets(sheets,format,exportRevision),name.replace(/\.[^.]+$/,'')+suffix,format);
-  }catch(e){status=(e instanceof Error&&e.message)||'Nepavyko eksportuoti brėžinio '+format.toUpperCase()+' formatu.';}
+   const canvas=composeDrawingSheets(sheets,format,exportRevision);
+   try{
+    const mime=format==='jpg'?'image/jpeg':'image/png';
+    const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,mime,.95));
+    if(!blob||blob.type!==mime)throw Error('Nepavyko eksportuoti brėžinio.');
+    return {blob,filename:name.replace(/\.[^.]+$/,'')+suffix+'.'+format};
+   }finally{canvas.width=canvas.height=0;}
  }
 </script>
 <svelte:window on:keydown={planKeydown} on:keyup={updateModifier} on:pointerdown|capture={trackPlanFocus} on:focusin={trackPlanFocus} on:blur={()=>{shiftHeld=false;hover=undefined;}}/>
@@ -1155,35 +1155,6 @@
  {/if}
  </section>
  {/if}
- {#if front||plan||currentModel}
- <section class="export-panel" aria-labelledby="drawing-export-title">
-  <h3 id="drawing-export-title">Eksportas</h3>
-  <details class="export-settings">
-  <summary>Eksporto nustatymai{#if currentModel&&files.length}<small>
-   {#if canExportFront}Priekis – {front?'įkeltas vaizdas':'VWX'}{/if}{#if canExportFront&&canExportPlan} · {/if}{#if canExportPlan}Viršus – {nativePlan?'VWX':'įkeltas vaizdas'}{/if}
-  </small>{/if}</summary>
-  <div class="settings-body">
-   <label>Formatas <select bind:value={exportFormat}><option value="png">PNG</option><option value="jpg">JPG</option></select></label>
-  {#if currentModel&&plan}
-   <label>Eksportuojamas planas iš viršaus <select bind:value={exportPlanSource}><option value="vwx">VWX modelis · {currentModel.name}</option><option value="image">Įkeltas planas · {plan.name}</option></select></label>
-  {/if}
-  <fieldset>
-   <legend>Papildomi ekranų duomenys</legend>
-   <div class="export-options">
-    {#each exportFields as field}
-     <label><input type="checkbox" value={field.key} bind:group={selectedFields}/> {field.label}</label>
-    {/each}
-   </div>
-  </fieldset>
-  </div>
-  </details>
-  <div class="controls export-actions">
-   {#if canExportFront}<button on:click={()=>exportDrawing('front',exportFormat)}>Vaizdas iš priekio</button>{/if}
-   {#if canExportPlan}<button on:click={()=>exportDrawing('plan',exportFormat)}>Planas iš viršaus</button>{/if}
-   {#if canExportFront&&canExportPlan}<button on:click={()=>exportDrawing('both',exportFormat)}>Abu viename lape</button>{/if}
-  </div>
- </section>
- {/if}
 </section>
 <style>
  .next-step{display:flex;flex-wrap:wrap;gap:.65rem;align-items:center;margin:.45rem 0}
@@ -1197,8 +1168,8 @@
  .drawing-source button{padding:.4rem .75rem;background:transparent;color:#c0cfda;border:0;border-radius:4px;cursor:pointer}
  .drawing-source button[aria-pressed=true]{background:#2f474a;color:#e1fff9}
  .vwx-group[hidden],.picture-editor[hidden]{display:none}
- .file-roles summary,.export-settings summary{color:#c0cedb;width:fit-content}
- .export-settings summary small{margin-inline-start:.65rem;color:#a7bac6;font-weight:400}.file-roles .controls{margin-top:.55rem}
+ .file-roles summary{color:#c0cedb;width:fit-content}
+ .file-roles .controls{margin-top:.55rem}
  .picture-editor,.vwx-group{min-width:0;display:grid;gap:.75rem}.vwx-group .picture-heading span{overflow-wrap:anywhere;color:#a8becf}
  .drawing-files{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem}.clear-drawings{color:#f0aaa7}
  .pdf-pages{padding:12px;border:1px solid #344251;border-radius:7px;background:#19222c}.pdf-pages strong,.pdf-pages small{flex-basis:100%}.pdf-pages strong{overflow-wrap:anywhere}.pdf-pages [role=alert]{color:#f0aaa7}
@@ -1208,16 +1179,12 @@
  .controls button.current{background:#72dece;color:#102422;border-color:#72dece;padding:6px 10px}
  .controls button:disabled,.settings-body button:disabled{opacity:1;color:#b5c2cf;background:#25303a;border-color:#394553;cursor:default}
  .importer :global(.zoom-controls button:disabled){opacity:1;color:#a4b2c0}
- .measurements,.import-settings,.export-panel{padding:12px;border:1px solid #344251;border-radius:7px;background:#19222c}
+ .measurements,.import-settings{padding:12px;border:1px solid #344251;border-radius:7px;background:#19222c}
  .measurements h4{margin:.5rem 0 0;font-size:14px}.measure-group{display:flex;align-items:baseline;gap:1em;flex-wrap:wrap;padding:5px 0}
  .measure-group ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:.5em 1.2em}
  .measure-group li{display:flex;gap:.45em;font-variant-numeric:tabular-nums}.measure-group li span{color:#c0cedb}
  .importer summary{cursor:pointer;font-weight:600}.settings-body{display:grid;gap:.6rem;margin-top:.75rem}
  .mounting-transfer{padding-top:.7rem;border-top:1px solid #344251}
- .export-panel{display:grid;gap:.65rem}.export-panel h3{margin:0}
- .export-panel fieldset{border:0;margin:0;padding:0;min-width:0}.export-panel legend{font-weight:600;padding:0;margin-bottom:.35rem}
- .export-options{display:flex;gap:.5rem 1rem;flex-wrap:wrap}.export-options label{display:flex;align-items:center;gap:.4rem}
- .export-options input{width:1rem;height:1rem;margin:0;accent-color:#72dece}.export-actions{padding-top:.65rem;border-top:1px solid #344251}
  .info-row{display:grid;gap:.5rem;padding:.5rem 0 .75rem;border-bottom:1px solid #344251}.info-row input[aria-invalid=true]{border-color:#e9a070}
  .reading{display:grid;gap:.25rem;font-size:.85em;color:#c0cedb}.reading strong{color:#edf3f8;font-variant-numeric:tabular-nums}
 

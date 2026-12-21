@@ -16,12 +16,11 @@
   outputDimensions,outputIssues,outputLayout,sceneExportScale,sceneExportScales,sceneLayout,validMapSize,withMapPositions,
   type Box,type MapItem,type MapOutput,type MapPosition,type MapSettings,type SceneExportScale,type SplitAxis,type SplitCount
  } from './map-layout.ts';
- import {paintMap,exportMap,type MapView,type PixelMapFormat} from './pixel-map.ts';
+ import {paintMap,type MapView} from './pixel-map.ts';
  export let project:Project;
  export let selected:string;
  export let onselect:(id:string)=>void;
  export let onchange:(next:Project,record?:boolean)=>void;
- export let download:(blob:Blob,name:string)=>void;
  export let onroute:(()=>void)|undefined=undefined;
  export let preset:ReturnType<typeof stripPreset>;
  export let onstack:()=>void;
@@ -35,9 +34,8 @@
  function togglePanel(next:Panel){
   panel=panel===next?null:next;
  }
- let view:MapView='output',busy=false,error='';
+ let view:MapView='output',error='';
  const presets=[[1920,1080],[2560,1440],[3840,2160],[4096,2160],[7680,4320]];
- const outputFormats:PixelMapFormat[]=['png','jpg'];
  const splitCounts:SplitCount[]=[2,3,4];
  let activeId:number|null=null;
  let picked:MapItem|undefined;
@@ -375,21 +373,7 @@
   if(view==='output')placeOutput(d.id,{x:p.x+d.dx,y:p.y+d.dy});
   else placeScene(p.screen.id,Math.max(-1000,Math.min(1000,p.screen.x+d.dx/d.scale)),Math.max(-1000,Math.min(1000,p.screen.y+d.dy/d.scale)));
  }
- async function save(format:PixelMapFormat,outId?:number){
-  if(busy||drag)return;
-  const entries=outId===undefined?scene.items:packed.filter(item=>item.output===outId);
-  if(outId===undefined && !entries.length)return;
-  if(outId!==undefined && outputIssues(entries,settings).length)return;
-  const size=outId===undefined?settings:outputDimensions(settings,outId);
-  busy=true;error='';
-  try{
-   const name=project.name.trim().slice(0,100)||'LED projektas';
-   const basename=outId===undefined?name+'-scenine-kompozicija':`OUT-${outId}-${name}`;
-   const file=await exportMap(entries,size,outId===undefined?'scene':'output',project.name,basename,format,exportMark(project));
-   download(file.blob,file.filename);
-  }catch(e){error=e instanceof Error?e.message:'Nepavyko eksportuoti vaizdo.';}
-  finally{busy=false;}
- }
+ export function exportTarget(){return view==='scene'?'scene' as const:page;}
 </script>
 
 <svelte:window on:keydown={shortcut}/>
@@ -415,10 +399,6 @@
     <button class:active={panel==='display'} aria-expanded={panel==='display'} on:click={()=>togglePanel('display')}>Rodymas ▾</button>
    </div>
   {/if}
-  {#if view==='scene'}<div class="exports">
-   <button disabled={busy||!!issues.length||!!drag||!items.length} on:click={()=>save('png')}>Atsisiųsti PNG</button>
-   <button disabled={busy||!!issues.length||!!drag||!items.length} on:click={()=>save('jpg')}>Atsisiųsti JPG</button>
-  </div>{/if}
  </div>
  {#if view==='output'}
   <div class="pages" role="group" aria-label="Išvestys">
@@ -430,13 +410,6 @@
     </button>
    {/each}
    <button class="add" aria-label="Pridėti OUT" disabled={pages.length>=maxMapOutputs} on:click={addOutput}>＋ OUT</button>
-   <div class="out-downloads" role="group" aria-label={'OUT '+page+' atsisiuntimas'}>
-    {#each outputFormats as format}
-     <button type="button" aria-label={'Atsisiųsti OUT '+page+' '+format.toUpperCase()}
-      title={issues[0]??'Atsisiųsti OUT '+page+' '+format.toUpperCase()}
-      disabled={busy||!!drag||!!issues.length} on:click={()=>save(format,page)}>↓ {format.toUpperCase()}</button>
-    {/each}
-   </div>
   </div>
  {/if}
  {#if view==='output'&&panel==='display'}
@@ -598,15 +571,12 @@
  .hint{font-size:.82rem;color:#ffe1ad;margin:10px 0 0}
  .mapper .art .hit.current{box-shadow:inset 0 0 0 2px #a5ffed}
  .mapper{background:var(--panel,#151e28);border:1px solid var(--line,#354352);border-radius:10px;overflow:hidden;color:#e3edf4}
- .top,.settings,.selection,.pages,.exports,.switch,.caption{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+ .top,.settings,.selection,.pages,.switch,.caption{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
  .top,.settings,.selection,.pages{padding:12px 14px}.top{justify-content:space-between;border-bottom:1px solid var(--line,#354352)}
  .switch{background:#101820;border-radius:7px;padding:3px;gap:2px}.mapper button,.mapper select,.mapper input{font:inherit;font-size:.875rem;box-sizing:border-box}
  .mapper button,.mapper select,.mapper input{min-height:44px;background:#1a2934;color:#e3edf4;border:1px solid #3c5261;border-radius:5px;padding:6px 10px}
  .mapper button{cursor:pointer}.mapper button:disabled{opacity:.42;cursor:default}.mapper button:hover:not(:disabled){border-color:#68d7c6}
  .switch button{border-color:transparent;background:transparent}.mapper button.active{background:#22463f;color:#96f4df;border-color:#427f72}
- .exports button:first-child{background:#83e3cf;color:#102923;font-weight:650;border-color:#83e3cf}
- .out-downloads{display:flex;gap:3px}
- .out-downloads button{flex:1;min-height:32px;padding:4px 8px;color:#b9e5db;font-size:.78rem}
  .mapper label{display:grid;gap:5px;font-size:.83rem;color:#bacbd6}.settings,.selection{align-items:flex-end;column-gap:12px}
  .mapper input[type=text]{width:110px;font-variant-numeric:tabular-nums}.mapper select{max-width:100%}.mapper input[type=color]{width:54px;padding:4px;cursor:pointer}.times{align-self:flex-end;margin-bottom:12px;color:#8da4b2}
  .snap-line{position:absolute;background:#69ffec;box-shadow:0 0 3px #001c23;pointer-events:none;z-index:3}
@@ -633,12 +603,11 @@
  .mapper .top,.mapper .pages,.editbar,.mapper .extras{padding:8px 12px;gap:8px}
  .mapper .top{justify-content:flex-start}
  .mapper .menus,.editbar{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
- .menus,.out-downloads,.editbar .navigation{margin-left:auto}
+ .menus,.editbar .navigation{margin-left:auto}
  .mapper .history button{font-size:1.13rem;line-height:1;width:34px;padding:0}
  .mapper button:not(.hit),.mapper select,.mapper input:not([type=checkbox]){min-height:34px;padding:5px 9px;font-size:.82rem}
  .mapper .page{display:flex;align-items:center;gap:8px;min-width:0}
  .mapper .page small{color:#a1dbd0}
- .mapper .out-downloads button{white-space:nowrap;color:#97ead6}
  .editbar{border-top:1px solid var(--line,#354352)}
  .editbar .selection,.editbar .navigation{padding:0;gap:6px;align-items:center}
  .mapper .selection label{display:flex;align-items:center;gap:5px;flex-wrap:wrap}

@@ -91,7 +91,7 @@ test('pixel mapping preserves the native cabinet grid and encodes the requested 
  assert.equal(colorAt(217,83),'rgb(0,83,78)');
  assert.equal(colorAt(2609,1257),'#000');
  assert.equal(colorAt(6020,1857),'#000');
- assert.equal(colorAt(104,83),'#edf6f6');
+ assert.equal(colorAt(104,83),'#ffffff');
  assert.equal(canvas.width, 0);
 
  const large={...screen.panel,name:'P4 plati',widthM:1,resX:208};
@@ -100,14 +100,17 @@ test('pixel mapping preserves the native cabinet grid and encodes the requested 
  const wideMap=await createPixelMap(mixed,'png');
  assert.equal(wideMap.filename,`Main - LED-${exportMark()}-416x104.png`);
  assert.equal(colorAt(48,30),'#000');
- assert.equal(colorAt(104,30),'#edf6f6');
+ assert.equal(colorAt(104,30),'#ffffff');
  assert.equal(colorAt(208,30),'rgb(0,207,196)','no grid line through the middle of a wide cabinet');
- assert.equal(colorAt(312,30),'#edf6f6','the next physical cabinet starts here');
+ assert.deepEqual([309,310,311,312,313,314].map(x=>colorAt(x,30)),
+  ['rgb(0,207,196)','#ffffff','#ffffff','#ffffff','#ffffff','rgb(0,83,78)'],
+  'the shared edge of two physical cabinets is four white pixels wide');
  assert.equal(colorAt(324,30),'rgb(0,83,78)');
 
  // The bottom-right quarter starts halfway through a normal cabinet on both axes.
  const wall={...mixed,cols:5,rows:3,removed:['4,1'],mixed:{large,anchors:['3,2']}};
- const offsets=[[12,7],[165,7],[60,80],[156,80]];
+ // Sample the cabinet fill below the centered part/resolution labels.
+ const offsets=[[12,7],[165,7],[60,112],[156,112]];
  const sourceX=260,sourceY=156,x=13,y=17;
  rectangles.length=0;
  await createPixelMap(wall,'png');
@@ -121,7 +124,7 @@ test('pixel mapping preserves the native cabinet grid and encodes the requested 
   rectangles.length=0;
   await exportMap([piece],{width:320,height:220,style:'test'},'output','',wall.name,format);
   assert.deepEqual(offsets.map(([dx,dy])=>colorAt(x+dx,y+dy)),sourceColors);
-  assert.equal(colorAt(x-1,y+80),'#000','source content cannot bleed to the left');
+  assert.equal(colorAt(x-1,y+112),'#000','source content cannot bleed to the left');
   assert.equal(colorAt(x+12,y-1),'#000','source content cannot bleed above');
  }
 

@@ -1,16 +1,12 @@
 <script lang="ts">
- import {portSide,anchor,cableIssue,cablePath,cardWidth,deviceHeight,diagramView,exampleFoh,fohCsv,gearCsv,getEnd,library,sameEnd,signalColor,signals,zoneName,zonesFor,type Cable,type Device,type End,type FohDiagram,type Port,type SavedDevice} from './foh-diagram';
- import {exportDiagram} from './signal-diagram-export';
- import {exportMark} from './export-mark';
+ import {portSide,anchor,cableIssue,cablePath,cardWidth,deviceHeight,diagramView,exampleFoh,getEnd,library,sameEnd,signalColor,signals,zoneName,zonesFor,type Cable,type Device,type End,type FohDiagram,type Port,type SavedDevice} from './foh-diagram';
  import {onMount} from 'svelte';
  import type {DeviceLibrary} from './device-library';
- export let projectName:string;
- export let revision:string|undefined=undefined;
+ export let exportView:import('./project-export').FohView={zone:'',showLabels:true,showUnused:true};
  export let deviceLibrary:DeviceLibrary;
  export let canManageLibrary:boolean;
  export let diagram:FohDiagram|undefined;
  export let onchange:(graph:FohDiagram)=>void;
- export let ondownload:(blob:Blob,name:string)=>void;
  export let onundo:()=>void;
  export let canUndo:boolean;
  export let onredo:()=>void;
@@ -19,7 +15,7 @@
  const empty:FohDiagram={devices:[],cables:[],nextCable:1};
  let zone='',zoneDraft='',query='',templateName='',selectedCable='',zoom=100;
  let viewPort:HTMLDivElement;
- let showUnused=true,showLabels=true,exporting=false;
+ let showUnused=true,showLabels=true;
  let editingPort='';
  let bendDrag:{id:string;pointer:number;clientX:number;x:number;initial:number}|null=null;
  let cableSearch='';
@@ -42,7 +38,7 @@
  let preview:{device:string;x:number;y:number}|null=null;
 
  $: graph=diagram??empty;
- $: mark=exportMark({revision});
+ $: exportView={zone,showLabels,showUnused};
  $: zones=zonesFor(graph);
  $: if(zone&&!zones.some(item=>item.id===zone))zone='';
  $: currentZone=zones.find(item=>item.id===zone);
@@ -169,16 +165,6 @@
  function fit(){
   if(viewPort)zoom=Math.max(20,Math.min(100,Math.floor(100*Math.min(viewPort.clientWidth/width,viewPort.clientHeight/height))));
  }
- async function downloadDiagram(format:'svg'|'png'|'pdf'){
-  if(exporting)return;
-  exporting=true;
-  const title=projectName+' · '+(currentZone?.name??'Signalo schema');
-  try{
-   const blob=await exportDiagram(view,title,format,showLabels,showUnused,mark);
-   ondownload(blob,title.replace(/[<>:"/\|?*]/g,'-')+'.'+format);
-  }catch{notice='Nepavyko eksportuoti schemos.';}
-  finally{exporting=false;}
- }
  function editCable(id:string,patch:Partial<Cable>){
   change({...graph,cables:graph.cables.map(c=>c.id===id?{...c,...patch}:c)});
  }
@@ -282,11 +268,6 @@
    {#if !diagram}<button class="primary" type="button" on:click={()=>change(exampleFoh())}>Atidaryti FOH pavyzdį</button>{/if}
    <button class="secondary" type="button" disabled={!canUndo} on:click={()=>{from=null;notice='';onundo();}}>Atšaukti</button>
    <button class="secondary" type="button" disabled={!canRedo} on:click={()=>{from=null;notice='';onredo();}}>Pakartoti</button>
-   <button class="secondary" type="button" disabled={!graph.cables.length} on:click={()=>ondownload(new Blob([fohCsv(graph,mark)],{type:'text/csv;charset=utf-8'}),'Signalo-kabeliai.csv')}>↓ Kabeliai CSV</button>
-   <button class="secondary" type="button" disabled={!graph.devices.length} on:click={()=>ondownload(new Blob([gearCsv(graph,mark)],{type:'text/csv;charset=utf-8'}),'Įranga.csv')}>↓ Įranga CSV</button>
-   {#each (['svg','png','pdf'] as const) as format}
-    <button class="secondary" type="button" disabled={!view.devices.length||exporting} on:click={()=>downloadDiagram(format)}>↓ {format.toUpperCase()}</button>
-   {/each}
   </div>
  </div>
 

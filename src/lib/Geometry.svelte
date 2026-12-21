@@ -1,8 +1,8 @@
 <script lang="ts">
  export let overview=false;
  export let ontoggle:()=>void=()=>overview=!overview;
- import {cadEntities,downloadDXF,dxfFilename} from './dxf';
- import {downloadCadPNG,drawCad} from './cad-png';
+ import {cadEntities} from './dxf';
+ import {drawCad} from './cad-png';
  import ModelViewBar from './ModelViewBar.svelte';
  import {resolvePanelDepth,type Panel,type Screen} from './project';
  import {geometry,screenBendLimits,angleIssue} from './geometry';
@@ -10,7 +10,6 @@
  export let catalog:Panel[]=[];
  export let screens:Screen[]=[screen];
  export let projectName='Projektas';
- export let revision:string|undefined=undefined;
  let modelCanvas:HTMLCanvasElement;
  export let onchange:(angle:number)=>void;
  let error='';
@@ -32,25 +31,10 @@
  }
  function finishAngle(){angleDraft=null;error='';}
  function setShape(value:string){finishAngle();if(value==='flat'){setAngle(0);return;}const direction=value==='convex'?-1:1;const maximum=direction<0?-limits.min:limits.max;setAngle(direction*Math.min(Math.abs(g.angle)||5,maximum,360/(g.jointCount+1)));}
- $: exportScreen={...screen,x:0,y:0};
- $: exportScreens=overview?screens:[exportScreen];
- $: exportName=(overview?projectName:screen.name)+'-geometrija';
- $: if(overview&&modelCanvas)drawCad(cadEntities(exportScreens,exportName,catalog),modelCanvas);
- async function downloadPNG(){
-  try{
-   error='';
-   await downloadCadPNG(cadEntities(exportScreens,exportName,catalog),dxfFilename(exportName).replace(/-R12\.dxf$/,'.png'),revision);
-  }catch{error='Nepavyko eksportuoti PNG.';}
- }
- function exportDXF(){
-  try{
-   error='';
-   downloadDXF(exportScreens,exportName,catalog,revision);
-  }catch{error='Nepavyko eksportuoti DXF.';}
- }
+ $: if(overview&&modelCanvas)drawCad(cadEntities(screens,projectName+'-geometrija',catalog),modelCanvas);
 </script>
 <section class="geometry-panel">
- <div class="geometry-heading"><div><span class="eyebrow">GEOMETRIJA</span><h2>Forma ir lenkimas</h2></div><div class="geometry-exports"><button class="secondary" on:click={downloadPNG}>↓ PNG</button><button class="secondary" on:click={exportDXF}>↓ DXF R12</button></div></div>
+ <div class="geometry-heading"><div><span class="eyebrow">GEOMETRIJA</span><h2>Forma ir lenkimas</h2></div></div>
  {#if !overview}
  <div class="geometry-controls">
   <label class="field">Ekrano forma<select aria-label="Ekrano forma" value={shape} on:change={e=>setShape(e.currentTarget.value)}><option value="flat">Plokščias</option><option value="concave" disabled={limits.max<=0||g.jointCount===0}>Įgaubtas (+)</option><option value="convex" disabled={limits.min>=0||g.jointCount===0}>Išgaubtas (−)</option></select></label>
@@ -92,6 +76,5 @@
 
 <style>
  .model-cad{display:block;width:100%;height:auto}
- .geometry-exports{display:flex;gap:8px;flex-shrink:0}
  .geometry-panel .geometry-metrics{grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr))}
 </style>
