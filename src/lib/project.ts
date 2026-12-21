@@ -15,7 +15,7 @@ export interface Panel {
  name:string; resX:number; resY:number; widthM:number; heightM:number; depthM?:number|null; frameHalfKg?:number|null; frame1Kg?:number|null;
  power:number|null; weightKg:number|null; [key:string]:unknown;
 }
-export interface Screen { pixelMap?:ScreenMap; id:string; name:string; panel:Panel; cols:number; rows:number; removed:string[]; mixed?:MixedPanels; vwxSource?:{layerId:string;wallIds:string[];folded?:boolean}; x:number; y:number; curvature?:{angleDeg:number}; mounting?:Mounting; signal?:SignalSettings; powerRouting?:PowerSettings }
+export interface Screen { pixelMap?:ScreenMap; id:string; name:string; panel:Panel; cols:number; rows:number; removed:string[]; mixed?:MixedPanels; vwxSource?:{layerId:string;wallIds:string[];folded?:boolean;ringSeam?:number}; x:number; y:number; curvature?:{angleDeg:number}; mounting?:Mounting; signal?:SignalSettings; powerRouting?:PowerSettings }
 export interface Project { pixelMap?:MapSettings; version:1; revision?:string; name:string; screens:Screen[]; rigs?:Rig[]; equipmentWeights?:EquipmentWeights; fohDiagram?:FohDiagram; transport?:Fleet; caseRules?:CaseRules; bridle?:Bridle; drawings?:DrawingProject }
 export const defaultProjectName='Naujas LED projektas';
 export function emptyProject():Project{
@@ -80,6 +80,7 @@ export function parseProject(value:unknown,catalog:Panel[]=[]):Project {
   const src=s.vwxSource;
   if(!src||typeof src.layerId!=='string'||!src.layerId||!Array.isArray(src.wallIds)||!src.wallIds.length
    ||!src.wallIds.every(id=>typeof id==='string'&&!!id)||new Set(src.wallIds).size!==src.wallIds.length
+   ||(src.ringSeam!==undefined&&(!Number.isInteger(src.ringSeam)||src.ringSeam<0||src.ringSeam>=100))
    ||(src.folded!==undefined&&typeof src.folded!=='boolean'))throw Error('Netinkamos VWX ekrano sekcijos.');
  }
  if(!validPanel(s.panel))throw Error('Netinkama panelio specifikacija.');

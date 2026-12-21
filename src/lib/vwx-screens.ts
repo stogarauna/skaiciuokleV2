@@ -6,9 +6,10 @@ import {defaultMounting} from './mounting.ts';
 type CadPanel=VwxScene['panels'][number];
 export type VwxModel={key:string;name:string;width:number;height:number;surface?:SolidFaceKind;sectionWidths?:number[];unidentified?:boolean};
 type Cell={c:number;r:number;span:number;model:string};
+export type VwxRing={seams:{column:number;point:VwxVec3}[];outline:VwxVec3[];start:number};
 export type VwxScreenGroup={
  id:string;layerId:string;wallIds:string[];name:string;models:VwxModel[];count:number;hiddenByClass:boolean;
- x:number;y:number;centre:VwxVec3;cols:number;rows:number;cells:Cell[];folded:boolean;issue:string;
+ x:number;y:number;centre:VwxVec3;cols:number;rows:number;cells:Cell[];folded:boolean;issue:string;ring?:VwxRing;
 };
 type Measured={cad:CadPanel;model:VwxModel;low:number;high:number};
 const distance=(a:VwxVec3,b:VwxVec3)=>Math.hypot(...a.map((x,i)=>x-b[i]));
@@ -114,6 +115,9 @@ function riserModel(block:Measured[]):VwxModel {
 
 function footprint(panels:Measured[],width:number,height:number,tolerance:number){
  const vertices=new Vertices(tolerance,true),edges=new Set<string>(),panelEdges:string[][]=[];
+ // A wide cabinet spans two grid edges. Even one such cabinet in any
+ // row prevents its midpoint from being a valid cut through the screen.
+ const interior=new Set<number>();
  let top=-Infinity;
  const adjacent=new Map<number,Set<number>>();
  function link(a:number,b:number){
@@ -132,26 +136,51 @@ function footprint(panels:Measured[],width:number,height:number,tolerance:number
   for(let i=1;i<=span;i++){
    const u=vertices.at(mix(a,b,i/span));
    if(u===v)throw Error('Nepavyko atskirti panelės kraštų.');
+   if(i<span)interior.add(u);
    const key=Math.min(v,u)+','+Math.max(v,u);
    edges.add(key);link(v,u);link(u,v);keys.push(key);v=u;
   }
   panelEdges.push(keys);
  }
  const ends=[...adjacent.keys()].filter(v=>adjacent.get(v)!.size===1);
- if(ends.length!==2||[...adjacent.values()].some(ns=>ns.size>2))
-  throw Error('Šiai uždarai arba išsišakojusiai formai reikia atskirai parinkti išklotinės pjūvį.');
- // Walk from the leftmost free end, with model Y breaking ties in a side view.
- ends.sort((a,b)=>vertices.points[a][0]-vertices.points[b][0]||vertices.points[a][1]-vertices.points[b][1]);
- const indexes=new Map<string,number>(),path=[ends[0]];let previous=-1,current=ends[0];
+ const closed=ends.length===0;
+ if((!closed&&ends.length!==2)||[...adjacent.values()].some(ns=>ns.size>2))
+  throw Error('Išsišakojusios formos negalima išskleisti į vieną ekraną.');
+ const points=vertices.points;
+ // Open screens keep their leftmost end. On a loop prefer a joint at
+ // the top of the plan (+Y), independent of native object traversal order.
+ const starts=closed?[...adjacent.keys()].filter(v=>!interior.has(v)):ends;
+ if(!starts.length)throw Error('Žiede nėra bendros sandūros per visą aukštį. Pjūvis kirstų panelę.');
+ starts.sort(closed?(a,b)=>points[b][1]-points[a][1]||points[a][0]-points[b][0]
+  :(a,b)=>points[a][0]-points[b][0]||points[a][1]-points[b][1]);
+ const path=[starts[0]];let previous=-1,current=starts[0];
  while(true){
   const next=[...adjacent.get(current)!].find(n=>n!==previous);
   if(next===undefined)break;
-  indexes.set(Math.min(current,next)+','+Math.max(current,next),indexes.size);
   path.push(next);previous=current;current=next;
+  if(current===path[0])break;
  }
- if(indexes.size!==edges.size)throw Error('Aptiktos erdvėje atskirtos panelių dalys.');
+ if(path.length!==edges.size+1)throw Error('Aptiktos erdvėje atskirtos panelių dalys.');
+ let ring:VwxRing|undefined;
+ if(closed){
+  // Both ends are the same joint. Reverse the entire walk if necessary
+  // so a plan viewed from above always unfolds counterclockwise.
+  let area=0;
+  for(let i=1;i<path.length;i++){
+   const a=points[path[i-1]],b=points[path[i]];
+   area+=a[0]*b[1]-a[1]*b[0];
+  }
+  if(area<0)path.reverse();
+  ring={start:0,outline:path.slice(0,-1).map(v=>points[v]),
+   seams:path.slice(0,-1).flatMap((v,column)=>interior.has(v)?[]:[{column,point:points[v]}])};
+ }
+ const indexes=new Map<string,number>();
+ for(let i=0;i<path.length-1;i++){
+  const a=path[i],b=path[i+1];
+  indexes.set(Math.min(a,b)+','+Math.max(a,b),i);
+ }
  const first=vertices.points[path[0]],last=vertices.points[path[path.length-1]];
- const folded=path.some(i=>{
+ const folded=closed||path.some(i=>{
   const p=vertices.points[i],dx=last[0]-first[0],dy=last[1]-first[1];
   return Math.abs((p[0]-first[0])*dy-(p[1]-first[1])*dx)>tolerance*Math.hypot(dx,dy);
  });
@@ -167,7 +196,17 @@ function footprint(panels:Measured[],width:number,height:number,tolerance:number
  }
  const cols=indexes.size;
  if(cols>100||rows>100||cols*rows>5000)throw Error('Išklotinė viršija leistiną projekto ekrano tinklelį.');
- return {cols,rows,cells,folded};
+ return {cols,rows,cells,folded,ring};
+}
+
+// Keep the native wall IDs and the plan's origin stable. Only the flat
+// panel coordinates change, including the anchors of wide cabinets.
+export function withRingSeam(group:VwxScreenGroup,column:number):VwxScreenGroup {
+ const {ring,cols}=group;
+ if(!ring||column===ring.start)return group;
+ if(!ring.seams.some(seam=>seam.column===column))throw Error('Pasirinkite žiedo panelių sandūrą.');
+ const shift=ring.start-column+cols;
+ return {...group,ring:{...ring,start:column},cells:group.cells.map(cell=>({...cell,c:(cell.c+shift)%cols}))};
 }
 
 export function detectVwxScreens(scene:VwxScene):VwxScreenGroup[]{
@@ -279,7 +318,8 @@ export function createVwxScreen(group:VwxScreenGroup,name:string,mapping:Record<
   throw Error('Šių katalogo modelių negalima derinti viename ekrane.');
  if(!name.trim())throw Error('Įrašykite ekrano pavadinimą.');
  const linked={...makeScreen(base),name:name.trim(),x:group.x,y:group.y,
-  vwxSource:{layerId:group.layerId,wallIds:[...group.wallIds],folded:group.folded}};
+  vwxSource:{layerId:group.layerId,wallIds:[...group.wallIds],folded:group.folded,
+   ...(group.ring?{ringSeam:group.ring.start}:{})}};
  const face=group.models[0];
  if(face.surface){
   const grid=solidPanelGrid(face,base);

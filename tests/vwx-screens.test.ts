@@ -67,7 +67,7 @@ test('screen import starts with visible layer versions and leaves hidden classes
  assert.ok(Object.values(initialVwxScreenSelection(layers.map(l=>({...l,nativeVisibility:'hidden'})))).every(v=>!v));
 });
 
-test('an unknown or ambiguous catalogue mapping stays unselected; loops and intersecting cabinets stay in 3D',()=>{
+test('ambiguous models stay unselected, overlapping panels fail and a square loop unfolds',()=>{
  const p=panel('x',0,0,0,500);
  const [g]=detectVwxScreens(scene([{...p,model:'Unknown'}]));
  assert.equal(suggestedVwxModel(g.models[0],catalog),'');
@@ -75,7 +75,7 @@ test('an unknown or ambiguous catalogue mapping stays unselected; loops and inte
  assert.equal(suggestedVwxModel({...g.models[0],name:p.model},[...catalog,{...catalog[0],name:'Transparent(500x500)'}]),'');
  const [overlap]=detectVwxScreens(scene([p,{...p,id:'another'}]));assert.match(overlap.issue,/tą pačią/);
  const loop=scene([panel('a',0,0,0,500),panel('b',500,0,0,0,500),panel('c',500,500,0,-500),panel('d',0,500,0,0,-500)]);
- assert.match(detectVwxScreens(loop)[0].issue,/pjūvį/);
+ assert.equal(detectVwxScreens(loop)[0].ring?.seams.length,4);
 });
 
 test('Spotlight screen owners preserve adjacent screens and leave unbranded cabinet choice to the operator',()=>{

@@ -4,13 +4,15 @@
  import type {VwxPanel} from './vwx-types';
  import type {Panel,Screen} from './project';
  import type {VwxScene} from './vwx-types';
- import {alreadyImported,createVwxScreen,detectVwxScreens,initialVwxScreenSelection,matchingVwxModels,previousRiserFaces,solidPanelGrid,suggestedVwxModel,vwxScreenLayers,type VwxScreenGroup} from './vwx-screens';
+ import {alreadyImported,createVwxScreen,detectVwxScreens,initialVwxScreenSelection,matchingVwxModels,previousRiserFaces,solidPanelGrid,suggestedVwxModel,vwxScreenLayers,withRingSeam,type VwxScreenGroup} from './vwx-screens';
+ import VwxRingStart from './VwxRingStart.svelte';
  export let scene:VwxScene;
  export let catalog:Panel[];
  export let screens:Screen[];
  export let oncreate:(screens:Screen[],merged?:Map<string,string>)=>void;
  let included:Record<string,boolean>={},names:Record<string,string>={},chosenModels:Record<string,string>={},message='';
  let overrides:Record<string,Record<string,string>>={};
+ let starts:Record<string,number>={};
  let importPanel:HTMLDetailsElement;
  export function openScreens(){
   if(!importPanel)return false;
@@ -26,9 +28,10 @@
   const choice=chosenModels[m.key];
   return [m.key,choice===''||matchingVwxModels(m,catalog).some(p=>p.name===choice)?choice:suggestedVwxModel(m,catalog)];
  }));
- $: { included=initialVwxScreenSelection(layers);names=Object.fromEntries(groups.map(g=>[g.id,g.name]));overrides={};chosenModels={};message=''; }
+ $: { included=initialVwxScreenSelection(layers);names=Object.fromEntries(groups.map(g=>[g.id,g.name]));overrides={};chosenModels={};starts={};message=''; }
+ $: layouts=groups.map(g=>withRingSeam(g,starts[g.id]??0));
  $: oldFaces=new Map(groups.map(g=>[g.id,previousRiserFaces(g,screens)]));
- $: selectedGroups=groups.filter(g=>included[g.id]&&!g.issue&&!alreadyImported(g,screens));
+ $: selectedGroups=layouts.filter(g=>included[g.id]&&!g.issue&&!alreadyImported(g,screens));
  $: pending=selectedGroups.filter(g=>!oldFaces.get(g.id)?.length);
  $: toMerge=selectedGroups.filter(g=>oldFaces.get(g.id)?.length);
  const metres=(n:number)=>new Intl.NumberFormat('lt-LT',{maximumFractionDigits:3}).format(n/1000);
@@ -36,7 +39,7 @@
   included={...included,...Object.fromEntries(available.map(g=>[g.id,checked]))};
  }
  export function getExportScreens(panels:VwxPanel[],fields:DrawingField[]){
-  return vwxExportScreens(panels,groups,screens,catalog,names,mapping,overrides,fields);
+  return vwxExportScreens(panels,layouts,screens,catalog,names,mapping,overrides,fields);
  }
  function merge(){
   try{
@@ -123,6 +126,13 @@
         {/each}
        {/if}
        {#if g.issue}<span class="note">{g.issue}</span>{:else if exists}<span>Jau projekte</span>{/if}
+       {#if g.ring&&!g.issue}
+        {@const saved=screens.find(s=>alreadyImported(g,[s]))?.vwxSource?.ringSeam}
+        <div class="ring-start">
+         <VwxRingStart ring={g.ring} name={names[g.id]||g.name} column={saved??starts[g.id]??0}
+          locked={exists} onpick={column=>starts={...starts,[g.id]:column}}/>
+        </div>
+       {/if}
       </div>
      {/each}
     </section>
@@ -155,6 +165,7 @@
  .layer-heading strong{color:var(--text,#e5eef8)}.layer small{color:var(--muted,#adb9c4)}
  .group{display:grid;grid-template-columns:auto minmax(7rem,14rem) minmax(8rem,auto) auto;align-items:center;gap:.6rem}
  .per-screen{grid-column:2/-1;max-width:26rem}.group span,p{font-size:.83rem}.note{color:#f8bd75}
+ .ring-start{grid-column:2/-1;min-width:0}
  .coordinates{font-size:.82rem;margin:.6rem 0 1rem}.coordinates table{border-collapse:collapse}.coordinates th,.coordinates td{padding:.35rem .75rem;text-align:right}.coordinates th:first-child{text-align:left}
  @media(max-width:750px){.group{grid-template-columns:auto minmax(7rem,1fr)}.group span{grid-column:2}}
 </style>
